@@ -1,7 +1,17 @@
 # hive-bridge
 
+A bridge that moves HIVE and HBD between Hive and Ethereum. Each operator runs this
+node. The nodes watch both chains, share signatures peer to peer, and move funds only
+when enough operators have signed.
+
+**Status:** running on the Sepolia testnet. The mainnet launch is on hold because of
+open questions about its effectiveness in the current market, not because of the software.
+
+- [How it works](docs/public-bridge-explainer.md)
+- [Ethereum contract](https://github.com/mahdiyari/hive-bridge-eth) (Solidity, with tests)
+
 ```sh
-cp example.env .env
+cp .env.example .env
 ```
 
 ### option 1:
