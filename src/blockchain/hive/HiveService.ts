@@ -2,6 +2,7 @@ import { callWithQuorum, config as configHiveTx } from 'hive-tx'
 import { TransferBody, TransferHistory } from '@/types/hive.types'
 import { config } from '@/core/config'
 import { logger } from '@/utils/logger'
+import { sleep } from '@/utils/time.utils'
 
 export class HiveService {
   private readonly POLLING_INTERVAL = 5_000
@@ -18,7 +19,9 @@ export class HiveService {
   }
 
   /** Start HiveService and begin polling for transfer history */
-  public start() {
+  public async start() {
+    await sleep(5000)
+    await this.processHistory(this.HISTORY_BATCH_SIZE)
     setInterval(() => {
       this.processHistory(this.HISTORY_POLLING_SIZE)
     }, this.POLLING_INTERVAL)
