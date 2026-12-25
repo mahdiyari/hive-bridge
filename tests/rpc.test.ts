@@ -195,7 +195,7 @@ test('F16: two colluding Hive nodes cannot forge a deposit or an account', async
     service.onTransfer(
       (t: any) => void (forged += t.from === 'mallory' ? 1 : 0)
     )
-    await service.processHistory(10)
+    await service.processHistory()
     const account = await getAccount('bridge4')
     forged += account?.active.account_auths[0][0] === 'mallory' ? 1 : 0
   }
@@ -215,11 +215,10 @@ test('F36, F37: the whole history is read once, also near its start', async () =
     const service: any = new HiveService()
     const seen: string[] = []
     service.onTransfer((t: any) => void seen.push(t.trxId))
-    // Baseline uses a big page at start
-    await service.processHistory(1000)
-    await service.processHistory(10)
+    await service.processHistory()
+    await service.processHistory()
     hive.transfer('alice', '2.000 HIVE', 'x')
-    await service.processHistory(10)
+    await service.processHistory()
     // lastHistoryId starts from 0
     assert.equal(
       new Set(seen).size,

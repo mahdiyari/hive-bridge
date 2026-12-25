@@ -241,9 +241,10 @@ test('F4: invalid signatures use up the rate limit of the sender', async () => {
       })
     )
   }
+  const sender = () => network.messageCount.get(peers.getWS(attacker.peerId))
+  await until('the rate limit', () => sender() > 100)
   await wait(300)
-  const sender = network.messageCount.get(peers.getWS(attacker.peerId))
-  assert.ok(sender > 100 && sender < 160, `${sender} messages counted`)
+  assert.ok(!(sender() >= 160), `${sender()} messages counted`)
   assert.ok(
     !honest.messages.some((m) => m.type === 'HIVE_SIGNATURES'),
     'junk was repeated to other peers'

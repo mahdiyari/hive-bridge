@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { ethers } from 'ethers'
+import { config as hiveTxConfig } from 'hive-tx'
 import {
   badGateway,
   EthMock,
   HiveMock,
   keyOf,
+  serve,
   speedUp,
   startMocks,
   travel,
@@ -64,6 +66,7 @@ const execute = async (change: string) => {
   // Different proposals must be in different blocks
   await wait(300)
   travel(MINUTE)
+  return key
 }
 const real = hive.handler
 afterEach(() => {
@@ -167,6 +170,18 @@ test('F26: a threshold which opens or locks the treasury is never signed', async
   await vote(last, 'op2')
   await until('the new threshold', () => treasury().weight_threshold === 3)
   assert.deepEqual(crashes, [])
+})
+
+test('F27: a node which accepts but never shares a broadcast is left', async () => {
+  const nodes = [...hiveTxConfig.nodes]
+  const silent = await serve((method, params) =>
+    method.endsWith('broadcast_transaction') ? {} : real(method, params)
+  )
+  hiveTxConfig.nodes = [silent, silent, nodes[0]]
+  // The threshold is 3 now
+  await vote(await execute('remove-signer:eve'), 'op3')
+  await until('the removal', () => !signers().includes('eve'))
+  hiveTxConfig.nodes = nodes
 })
 
 test('F29: votes and removals use the signers of the contract', async () => {

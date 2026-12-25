@@ -58,6 +58,8 @@ export const config = {
   },
   eth: {
     testing: true,
+    // Nodes must have the logs of the last 8 days and allow a range of 500 blocks.
+    // Many public nodes don't, and then the node can't start reading the burns
     // Testing on sepolia
     sepolia: {
       contract: {
@@ -69,9 +71,9 @@ export const config = {
       logIndexFromBlock: 12_506_000,
       // The majority must agree
       nodes: ethNodes ?? [
-        'https://ethereum-sepolia-rpc.publicnode.com',
-        // 'https://ethereum-sepolia-public.nodies.app',
-        // 'https://lb.routeme.sh/rpc/evm/11155111',
+        'https://sepolia.gateway.tenderly.co',
+        'https://eth-sepolia-testnet.api.pocket.network',
+        'https://sepolia.rpc.thirdweb.com',
       ],
     },
     mainnet: {
@@ -81,15 +83,12 @@ export const config = {
       },
       logIndexFromBlock: 0,
       // The majority must agree, so dead nodes in this list make it weaker
-      // They must support eth_getLogs with a range of 500 blocks
       // There are also other free rpc nodes like Infura but require registration
       nodes: ethNodes ?? [
-        'https://ethereum-rpc.publicnode.com',
+        'https://mainnet.gateway.tenderly.co',
         'https://eth.api.pocket.network',
         'https://public-eth.nownodes.io',
         'https://rpc.mevblocker.io/fast',
-        'https://cloudflare-eth.com',
-        'https://rpc.flashbots.net',
       ],
     },
   },

@@ -44,7 +44,6 @@ test('F3, F12: bad burns and RPC errors neither stop polling nor lose other burn
   const failures: Record<string, number> = {
     get_accounts: 6,
     get_block: 3,
-    get_transaction: 3,
   }
   hive.handler = (method, params) => {
     const name = method.split('.')[1]

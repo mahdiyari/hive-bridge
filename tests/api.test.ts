@@ -10,6 +10,7 @@ await import('@/network/P2PNetwork')
 const { API } = await import('@/network/API')
 const { operators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')
+const { pendingWraps } = await import('@/core/Wraps')
 await until('operators', () => operators.size === 1)
 
 const app = express()
@@ -46,4 +47,35 @@ test('F43: no stack traces, usernames in any case, readable pagination', async (
     res.headers.get('access-control-expose-headers') ?? '',
     /X-Total-Count/
   )
+})
+
+test('F43: the lists of a user have pages, the newest first', async () => {
+  for (const i of [1, 2, 3]) {
+    pendingWraps.addNewWrap(
+      'ETH',
+      'HIVE',
+      addedChainServices.ETHHIVE,
+      '0x' + '11'.repeat(20),
+      10_000,
+      `trx${i}`,
+      0,
+      'alice',
+      `hash${i}`,
+      Date.now()
+    )
+  }
+  const get = async (path: string) => {
+    const res = await fetch(`${url}/pending-hive-wraps${path}`)
+    const wraps: any = await res.json()
+    return [
+      res.headers.get('x-total-count'),
+      ...wraps.map((w: any) => w.msgHash),
+    ]
+  }
+  await until('the wraps', async () => (await get('')).length === 4)
+  for (const user of ['', '/alice', '/0x' + '11'.repeat(20)]) {
+    assert.deepEqual(await get(`${user}?limit=2`), ['3', 'hash3', 'hash2'])
+    assert.deepEqual(await get(`${user}?limit=2&offset=2`), ['3', 'hash1'])
+    assert.deepEqual(await get(`${user}?sort=asc&limit=1`), ['3', 'hash1'])
+  }
 })

@@ -37,6 +37,15 @@ class Wraps {
         const signers = await wrap.chainInstance.getSigners().catch(() => null)
         if (signers) {
           wrap.signatures.prune(signers)
+          // We can become a signer after the wrap
+          if (
+            signers.some(([username]) => username === USERNAME) &&
+            !wrap.signatures.has(USERNAME!)
+          ) {
+            await this.sign(wrap)
+            // It fails every time if our key is not the one in the contract
+            await sleep(50)
+          }
         }
         // Ask for signatures of the pending wrap if not enough signatures present
         if (wrap.signatures.size < wrap.chainInstance.multisigThreshold) {
@@ -110,17 +119,22 @@ class Wraps {
       // Get the signatures which were shared before we knew this wrap
       messageList.REQUEST_WRAP_SIGNATURES(msgHash)
     }
-    // If we are operator, sign and broadcast our signature
-    if (USERNAME && ACTIVE_KEY) {
-      const signature = await chainInstance.signMsgHash(msgHash)
-      const result = await this.addSignature(msgHash, signature, USERNAME)
-      if (result === 'added') {
-        messageList.WRAP_SIGNATURES({
-          msgHash,
-          operators: [USERNAME],
-          signatures: [signature],
-        })
-      }
+    await this.sign(this.pendingWraps.get(msgHash)!)
+  }
+
+  /** If we are operator, sign and broadcast our signature */
+  private async sign({ msgHash, chainInstance, signatures }: Wrap) {
+    if (!USERNAME || !ACTIVE_KEY || signatures.has(USERNAME)) {
+      return
+    }
+    const signature = await chainInstance.signMsgHash(msgHash)
+    const result = await this.addSignature(msgHash, signature, USERNAME)
+    if (result === 'added') {
+      messageList.WRAP_SIGNATURES({
+        msgHash,
+        operators: [USERNAME],
+        signatures: [signature],
+      })
     }
   }
 

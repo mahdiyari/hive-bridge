@@ -20,7 +20,9 @@ export class HiveService {
   /** Memos of the transfers from the treasury */
   private readonly payoutMemos: Set<string> = new Set()
   /** All the payouts after this time are in payoutMemos */
-  payoutsSince = Infinity
+  // One more day because the payout of a burn can't be older than the burn, but
+  // the age of a burn is only estimated from its block number
+  readonly payoutsSince = Date.now() - config.general.wrapCutoff - 86_400_000
   private reading: Promise<unknown> = Promise.resolve()
   private nextRead?: Promise<void>
 
@@ -71,15 +73,11 @@ export class HiveService {
   /**
    * Check the current history for a payout, no matter which transaction it was in
    * - throws when the answer isn't certain
-   * @param since The payout can't be older than this
    * @param until The history must be complete until this
    */
-  public async isPaid(memo: string, since: number, until: number) {
+  public async isPaid(memo: string, until: number) {
     await checkHistoryReached(until)
     await this.refresh()
-    if (since < this.payoutsSince && !this.hasPayout(memo)) {
-      throw new Error(`${memo} is too old to know if it was paid`)
-    }
     return this.hasPayout(memo)
   }
 
@@ -95,11 +93,8 @@ export class HiveService {
 
   /** Fetch new transfers from the account history and dispatch an event for each */
   private async processHistory() {
-    // One more day because the payout of a burn can't be older than the burn, but
-    // the age of a burn is only estimated from its block number
-    const oldest = Date.now() - config.general.wrapCutoff - 86_400_000
     const isNew = ([id, { timestamp }]: TransferHistory) =>
-      id > this.lastHistoryId && toMs(timestamp) >= oldest
+      id > this.lastHistoryId && toMs(timestamp) >= this.payoutsSince
 
     let limit = this.HISTORY_POLLING_SIZE
     let page = await this.getTransferHistory(-1, limit)
@@ -137,7 +132,6 @@ export class HiveService {
         transfers[transfers.length - 1][0]
       )
     }
-    this.payoutsSince = Math.min(this.payoutsSince, oldest)
     this.lastPolledAt = Date.now()
   }
 

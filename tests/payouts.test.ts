@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
+import { ethers } from 'ethers'
 import { config as hiveTxConfig } from 'hive-tx'
 import {
   badGateway,
@@ -17,6 +18,7 @@ import {
 } from './mock'
 
 const HOUR = 3_600_000
+const startedAt = Date.now()
 speedUp(50)
 const hive = new HiveMock(['op1', 'op2'], 2, ['alice', 'bob'])
 const eth = new EthMock()
@@ -29,6 +31,8 @@ const { hive: HIVE, hbd: HBD } = config.eth.sepolia.contract
 const { operators } = await import('@/network/Operators')
 const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
+const { pendingWraps } = await import('@/core/Wraps')
+const { messageList } = await import('@/network/messageList')
 const { logger } = await import('@/utils/logger')
 const { addChainService } = await import('@/core/addChainService')
 const { pendingUnwraps } = await import('@/core/Unwraps')
@@ -117,6 +121,7 @@ test('F15: a burn which is paid by any other transaction is not paid again', asy
 })
 
 test('F15: a burn which is paid by an old node is not paid again', async () => {
+  const shared = mock.method(messageList, 'HIVE_SIGNATURES')
   // Before we know the burn, and after we signed it
   hive.transfer('bridge4', '1.000 HIVE', `ETH:${txHash(22)}`, { to: 'alice' })
   op2Online = false
@@ -132,6 +137,58 @@ test('F15: a burn which is paid by an old node is not paid again', async () => {
   op2Online = true
   await wait(1000)
   assert.deepEqual(memos(), [22, 23].map((n) => `ETH:${txHash(n)}`))
+  const signed = shared.mock.calls.map(({ arguments: [data] }) => data.trxHash)
+  shared.mock.restore()
+  assert.deepEqual(signed, [`${txHash(23)}:23`])
+})
+
+test('F15: a burn is not paid again when the upgrade block is postponed', async () => {
+  const service: any = addedChainServices.ETHHIVE
+  service.logIndexFromBlock = eth.finalized + 1000
+  hive.transfer('bridge4', '1.000 HIVE', `ETH:${txHash(25)}:25`, {
+    to: 'alice',
+  })
+  burn(25, 'alice')
+  burn(26, 'alice')
+  eth.finalized += 1
+  await until('the other burn', () => payouts().length === 2)
+  await wait(1000)
+  service.logIndexFromBlock = 9000
+  assert.deepEqual(memos(), [`ETH:${txHash(25)}:25`, `ETH:${txHash(26)}`])
+})
+
+test('F11: an unpaid burn before the upgrade block is reported', async () => {
+  const service: any = addedChainServices.ETHHIVE
+  service.logIndexFromBlock = eth.finalized + 1000
+  const warning = mock.method(logger, 'warning')
+  // Even their transactions are identical
+  burn(27, 'alice', { tx: txHash(27) })
+  burn(28, 'alice', { tx: txHash(27) })
+  eth.finalized += 1
+  await until('the payout', () => payouts().length === 1)
+  const logs = warning.mock.calls.map(({ arguments: [message] }) => message)
+  warning.mock.restore()
+  service.logIndexFromBlock = 9000
+  assert.ok(
+    logs.includes(`${txHash(27)} has several burns, pay by hand:`),
+    String(logs)
+  )
+})
+
+test('a new signer of the contract signs the wraps which are already pending', async () => {
+  const user = '0x' + '11'.repeat(20)
+  hive.transfer('alice', '16.001 HIVE', `ETH:${user}`)
+  const [wrap] = await until('the wrap', () => {
+    const wraps = pendingWraps.getWrapsByUsername('alice')
+    return wraps.length > 0 && wraps
+  })
+  assert.deepEqual(wrap.operators, [])
+  const key = new ethers.SigningKey(keyOf('op1').key)
+  // Known only after a poll
+  eth.signers = [['op1', ethers.computeAddress(key)]]
+  const signed = () => pendingWraps.getWrapsByUsername('alice')[0].signatures
+  await until('our signature', () => signed().length === 1)
+  assert.equal(signed()[0], key.sign(wrap.msgHash).serialized)
 })
 
 test('F15: a burn from before the known history is not retried forever', async () => {
@@ -230,4 +287,21 @@ test('F14: an expired payout is signed again but never paid twice', async () => 
     'nothing pending',
     () => pendingUnwraps.getAllUnwraps().size === 0
   )
+})
+
+test('F12: an old burn is paid even if Hive was down for a day after the start', async () => {
+  travel(30 * HOUR)
+  const detail = {
+    blockNum: 9500,
+    blockTime: Math.floor((startedAt - 7 * 24 * HOUR) / 1000),
+    trx: txHash(60),
+    logIndex: 60,
+    amount: 1000n,
+    username: 'alice',
+  }
+  ;(addedChainServices.ETHHIVE as any).event.dispatchEvent(
+    new CustomEvent('unwrap', { detail })
+  )
+  await until('the payout', () => payouts().length === 1)
+  assert.deepEqual(memos(), [`ETH:${txHash(60)}:60`])
 })

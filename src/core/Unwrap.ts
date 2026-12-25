@@ -13,8 +13,8 @@ export interface Burn {
   trx: string
   /** Every payout of this burn has this memo and no other payout has it */
   memo: string
-  /** The nodes before 1.0.0-beta.3 always pay with this one */
-  oldMemo: string
+  /** Nodes with another logIndexFromBlock pay with this one */
+  otherMemo: string
   to: string
   /** e.g. "1.000 HIVE" */
   amount: string

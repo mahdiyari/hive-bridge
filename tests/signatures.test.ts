@@ -51,8 +51,6 @@ const receive = (type: string, data: any) => {
     timestamp: Date.now(),
     hash: `hash${n++}`,
   }
-  // The network is not started, so nothing resets the rate limit
-  ;(p2pNetwork as any).messagesInLastSecond?.clear()
   ;(p2pNetwork as any).handleRegularMessage(message, 'peer', ws)
 }
 
@@ -134,7 +132,7 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
     'op8',
     0
   )
-  await ((proposal as any).build?.() ?? wait(500))
+  await proposal.build()
   proposals.set(proposal.proposalKey, proposal)
   for (const name of ['op8', 'op1', 'op2']) {
     const signature = keyOf(name)
@@ -234,7 +232,7 @@ test('F39: one signature per operator and only of current signers', async () => 
   assert.equal(wrapOf(msgHash).signatures.length, 3)
   // op2 is removed from the contract
   eth.signers = eth.signers.filter(([name]) => name !== 'op2')
-  await (addedChainServices.ETHHIVE as any).updateSigners()
+  addedChainServices.ETHHIVE.start()
   await until('the prune', () => wrapOf(msgHash).signatures.length === 2, 8000)
   assert.deepEqual(wrapOf(msgHash).operators, ['op1', 'op3'])
 })
@@ -263,4 +261,12 @@ test('F4: verifying a signature never waits for the RPC', async () => {
     wait(500),
   ])
   assert.equal(result, 'added')
+  // So a wrap which would have to wait for the signers can't receive signatures
+  ;(addedChainServices.ETHHIVE as any).signers = undefined
+  addWrap('unknown signers')
+  await wait(200)
+  assert.equal(
+    pendingWraps.getWrapByHash(ethers.id('unknown signers')),
+    undefined
+  )
 })

@@ -1,7 +1,7 @@
 import { pendingUnwraps } from '@/core/Unwraps'
 import { pendingWraps } from '@/core/Wraps'
 import { ethers } from 'ethers'
-import { Express } from 'express'
+import { Express, Request, Response } from 'express'
 import { peers } from './Peers'
 import { hiveMultisigThreshold, operators } from './Operators'
 import { addedChainServices } from '@/blockchain'
@@ -28,16 +28,20 @@ const parseNumber = (raw: unknown, fallback: number) => {
   return parsed
 }
 
-const parsePagination = (
-  query: Record<string, unknown>
-): { limit: number; offset: number; sort: 'asc' | 'desc' } => {
+/** Get the requested page of the items, which are sorted from old to new */
+const paginate = <T>({ query }: Request, res: Response, items: T[]) => {
   const limit = Math.min(
     Math.max(parseNumber(query.limit, 100), 1),
     MAX_QUERY_LIMIT
   )
   const offset = Math.max(parseNumber(query.offset, 0), 0)
   const sort = query.sort === 'asc' ? 'asc' : 'desc'
-  return { limit, offset, sort }
+  res.setHeader('X-Total-Count', String(items.length))
+  res.setHeader('X-Limit', String(limit))
+  res.setHeader('X-Offset', String(offset))
+  res.setHeader('X-Sort', sort)
+  const sorted = sort === 'desc' ? items.toReversed() : items
+  return sorted.slice(offset, offset + limit)
 }
 
 const getHealth = () => {
@@ -144,28 +148,13 @@ export const API = (app: Express) => {
   })
 
   app.get('/pending-hive-wraps', (req, res) => {
-    const { limit, offset, sort } = parsePagination(
-      req.query as Record<string, unknown>
-    )
-    const allWraps = pendingWraps.getAllPendingWraps()
-    const allHashes = Array.from(allWraps.keys())
-    if (sort === 'desc') {
-      allHashes.reverse()
-    }
-    const selectedHashes = allHashes.slice(offset, offset + limit)
-    const wraps = pendingWraps.getWrapsByHashes(selectedHashes)
-    res.setHeader('X-Total-Count', String(allHashes.length))
-    res.setHeader('X-Limit', String(limit))
-    res.setHeader('X-Offset', String(offset))
-    res.setHeader('X-Sort', sort)
+    const hashes = [...pendingWraps.getAllPendingWraps().keys()]
+    const wraps = pendingWraps.getWrapsByHashes(paginate(req, res, hashes))
     res.json(wraps)
   })
 
   app.get('/pending-hive-wraps/:usernameOrAddress', (req, res) => {
     const userOrAddress = req.params.usernameOrAddress
-    const { limit, offset } = parsePagination(
-      req.query as Record<string, unknown>
-    )
     // Input validation
     if (!userOrAddress || userOrAddress.length < 3) {
       return res.status(400).json({ error: 'Invalid parameter' })
@@ -183,7 +172,7 @@ export const API = (app: Express) => {
       const wraps = pendingWraps.getWrapsByAddress(
         ethers.getAddress(userOrAddress)
       )
-      return res.json(wraps.slice(offset, offset + limit))
+      return res.json(paginate(req, res, wraps))
     }
     // Hive username
     const username = userOrAddress.toLowerCase()
@@ -191,7 +180,7 @@ export const API = (app: Express) => {
       return res.status(400).json({ error: 'Invalid Hive username' })
     }
     const wraps = pendingWraps.getWrapsByUsername(username)
-    res.json(wraps.slice(offset, offset + limit))
+    res.json(paginate(req, res, wraps))
   })
 
   app.get('/pending-hive-unwraps', (_req, res) => {

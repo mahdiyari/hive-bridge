@@ -18,10 +18,12 @@ export const keyOf = (name: string) => PrivateKey.fromSeed(`key-${name}`)
 export const publicKeyOf = (name: string) =>
   keyOf(name).createPublic().toString()
 
-/** Poll until the condition is true or fail */
+/** Poll until the condition is true and return it, or fail */
 export const until = async (what: string, check: () => any, ms = 10_000) => {
   const end = Date.now() + ms
-  while (!(await check())) {
+  while (true) {
+    const result = await check()
+    if (result) return result
     if (Date.now() > end) throw new Error(`Timed out waiting for: ${what}`)
     await wait(20)
   }
@@ -330,13 +332,6 @@ export class HiveMock {
         return params[0] <= this.headBlock - this.historyLagBlocks
           ? [{ op: ['producer_reward', {}] }]
           : []
-      case 'get_transaction':
-        if (!this.transactions[params[0]]) {
-          throw new Error(
-            `Assert Exception:false: Unknown Transaction ${params[0]}`
-          )
-        }
-        return { ...this.transactions[params[0]], transaction_id: params[0] }
       case 'broadcast_transaction':
         return this.broadcast(params[0])
     }
@@ -381,7 +376,7 @@ export const addPayout = async (
     id,
     trx: id,
     memo: `ETH:${id}`,
-    oldMemo: `ETH:${id}`,
+    otherMemo: `ETH:${id}:0`,
     to,
     amount,
     time: Date.now() - 3_600_000,

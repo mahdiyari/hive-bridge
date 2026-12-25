@@ -51,7 +51,7 @@ class Unwraps {
       logger.info('Successful unwrap:', unwrap.trx.transaction?.operations[0])
       return
     }
-    if (this.isPaidByOldNode(unwrap.burn)) {
+    if (this.isPaidByOtherVersion(unwrap.burn)) {
       this.unwraps.delete(key)
       return
     }
@@ -82,19 +82,19 @@ class Unwraps {
     // Order is important. Hive must have irreversible blocks after the start, which
     // means the previous attempts are expired, and only then read the history
     const unwrap = await Unwrap.build(burn, start)
-    if (await hiveService.isPaid(burn.memo, burn.time, start)) {
+    if (await hiveService.isPaid(burn.memo, start)) {
       return
     }
-    if (this.isPaidByOldNode(burn)) {
+    if (this.isPaidByOtherVersion(burn)) {
       return
     }
     const existing = this.unwraps.get(key)
-    if (existing?.txId === unwrap.txId) {
-      return
-    }
-    if (existing) {
+    if (existing && existing.burn.otherMemo !== burn.otherMemo) {
       // Only burns without a log index in their id
       logger.warning(`${key} has several burns, pay by hand:`, existing.burn)
+    }
+    if (existing?.txId === unwrap.txId) {
+      return
     }
     this.unwraps.set(key, unwrap)
     // Get the signatures which were shared before we knew this unwrap
@@ -114,13 +114,16 @@ class Unwraps {
     }
   }
 
-  /** Operators who didn't upgrade in time can pay a burn, but its memo doesn't tell which one */
-  private isPaidByOldNode({ id, oldMemo }: Burn) {
-    if (!hiveService.hasPayout(oldMemo)) {
+  /**
+   * Operators with another logIndexFromBlock can pay a burn before us. Without a log
+   * index that memo doesn't tell which burn of the transaction was paid
+   */
+  private isPaidByOtherVersion({ id, otherMemo }: Burn) {
+    if (!hiveService.hasPayout(otherMemo)) {
       return false
     }
     logger.warning(
-      `Not paying unwrap ${id}, an old node paid a burn of the same transaction. Check it by hand`
+      `Not paying unwrap ${id}, another version paid it with the memo ${otherMemo}. Check it by hand`
     )
     return true
   }
