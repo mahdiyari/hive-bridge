@@ -186,7 +186,7 @@ export const API = (app: Express) => {
     peersArray.forEach((peer) => {
       temp.push({
         id: peer.id,
-        address: `${peer.ip}:${peer.port}` || '',
+        address: peer.address,
         isPublic: peer.isPublic,
       })
     })

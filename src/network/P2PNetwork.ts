@@ -7,13 +7,21 @@ import { startListening } from './startListening'
 import { config } from '@/core/config'
 import { peers } from './Peers'
 import { operators } from './Operators'
-import { canonicalJsonStringify, messageHash } from '@/utils/p2p.utils'
+import {
+  canonicalJsonStringify,
+  isPrivateIP,
+  isSameNetwork,
+  isStale,
+  messageHash,
+  normalizeIP,
+} from '@/utils/p2p.utils'
 import { logger } from '@/utils/logger'
 import { API } from './API'
 import { messageList } from './messageList'
 import { messageParser } from './messageParser'
 import { generateSelfSignedCert } from '@/utils/ssl.utils'
 import { IncomingMessage } from 'node:http'
+import { isIP } from 'node:net'
 import { sleep } from '@/utils/time.utils'
 import { checkVersion } from './checkVersion'
 import { FullMessage, Message } from './zodSchemas'
@@ -29,9 +37,14 @@ class P2PNetwork {
     maxMessageSize: config.network.p2p.maxMessageSize,
     peerDiscoverySleepMs: config.network.p2p.peerDiscoverySleepMs,
     minimumPublicPeers: 3,
+    maxPerNetwork: 3,
+    maxBufferedBytes: 1024 * 1024, // 1 MB
   }
 
   private knownPeers: string[] = []
+  /** IP of every open incoming connection, also before the handshake */
+  private readonly incoming: Map<WebSocket, string> = new Map()
+  private discovering = false
   /** Messages received from each connection */
   private readonly messageCount: Map<WebSocket, number> = new Map()
   private port: number
@@ -86,33 +99,45 @@ class P2PNetwork {
    * @param exception The peer who originally sent this message to us -
    * We don't want to send it back there again
    */
-  public sendMessage(message: Message, exception?: string) {
+  public sendMessage(message: Message | FullMessage, exception?: string) {
+    // Encode once, otherwise peers get different hashes of the same message
+    const encodedMsg = this.encode(message)
     for (const peer of peers.getAllPeers()) {
       if (peer.id !== exception) {
-        this.wsSend(peer.ws, message)
+        this.send(peer.ws, encodedMsg)
       }
     }
   }
 
-  /** Add timestamp and hash the message before sending to ws */
-  public wsSend = (ws: WebSocket, msg: Message | FullMessage) => {
+  public wsSend = (ws: WebSocket, msg: Message) => {
+    this.send(ws, this.encode(msg))
+  }
+
+  /** Add timestamp and hash to the message unless it is a repeat */
+  private encode(msg: Message | FullMessage) {
+    let fullMessage: FullMessage
+    if ('hash' in msg) {
+      fullMessage = msg
+    } else {
+      const timestamp = Date.now()
+      const hash = messageHash(canonicalJsonStringify({ ...msg, timestamp }))
+      fullMessage = { ...msg, timestamp, hash }
+    }
+    peers.addMessage(fullMessage.hash, fullMessage.timestamp)
+    return JSON.stringify(fullMessage)
+  }
+
+  private send(ws: WebSocket, encodedMsg: string) {
     if (ws.readyState !== WebSocket.OPEN) {
       logger.debug('WebSocket connection is not open. Removing the peer.')
       ws.close()
       return
     }
-    let fullMessage: FullMessage
-    if ('hash' in msg) {
-      // The message is already FullMessage and is a repeat
-      fullMessage = msg
-      peers.addMessage(msg.hash, msg)
-    } else {
-      const timestamp = Date.now()
-      const hash = messageHash(canonicalJsonStringify({ ...msg, timestamp }))
-      fullMessage = { ...msg, timestamp, hash }
-      peers.addMessage(hash, fullMessage)
+    if (ws.bufferedAmount > this.cfg.maxBufferedBytes) {
+      logger.debug('Peer is not reading its messages. Removing the peer.')
+      ws.terminate()
+      return
     }
-    const encodedMsg = JSON.stringify(fullMessage)
     ws.send(encodedMsg)
   }
 
@@ -154,36 +179,62 @@ class P2PNetwork {
 
   /** Handles the incoming connection and handshake from peers */
   private handleIncomingConnection(ws: WebSocket, request: IncomingMessage) {
-    const ip = request.socket.remoteAddress
-    if (!ip) {
-      return ws.close()
+    const ip = normalizeIP(request.socket.remoteAddress || '')
+    const known = this.isKnownHost(ip)
+    if (!ip || (!known && !this.hasRoomFor(ip))) {
+      // Data which arrived with the request can still cause an error, which stops the
+      // node without a listener
+      ws.on('error', () => {})
+      // close() would keep the connection until the other side agrees
+      return ws.terminate()
     }
-    this.handleHandshake(ws, ip, true)
+    this.incoming.set(ws, ip)
+    ws.on('close', () => this.incoming.delete(ws))
+    this.handleHandshake(ws, ip, true, known)
+  }
+
+  private isKnownHost(ip: string) {
+    return this.knownPeers.some((address) => parseAddress(address)?.ip === ip)
+  }
+
+  private hasRoomFor(ip: string) {
+    if (this.incoming.size >= this.cfg.maxPeers * 2) {
+      return false
+    }
+    // Docker and reverse proxies can hide the address of all peers behind a
+    // private one, so many peers can have it
+    if (isPrivateIP(ip)) {
+      return true
+    }
+    const sameNetwork = [...this.incoming.values()].filter((other) =>
+      isSameNetwork(ip, other)
+    )
+    return sameNetwork.length < this.cfg.maxPerNetwork
   }
 
   /**
    * Handles the outgoing connections
    * peerAddress without wss:// e.g. 1.1.1.1:3018
    */
-  private connectToPeer(peerAddress: string) {
-    if (peers.getAllPeers().length >= this.cfg.maxPeers * 2) {
-      logger.debug("Max peers reached, won't connect to new peers")
+  private connectToPeer(peerAddress: string, known: boolean) {
+    const address = parseAddress(peerAddress)
+    if (!address) {
+      logger.warning(`Bad peer address: ${JSON.stringify(peerAddress)}`)
+      return
+    }
+    const { url, ip, port } = address
+    if (this.isAlreadyConnected(ip, port)) {
       return
     }
     try {
-      const url = new URL(`wss://${peerAddress}`)
-      const { hostname, port } = url
-      if (this.isAlreadyConnected(hostname, Number(port))) {
-        return
-      }
       const ws = new WebSocket(url, {
         rejectUnauthorized: false,
         maxPayload: config.network.p2p.maxMessageSize,
         allowSynchronousEvents: false,
       })
-      this.handleHandshake(ws, hostname, false, Number(port))
+      this.handleHandshake(ws, ip, false, known, port)
     } catch {
-      logger.warning(`Failed to connect to known peer ${peerAddress}`)
+      logger.debug(`Failed to connect to peer ${peerAddress}`)
     }
   }
 
@@ -191,13 +242,19 @@ class P2PNetwork {
     ws: WebSocket,
     ip: string,
     incoming: boolean,
+    known: boolean,
     port?: number
   ) {
     let handshaken = false
     // Timeout if not handshaken
     const timeoutTimer = setTimeout(() => {
       if (!handshaken) {
-        ws.close()
+        if (known && !incoming) {
+          logger.warning(
+            `Known peer ${ip}:${port} doesn't answer. If it is online, check the clock of this system`
+          )
+        }
+        ws.terminate()
       }
     }, this.cfg.handshakeTimeout)
 
@@ -221,6 +278,10 @@ class P2PNetwork {
       }
       try {
         const message = messageParser(data.toString())
+        if (isStale(message)) {
+          // Could have been fresh when an honest peer repeated it so only drop it
+          return logger.debug('Dropped an old message from', ip)
+        }
         if (!handshaken) {
           const expectedType = incoming ? 'HELLO' : 'HELLO_ACK'
           if (message.type !== expectedType) {
@@ -237,7 +298,6 @@ class P2PNetwork {
               if (peerId === this.myId) {
                 return ws.close()
               }
-              messageList.HELLO_ACK(ws, this.myId, peerId)
             } else {
               // HELLO_ACK case
               const remoteId = message.data.remoteId
@@ -251,12 +311,14 @@ class P2PNetwork {
               peerId = message.data.peerId
             }
 
-            if (this.isAlreadyConnected(ip, Number(port))) {
-              return ws.close()
+            if (!peers.addPeer(peerId, ws, ip, port!, known)) {
+              return ws.terminate()
             }
-            peers.addPeer(peerId, ws, ip, port!)
             handshaken = true
             clearTimeout(timeoutTimer)
+            if (incoming) {
+              messageList.HELLO_ACK(ws, this.myId, peerId)
+            }
           }
         } else {
           this.handleRegularMessage(message, peerId, ws)
@@ -279,7 +341,7 @@ class P2PNetwork {
       if (peers.messageSeen(message.hash)) {
         return
       }
-      peers.addMessage(message.hash, message)
+      peers.addMessage(message.hash, message.timestamp)
       const messageEvent = new CustomEvent('peerMessage', {
         detail: <EventDetail>{
           type: 'peerMessage',
@@ -316,22 +378,15 @@ class P2PNetwork {
   /** Add peers that are in knownPeers list */
   private connectToKnownPeers() {
     for (const peerAddress of this.knownPeers) {
-      this.connectToPeer(peerAddress)
+      this.connectToPeer(peerAddress, true)
     }
   }
 
   /** Check if already connected to a peer address */
   private isAlreadyConnected(ip: string, port: number): boolean {
-    // True if the same ip:port is already connected
-    const isConnectedToSameIpPort = peers
+    return peers
       .getAllPeers()
       .some((peer) => peer.ip === ip && peer.port === port)
-    // Number of connections from the same IP
-    const sameIpConnections = peers
-      .getAllPeers()
-      .filter((peer) => peer.ip === ip).length
-    // Prevent more than 3 connections from the same IP
-    return sameIpConnections >= 3 || isConnectedToSameIpPort
   }
 
   // Operators send a heartbeat message every heartbeatInterval
@@ -353,17 +408,16 @@ class P2PNetwork {
     const privatePeers = peers.getPrivatePeers()
     this.pruneExcessPeers(privatePeers)
     this.pruneExcessPeers(publicPeers)
-    if (publicPeers.length >= this.cfg.minimumPublicPeers) {
-      return
-    }
+    // Other peers can all be the same person, so always stay with the known ones
+    this.connectToKnownPeers()
     if (publicPeers.length < this.cfg.minimumPublicPeers) {
-      this.connectToKnownPeers()
       messageList.REQUEST_PEERS()
     }
   }
 
   /** Remove random peers if we have too many */
-  private pruneExcessPeers(peerList: Array<{ id: string }>) {
+  private pruneExcessPeers(allPeers: Array<{ id: string; known: boolean }>) {
+    const peerList = allPeers.filter((peer) => !peer.known)
     if (peerList.length <= this.cfg.maxPeers) {
       return
     }
@@ -391,17 +445,27 @@ class P2PNetwork {
       if (msg.type === 'PEER_LIST') {
         // Zod validation ensures msg.data.peers exists and is properly formatted
         const receivedPeers = msg.data.peers
-        if (receivedPeers.length > this.cfg.maxPeers * 2) {
+        // Peers can send a list anytime, so use one at a time and only if needed
+        if (
+          this.discovering ||
+          receivedPeers.length > this.cfg.maxPeers * 2 ||
+          peers.getPublicPeers().length >= this.cfg.minimumPublicPeers
+        ) {
           return
         }
+        this.discovering = true
         for (const address of receivedPeers) {
-          if (peers.getPublicPeers().length >= this.cfg.maxPeers) {
-            return
+          if (peers.getAllPeers().length >= this.cfg.maxPeers * 2) {
+            break
           }
-          logger.debug('Connecting to discovered peer:', address)
-          this.connectToPeer(address)
-          await sleep(this.cfg.peerDiscoverySleepMs)
+          const ip = parseAddress(address)?.ip
+          if (ip && isIP(ip) && !isPrivateIP(ip)) {
+            logger.debug('Connecting to discovered peer:', address)
+            this.connectToPeer(address, false)
+            await sleep(this.cfg.peerDiscoverySleepMs)
+          }
         }
+        this.discovering = false
       } else if (msg.type === 'REQUEST_PEERS') {
         this.sendPeerListTo(sender)
       }
@@ -417,7 +481,7 @@ class P2PNetwork {
     pubPeers.forEach((peer) => {
       // Filter out the senders address
       if (peer.id !== peerId) {
-        addresses.push(`${peer.ip}:${peer.port}`)
+        addresses.push(peer.address)
       }
     })
     if (addresses.length === 0) {
@@ -427,6 +491,17 @@ class P2PNetwork {
     if (ws) {
       messageList.PEER_LIST(ws, addresses)
     }
+  }
+}
+
+/** Split ip:port or host:port - returns undefined for bad input */
+const parseAddress = (address: string) => {
+  try {
+    const url = new URL(`wss://${address}`)
+    // URL removes the default port
+    return { url, ip: normalizeIP(url.hostname), port: Number(url.port) || 443 }
+  } catch {
+    return undefined
   }
 }
 

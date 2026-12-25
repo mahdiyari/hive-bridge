@@ -89,7 +89,11 @@ const addSignatures = async (
     }
     added ||= result === 'added'
   }
-  if (added && !msg.data.private) {
+  // Older versions disconnect from us when a message gets older than the limit on
+  // the way, so stop repeating it earlier
+  const isFresh =
+    Date.now() - msg.data.timestamp < config.network.message.maxAgeMs / 2
+  if (added && isFresh && !msg.data.private) {
     p2pNetwork.sendMessage(msg.data, msg.sender)
   }
 }

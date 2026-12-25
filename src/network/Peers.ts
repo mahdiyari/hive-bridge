@@ -2,26 +2,30 @@ import { WebSocket } from 'ws'
 import { logger } from '@/utils/logger'
 import { checkPeerStatus } from '@/utils/p2p.utils'
 import { isIPv6 } from 'net'
-import { FullMessage } from './zodSchemas'
 
 class Peer {
-  public ip: string
   public isPublic = false
   constructor(
     public id: string,
     public ws: WebSocket,
-    ip: string,
-    public port: number
+    public ip: string,
+    public port: number,
+    /** Listed in PEERS - never removed to make room for others */
+    public known: boolean
   ) {
-    this.ip = isIPv6(ip) ? `[${ip}]` : ip
     this.checkPublic()
   }
+
+  get address() {
+    return `${isIPv6(this.ip) ? `[${this.ip}]` : this.ip}:${this.port}`
+  }
+
   // Maybe do ping/pong in an interval and disconnect if not seen recently?
   // Don't think it's necessary
   // Maybe if there are network problems later
 
   private checkPublic() {
-    checkPeerStatus(`${this.ip}:${this.port}`).then((res) => {
+    checkPeerStatus(this.address).then((res) => {
       this.isPublic = res
     })
   }
@@ -30,13 +34,14 @@ class Peer {
 class Peers {
   private MESSAGE_LIFESPAN = 10_000 // 10s
   private peers: Map<string, Peer> = new Map()
-  private messages: Map<string, FullMessage> = new Map()
+  /** Timestamps of the seen messages by hash */
+  private messages: Map<string, number> = new Map()
 
   constructor() {
     setInterval(() => {
       // Remove older messages
-      this.messages.forEach((value, key) => {
-        if (Date.now() - value.timestamp > this.MESSAGE_LIFESPAN) {
+      this.messages.forEach((timestamp, key) => {
+        if (Date.now() - timestamp > this.MESSAGE_LIFESPAN) {
           this.messages.delete(key)
         }
       })
@@ -53,15 +58,25 @@ class Peers {
     return this.peers.get(id)?.ws
   }
 
-  public async addPeer(id: string, ws: WebSocket, ip: string, port: number) {
+  /** Returns false if we are already connected to this peer */
+  public addPeer(
+    id: string,
+    ws: WebSocket,
+    ip: string,
+    port: number,
+    known = false
+  ) {
     const peer = this.peers.get(id)
     if (peer) {
-      // We are already connected to this peer so close the new connection
-      return ws.close()
+      // Anyone can claim the id of a known peer, so the real one replaces it
+      if (!known || peer.known) {
+        return false
+      }
+      peer.ws.terminate()
     }
-    const newPeer = new Peer(id, ws, ip, port)
-    this.peers.set(id, newPeer)
+    this.peers.set(id, new Peer(id, ws, ip, port, known))
     logger.debug('New peer added:', id)
+    return true
   }
 
   public removePeer(id: string) {
@@ -110,8 +125,8 @@ class Peers {
     return this.messages.has(hash)
   }
 
-  public addMessage(hash: string, message: FullMessage) {
-    this.messages.set(hash, message)
+  public addMessage(hash: string, timestamp: number) {
+    this.messages.set(hash, timestamp)
   }
 }
 
