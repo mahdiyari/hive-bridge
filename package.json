@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/core/index.ts",
-    "start": "tsx src/core/index.ts"
+    "start": "tsx src/core/index.ts",
+    "test": "node --import tsx --test --test-force-exit \"tests/*.test.ts\""
   },
   "dependencies": {
     "@noble/ciphers": "^2.1.1",

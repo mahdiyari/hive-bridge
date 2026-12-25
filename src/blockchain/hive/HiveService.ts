@@ -2,6 +2,7 @@ import { callWithQuorum, config as configHiveTx } from 'hive-tx'
 import { TransferBody, TransferHistory } from '@/types/hive.types'
 import { config } from '@/core/config'
 import { logger } from '@/utils/logger'
+import { runWithRetry } from '@/utils/retry.utils'
 import { sleep } from '@/utils/time.utils'
 
 export class HiveService {
@@ -28,14 +29,14 @@ export class HiveService {
   }
 
   /** Triggers on transfers to the bridge account with valid memo */
-  public onTransfer(cb: (detail: TransferBody) => void) {
+  public onTransfer(cb: (detail: TransferBody) => void | Promise<void>) {
     this.event.addEventListener('transfer', (e) => {
-      const pe = e as CustomEvent
-      cb(pe.detail)
+      const { detail } = e as CustomEvent<TransferBody>
+      runWithRetry(`Transfer ${detail.trxId}:${detail.opInTrx}`, () =>
+        cb(detail)
+      )
     })
   }
-
-  public signGovernanceMessage() {}
 
   /**
    * Process account history to detect incoming transfers

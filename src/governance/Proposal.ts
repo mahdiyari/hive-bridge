@@ -1,16 +1,11 @@
 import { addedChainServices } from '@/blockchain'
 import { config } from '@/core/config'
 import { ChainSymbolKey, Method, ProposalKey } from '@/types/governance.types'
-import {
-  buildAccountUpdate,
-  getAccount,
-  getPublicActiveKeys,
-} from '@/utils/hive.utils'
+import { buildAccountUpdate, getAccount } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
 import { callRPC, Signature, Transaction } from 'hive-tx'
 import { getChainMessageHash } from './msgHash'
 import { hiveMultisigThreshold, operators } from '@/network/Operators'
-import { sleep } from '@/utils/time.utils'
 import { messageList } from '@/network/messageList'
 
 const treasury = config.hive.treasury
@@ -26,7 +21,6 @@ export class Proposal {
   /** <username, sginature> */
   signatures: Map<string, string> = new Map()
   trx?: Transaction
-  created = false
   proposalKey: ProposalKey
 
   constructor(
@@ -43,41 +37,34 @@ export class Proposal {
     this.nonce = nonce
     this.blockNum = blockNum
     this.createdAt = timestamp
-    // Build the hive transactions
-    if (chain === 'HIVE') {
-      if (method === 'add-signer') {
-        this.buildAddSigner(target, blockNum).then(() => {
-          this.created = true
-        })
-      } else if (method === 'remove-signer') {
-        this.buildRemoveSigner(target, blockNum).then(() => {
-          this.created = true
-        })
-      } else if (method === 'update-threshold') {
-        this.buildUpdateThreshold(Number(target), blockNum).then(() => {
-          this.created = true
-        })
-      } else {
-        throw new Error(`${method} for chain HIVE not implemented`)
-      }
-    } else {
-      this.created = true
-    }
     this.proposalKey = `${chain}:${method}:${target}:${blockNum}`
-
-    const checkInterval = setInterval(async () => {
-      this.checkAndAskForSignatures()
-      if (this.isExpired() || (await this.isDone())) {
-        clearInterval(checkInterval)
-      }
-    }, 30_000)
   }
 
-  // Check periodically and if not enough signatures, ask peers
-  private checkAndAskForSignatures() {
-    if (!this.hasEnoughVotes()) {
-      messageList.REQUEST_GOVERNANCE(this.proposalKey)
+  /** Build the Hive transaction - throws on RPC errors to be retried by the caller */
+  async build() {
+    if (this.chain === 'HIVE') {
+      if (this.method === 'add-signer') {
+        await this.buildAddSigner(this.target, this.blockNum)
+      } else if (this.method === 'remove-signer') {
+        await this.buildRemoveSigner(this.target, this.blockNum)
+      } else if (this.method === 'update-threshold') {
+        await this.buildUpdateThreshold(Number(this.target), this.blockNum)
+      }
     }
+  }
+
+  /** Check periodically until the proposal is done or expired */
+  watch() {
+    const checkInterval = setInterval(async () => {
+      if (this.isExpired() || (await this.isDone())) {
+        clearInterval(checkInterval)
+      } else if (!this.hasEnoughVotes()) {
+        messageList.REQUEST_GOVERNANCE(this.proposalKey)
+      } else if (this.chain === 'HIVE') {
+        // The first broadcast failed or didn't make it into a block
+        this.broadcastOnHive()
+      }
+    }, 30_000)
   }
 
   private async buildAddSigner(username: string, blockNum: number) {
@@ -160,10 +147,6 @@ export class Proposal {
   }
 
   async vote(operator: string, signature: string): Promise<void> {
-    if (!this.created) {
-      await sleep(200)
-      return this.vote(operator, signature)
-    }
     if (this.signatures.get(operator)) {
       return
     }
@@ -264,8 +247,8 @@ export class Proposal {
   private broadcastOnHive() {
     // broadcast happens every time a new signature is added after the threshold
     // could limit it to one run but no harm in re-trying just in case wasn't broadcasted
-    if (this.trx) {
-      this.trx.broadcast().catch()
-    }
+    this.trx?.broadcast().catch((e) => {
+      logger.warning(`Hive rejected proposal ${this.proposalKey}:`, e)
+    })
   }
 }

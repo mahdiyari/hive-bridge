@@ -53,24 +53,25 @@ class Unwraps {
     // Skip already broadcasted transactions
     try {
       await callRPC('condenser_api.get_transaction', [trx.digest().txId])
-      // should throw if not exists
+      return
     } catch (e) {
-      console.log(e instanceof Error)
-      if (e instanceof Error && e.message.includes('Unknown Transaction')) {
-        const unwrap = new Unwrap(trx)
-        this.unwraps.set(trxHash, unwrap)
-        // If we are operator, sign and broadcast our signature
-        if (ACTIVE_KEY && USERNAME) {
-          const privateKey = PrivateKey.from(ACTIVE_KEY)
-          const sig = privateKey.sign(trx.digest().digest)
-          pendingUnwraps.addSignature(USERNAME, trxHash, sig.customToString())
-          messageList.HIVE_SIGNATURES({
-            trxHash,
-            operators: [USERNAME],
-            signatures: [sig.customToString()],
-          })
-        }
+      // Any other error doesn't tell if it was paid, so throw it to be retried
+      if (!(e instanceof Error && e.message.includes('Unknown Transaction'))) {
+        throw e
       }
+    }
+    const unwrap = new Unwrap(trx)
+    this.unwraps.set(trxHash, unwrap)
+    // If we are operator, sign and broadcast our signature
+    if (ACTIVE_KEY && USERNAME) {
+      const privateKey = PrivateKey.from(ACTIVE_KEY)
+      const sig = privateKey.sign(trx.digest().digest)
+      this.addSignature(USERNAME, trxHash, sig.customToString())
+      messageList.HIVE_SIGNATURES({
+        trxHash,
+        operators: [USERNAME],
+        signatures: [sig.customToString()],
+      })
     }
   }
 

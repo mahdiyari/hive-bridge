@@ -154,7 +154,9 @@ class Wraps {
       if (retry < 10) {
         setTimeout(() => {
           retry++
-          this.addSignature(msgHash, signature, operator, retry)
+          this.addSignature(msgHash, signature, operator, retry).catch((e) =>
+            logger.debug('Got a badly formatted signature?', e)
+          )
         }, 5_000)
       }
     }

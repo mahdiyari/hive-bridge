@@ -83,7 +83,7 @@ export const startListening = () => {
       }
       const proposal = proposals.get(proposalKey)
       if (proposal) {
-        proposal.vote(msg.data.data.operator, msg.data.data.signature)
+        await proposal.vote(msg.data.data.operator, msg.data.data.signature)
       }
     } else if (type === 'REQUEST_GOVERNANCE') {
       const proposalKey = msg.data.data.proposalKey

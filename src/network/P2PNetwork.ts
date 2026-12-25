@@ -39,7 +39,8 @@ class P2PNetwork {
   private event = new EventTarget()
 
   constructor() {
-    this.knownPeers = config.general.knownPeers?.split(/,\s?/) || []
+    this.knownPeers =
+      config.general.knownPeers?.split(/,\s?/).filter(Boolean) || []
     this.port = config.general.port
     this.myId = randomUUID()
   }
@@ -62,10 +63,15 @@ class P2PNetwork {
   }
 
   /** Receive messages from the P2P network */
-  public onMessage(cb: (detail: EventDetail) => void) {
-    this.event.addEventListener('peerMessage', (e) => {
-      const pe = e as PeerMessageEvent
-      cb(pe.detail)
+  public onMessage(cb: (detail: EventDetail) => void | Promise<void>) {
+    this.event.addEventListener('peerMessage', async (e) => {
+      const { detail } = e as PeerMessageEvent
+      try {
+        await cb(detail)
+      } catch (err) {
+        // Peers can send anything, a bad message must not stop the node
+        logger.debug('Failed to handle a message from', detail.sender, err)
+      }
     })
   }
 
@@ -155,12 +161,12 @@ class P2PNetwork {
       logger.debug("Max peers reached, won't connect to new peers")
       return
     }
-    const url = new URL(`wss://${peerAddress}`)
-    const { hostname, port } = url
-    if (this.isAlreadyConnected(hostname, Number(port))) {
-      return
-    }
     try {
+      const url = new URL(`wss://${peerAddress}`)
+      const { hostname, port } = url
+      if (this.isAlreadyConnected(hostname, Number(port))) {
+        return
+      }
       const ws = new WebSocket(url, {
         rejectUnauthorized: false,
         maxPayload: config.network.p2p.maxMessageSize,

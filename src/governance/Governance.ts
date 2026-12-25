@@ -34,7 +34,6 @@ export class Governance {
   private readonly STALE_ACTION_DAYS = 1
 
   private hive: HiveService
-  private paused: boolean = false
   private isOperator = USERNAME && ACTIVE_KEY ? true : false
 
   constructor(hive: HiveService) {
@@ -94,13 +93,6 @@ export class Governance {
         action === 'start' ? transfer.blockNum : nonceOrBlockNum
       }`
       if (action === 'start') {
-        if (proposals.has(proposalKey)) {
-          logger.warning(
-            'Got a transfer to start a proposal but it is already started:',
-            proposalKey
-          )
-          return
-        }
         if (method === 'pause' || method === 'unpause') {
           if (chain === 'HIVE') {
             logger.warning(
@@ -128,27 +120,27 @@ export class Governance {
             return
           }
         }
-        const proposal = new Proposal(
-          chain,
-          method,
-          transfer.timestamp,
-          transfer.blockNum,
-          target,
-          nonceOrBlockNum
-        )
-        if (chain === 'HIVE') {
+        let proposal = proposals.get(proposalKey)
+        if (!proposal) {
+          proposal = new Proposal(
+            chain,
+            method,
+            transfer.timestamp,
+            transfer.blockNum,
+            target,
+            nonceOrBlockNum
+          )
+          await proposal.build()
           // skip already broadcasted proposals
-          while (!proposal.created) {
-            await sleep(100)
-          }
-          if (await proposal.isDone()) {
+          if (chain === 'HIVE' && (await proposal.isDone())) {
             return
           }
+          proposals.set(proposalKey, proposal)
+          proposal.watch()
+          logger.info(`Started proposal: ${proposalKey} by ${transfer.from}`)
         }
-        proposals.set(proposalKey, proposal)
-        logger.info(`Started proposal: ${proposalKey} by ${transfer.from}`)
         if (this.isOperator && USERNAME === transfer.from) {
-          this.signProposal(proposal)
+          await this.signProposal(proposal)
         }
         if (Date.now() - transfer.timestamp > 10_000) {
           // If we started the node later, we won't be receiving signatures
@@ -175,34 +167,13 @@ export class Governance {
           proposals.delete(proposalKey)
           return
         }
-        this.signProposal(proposal)
+        await this.signProposal(proposal)
       }
     })
   }
 
-  private async getHiveSignature(
-    proposal: Proposal,
-    retries = 0
-  ): Promise<string | null> {
-    if (proposal.created) {
-      if (proposal.trx) {
-        return PrivateKey.from(ACTIVE_KEY!)
-          .sign(proposal.trx.digest().digest)
-          .customToString()
-      } else {
-        return null
-      }
-    } else {
-      if (retries > 60) {
-        throw new Error('Failed to create a proposal in 60 tries')
-      }
-      await sleep(1000)
-      return this.getHiveSignature(proposal, ++retries)
-    }
-  }
-
-  private submitVote(proposal: Proposal, signature: string) {
-    proposal.vote(USERNAME!, signature)
+  private async submitVote(proposal: Proposal, signature: string) {
+    await proposal.vote(USERNAME!, signature)
     const proposalKey: ProposalKey = proposal.proposalKey
     messageList.GOVERNANCE({
       operator: USERNAME!,
@@ -216,30 +187,23 @@ export class Governance {
     if (!USERNAME || !ACTIVE_KEY) {
       return
     }
-    try {
-      let signature
-      if (proposal.chain === 'HIVE') {
-        signature = await this.getHiveSignature(proposal)
-      } else {
-        signature = await getChainMessageHash(
-          addedChainServices[proposal.chain],
-          proposal,
-          true
-        )
-      }
-      if (signature) {
-        this.submitVote(proposal, signature)
-      }
-    } catch (e) {
-      logger.warning(
-        `Signing proposal ${proposal.method}:${proposal.target} failed`,
-        e
+    let signature
+    if (proposal.chain === 'HIVE') {
+      signature =
+        proposal.trx &&
+        PrivateKey.from(ACTIVE_KEY)
+          .sign(proposal.trx.digest().digest)
+          .customToString()
+    } else {
+      signature = await getChainMessageHash(
+        addedChainServices[proposal.chain],
+        proposal,
+        true
       )
     }
-  }
-
-  public isPaused(): boolean {
-    return this.paused
+    if (signature) {
+      await this.submitVote(proposal, signature)
+    }
   }
 
   private async cleanupExpiredProposals() {

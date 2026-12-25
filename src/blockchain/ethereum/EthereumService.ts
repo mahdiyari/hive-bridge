@@ -6,6 +6,7 @@ import { logger } from '@/utils/logger'
 import { ChainName } from '@/types/chain.types'
 import { config } from '@/core/config'
 import { bytesToHex } from '@noble/hashes/utils.js'
+import { runWithRetry } from '@/utils/retry.utils'
 import { sleep } from '@/utils/time.utils'
 import { Method } from '@/types/governance.types'
 
@@ -82,10 +83,10 @@ export class EthereumService implements ChainService {
   }
 
   /** Triggers on unwrap events */
-  onUnwrap(cb: (detail: UnwrapEvent) => void) {
+  onUnwrap(cb: (detail: UnwrapEvent) => void | Promise<void>) {
     this.event.addEventListener('unwrap', (e) => {
-      const pe = e as CustomEvent
-      cb(pe.detail)
+      const { detail } = e as CustomEvent<UnwrapEvent>
+      runWithRetry(`Unwrap ${detail.trx}`, () => cb(detail))
     })
   }
 
@@ -288,21 +289,30 @@ export class EthereumService implements ChainService {
         this.lastPolledBlock + 1,
         safeBlock
       )
+      const unwraps: UnwrapEvent[] = []
       for (const event of results) {
         const eventLog = <ethers.EventLog>event
         const blockTime = (await eventLog.getBlock()).timestamp
-        // Create and dispatch a custom event to be picked up by this.onUnwrap()
-        const customEvent = new CustomEvent('unwrap', {
-          detail: {
+        try {
+          unwraps.push({
             blockNum: eventLog.blockNumber,
             blockTime,
             trx: eventLog.transactionHash,
             messenger: eventLog.args[0],
             amount: eventLog.args[1],
             username: eventLog.args[2],
-          },
-        })
-        this.event.dispatchEvent(customEvent)
+          })
+        } catch {
+          // Anyone can burn to bytes which are not valid UTF-8 and reading them throws
+          logger.warning(
+            `Unwrap ${eventLog.transactionHash} can't be paid, unreadable username`
+          )
+        }
+      }
+      // An RPC error above repeats the whole range so dispatch only after it
+      for (const detail of unwraps) {
+        // Dispatch a custom event to be picked up by this.onUnwrap()
+        this.event.dispatchEvent(new CustomEvent('unwrap', { detail }))
       }
       this.lastPolledBlock = safeBlock
     }

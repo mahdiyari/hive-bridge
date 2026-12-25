@@ -159,6 +159,10 @@ const getLIB = async () => {
   return res.last_irreversible_block_num as number
 }
 
+/** Hive nodes return an error instead of nothing for a longer name */
+export const isHiveUsername = (username: string) =>
+  /^[a-z0-9.-]{3,16}$/.test(username)
+
 // Can return undefined if account doesn't exist
 export const getAccount = async (username: string) => {
   const result = await callRPC('condenser_api.get_accounts', [[username]])

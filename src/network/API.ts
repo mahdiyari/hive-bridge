@@ -8,6 +8,7 @@ import { addedChainServices } from '@/blockchain'
 import { version } from '../../package.json'
 import { proposals } from '@/governance/Governance'
 import { config } from '@/core/config'
+import { isHiveUsername } from '@/utils/hive.utils'
 
 interface OperatorStatus {
   username: string
@@ -15,7 +16,6 @@ interface OperatorStatus {
 }
 
 const startedAt = Date.now()
-const HIVE_USERNAME_RE = /^[a-z0-9.-]+$/
 const MAX_QUERY_LIMIT = 500
 
 const parseNumber = (raw: unknown, fallback: number) => {
@@ -36,14 +36,6 @@ const parsePagination = (
   const offset = Math.max(parseNumber(query.offset, 0), 0)
   const sort = query.sort === 'asc' ? 'asc' : 'desc'
   return { limit, offset, sort }
-}
-
-const isHiveUsername = (username: string) => {
-  return (
-    username.length >= 3 &&
-    username.length <= 16 &&
-    HIVE_USERNAME_RE.test(username)
-  )
 }
 
 /**
