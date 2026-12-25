@@ -49,6 +49,7 @@ test('F2: malformed messages do not stop the node', async () => {
     Date.now()
   )
   const proposal = new Proposal('ETHHIVE', 'pause', Date.now(), 5, 'null', 0)
+  await (proposal as any).build?.()
   proposals.set(proposal.proposalKey, proposal)
   ;(p2pNetwork as any).handlePeerList()
 
@@ -77,5 +78,5 @@ test('F2: malformed messages do not stop the node', async () => {
   await wait(2500)
   assert.deepEqual(crashes, [])
   assert.equal(proposal.signatures.size, 0)
-  assert.equal(pendingWraps.getWrapByHash(msgHash)!.signatures.length, 0)
+  assert.equal(pendingWraps.getWrapsByHashes([msgHash])[0].signatures.length, 0)
 })

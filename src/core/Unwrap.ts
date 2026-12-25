@@ -1,27 +1,18 @@
 import { Transaction } from 'hive-tx'
+import { Signatures } from './Signatures'
 
 export class Unwrap {
   public trx: Transaction
-  public operators: string[]
+  public digest: Uint8Array
+  public txId: string
+  public signatures = new Signatures()
   public timestamp: number
 
   constructor(trx: Transaction) {
     this.trx = trx
-    this.operators = []
+    const { digest, txId } = trx.digest()
+    this.digest = digest
+    this.txId = txId
     this.timestamp = Date.now()
-  }
-
-  public addOperator(operator: string) {
-    if (!this.hasOperator(operator)) {
-      this.operators.push(operator)
-    }
-  }
-
-  public hasOperator(operator: string): boolean {
-    return this.operators.includes(operator)
-  }
-
-  public hasEnoughSignatures(threshold: number): boolean {
-    return this.operators.length >= threshold
   }
 }

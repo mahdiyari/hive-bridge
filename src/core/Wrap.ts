@@ -1,5 +1,5 @@
 import { ChainName, ChainService } from '@/types/chain.types'
-import { Transaction } from 'hive-tx'
+import { Signatures } from './Signatures'
 
 export class Wrap {
   public data: {
@@ -13,8 +13,7 @@ export class Wrap {
     username: string
   }
   public chainInstance: ChainService
-  public signatures: string[]
-  public operators: string[]
+  public signatures = new Signatures()
   public timestamp: number
   public msgHash: string
 
@@ -43,23 +42,5 @@ export class Wrap {
     this.chainInstance = chainInstance
     this.msgHash = msgHash
     this.timestamp = timestamp
-    this.signatures = []
-    this.operators = []
-  }
-
-  public addSignature(signature: string) {
-    if (!this.signatures.includes(signature)) {
-      this.signatures.push(signature)
-    }
-  }
-
-  public addOperator(operator: string) {
-    if (!this.hasOperator(operator)) {
-      this.operators.push(operator)
-    }
-  }
-
-  public hasOperator(operator: string): boolean {
-    return this.operators.includes(operator)
   }
 }

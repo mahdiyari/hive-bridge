@@ -3,9 +3,16 @@ import { config } from '@/core/config'
 import { ChainSymbolKey, Method, ProposalKey } from '@/types/governance.types'
 import { buildAccountUpdate, getAccount } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
-import { callRPC, Signature, Transaction } from 'hive-tx'
+import { callRPC, Transaction } from 'hive-tx'
 import { getChainMessageHash } from './msgHash'
-import { hiveMultisigThreshold, operators } from '@/network/Operators'
+import {
+  getHiveSigners,
+  hiveMultisigThreshold,
+  operators,
+} from '@/network/Operators'
+import { SignatureResult, Signatures } from '@/core/Signatures'
+import { verifyChainSignature } from '@/core/verifyChainSignature'
+import { verifyHiveSignature } from '@/utils/signature.utils'
 import { messageList } from '@/network/messageList'
 
 const treasury = config.hive.treasury
@@ -18,9 +25,10 @@ export class Proposal {
   nonce: number
   blockNum: number
   createdAt: number
-  /** <username, sginature> */
-  signatures: Map<string, string> = new Map()
+  signatures = new Signatures()
+  /** What the operators sign - the transaction on Hive or the hash on other chains */
   trx?: Transaction
+  msgHash?: string
   proposalKey: ProposalKey
 
   constructor(
@@ -40,7 +48,7 @@ export class Proposal {
     this.proposalKey = `${chain}:${method}:${target}:${blockNum}`
   }
 
-  /** Build the Hive transaction - throws on RPC errors to be retried by the caller */
+  /** Build what will be signed - throws on RPC errors to be retried by the caller */
   async build() {
     if (this.chain === 'HIVE') {
       if (this.method === 'add-signer') {
@@ -50,6 +58,11 @@ export class Proposal {
       } else if (this.method === 'update-threshold') {
         await this.buildUpdateThreshold(Number(this.target), this.blockNum)
       }
+    } else {
+      this.msgHash = await getChainMessageHash(
+        addedChainServices[this.chain],
+        this
+      )
     }
   }
 
@@ -57,8 +70,10 @@ export class Proposal {
   watch() {
     const checkInterval = setInterval(async () => {
       if (this.isExpired() || (await this.isDone())) {
-        clearInterval(checkInterval)
-      } else if (!this.hasEnoughVotes()) {
+        return clearInterval(checkInterval)
+      }
+      await this.pruneSignatures()
+      if (!this.hasEnoughVotes()) {
         messageList.REQUEST_GOVERNANCE(this.proposalKey)
       } else if (this.chain === 'HIVE') {
         // The first broadcast failed or didn't make it into a block
@@ -146,56 +161,52 @@ export class Proposal {
     )
   }
 
-  async vote(operator: string, signature: string): Promise<void> {
-    if (this.signatures.get(operator)) {
-      return
+  /** Verify the vote and add it - throws on RPC errors */
+  async vote(operator: string, signature: string): Promise<SignatureResult> {
+    if (this.signatures.has(operator)) {
+      return 'ignored'
     }
-    if (!operators.get(operator)) {
-      return
-    }
-    if (this.chain === 'HIVE') {
-      if (!this.trx) {
-        return
+    if (this.chain !== 'HIVE') {
+      if (!this.msgHash) {
+        return 'ignored'
       }
-      const op = operators.get(operator)
-      if (!op) {
-        logger.warning(
-          `Got a vote for proposal ${this.proposalKey} but operator doesn't exist ${operator}`
-        )
-        return
-      }
-      const opKey = op.publicKey
-      const sig = Signature.from(signature)
-      const recovered = sig.getPublicKey(this.trx?.digest().digest)
-      if (recovered.toString() !== opKey) {
-        logger.warning(
-          `Couldn't verify signature for proposal vote from ${operator} for ${this.proposalKey}`
-        )
-        return
-      }
-      this.trx.addSignature(signature)
-    } else {
-      const chain = addedChainServices[this.chain]
-      const msgHash = await getChainMessageHash(chain, this)
-      if (!msgHash) {
-        return
-      }
-      const recoveredAddress = chain.recoverAddress(msgHash, signature)
-      const operatorAddress = chain.toAddress(
-        operators.get(operator)?.publicKey!
+      return verifyChainSignature(
+        addedChainServices[this.chain],
+        this.msgHash,
+        signature,
+        operator,
+        this.signatures
       )
-      if (operatorAddress !== recoveredAddress) {
-        logger.warning(
-          `Couldn't verify the signatures for proposal vote from ${operator} for ${this.proposalKey}`
-        )
-        return
-      }
     }
-    this.signatures.set(operator, signature)
-    if (this.chain === 'HIVE') {
-      if (this.hasEnoughVotes()) {
-        this.broadcastOnHive()
-      }
+    const signer = operators.get(operator)?.publicKey
+    if (!this.trx || !signer) {
+      return 'ignored'
+    }
+    const valid = verifyHiveSignature(
+      signature,
+      this.trx.digest().digest,
+      signer
+    )
+    if (!valid) {
+      return 'invalid'
+    }
+    this.signatures.set(operator, { signer, signature: valid })
+    if (this.hasEnoughVotes()) {
+      this.broadcastOnHive()
+    }
+    return 'added'
+  }
+
+  /** Only votes of the current signers count */
+  private async pruneSignatures() {
+    try {
+      this.signatures.prune(
+        this.chain === 'HIVE'
+          ? getHiveSigners()
+          : await addedChainServices[this.chain].getSigners()
+      )
+    } catch (e) {
+      logger.debug('Failed to get the signers (will retry):', e)
     }
   }
 
@@ -247,7 +258,11 @@ export class Proposal {
   private broadcastOnHive() {
     // broadcast happens every time a new signature is added after the threshold
     // could limit it to one run but no harm in re-trying just in case wasn't broadcasted
-    this.trx?.broadcast().catch((e) => {
+    if (!this.trx?.transaction) {
+      return
+    }
+    this.trx.transaction.signatures = this.signatures.list
+    this.trx.broadcast().catch((e) => {
       logger.warning(`Hive rejected proposal ${this.proposalKey}:`, e)
     })
   }

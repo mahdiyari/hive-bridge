@@ -4,8 +4,7 @@ import { getPublicActiveKeys } from '@/utils/hive.utils'
 
 export const getChainMessageHash = async (
   chain: ChainService,
-  proposal: Proposal,
-  sign = false
+  proposal: Proposal
 ): Promise<string | undefined> => {
   let hash = ''
   switch (proposal.method) {
@@ -37,5 +36,5 @@ export const getChainMessageHash = async (
       hash = await chain.hashUnPauseMsg(proposal.nonce)
       break
   }
-  return sign ? chain.signMsgHash(hash) : hash
+  return hash
 }

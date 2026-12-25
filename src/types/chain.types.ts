@@ -29,7 +29,11 @@ export interface ChainService {
   hashRemoveSignerMsg(username: string, nonce: number): Promise<string>
   hashPauseMsg(nonce: number): Promise<string>
   hashUnPauseMsg(nonce: number): Promise<string>
-  recoverAddress(msgHash: string, signature: string): string
+  /** Returns undefined for a badly formatted signature */
+  recoverSignature(
+    msgHash: string,
+    signature: string
+  ): { signer: string; signature: string } | undefined
   getNonce(method: Method): Promise<number>
   getSigners(): Promise<[username: string, address: string][]>
   contractAddress: string

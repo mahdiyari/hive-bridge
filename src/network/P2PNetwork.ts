@@ -32,7 +32,8 @@ class P2PNetwork {
   }
 
   private knownPeers: string[] = []
-  private messagesInLastSecond: Map<string, number> = new Map()
+  /** Messages received from each connection */
+  private readonly messageCount: Map<WebSocket, number> = new Map()
   private port: number
   /** Randomly generated uuidv4 */
   private myId: string
@@ -54,7 +55,13 @@ class P2PNetwork {
     })
     // Use this to rate limit messages received
     setInterval(() => {
-      this.messagesInLastSecond.clear()
+      for (const [ws, count] of this.messageCount) {
+        if (count > this.cfg.messageRateLimit) {
+          this.messageCount.set(ws, count - this.cfg.messageRateLimit)
+        } else {
+          this.messageCount.delete(ws)
+        }
+      }
     }, 1_000)
 
     setInterval(() => {
@@ -130,6 +137,8 @@ class P2PNetwork {
       server,
       path: '/',
       maxPayload: config.network.p2p.maxMessageSize,
+      // Finish handling a message before the next one, so penalize() works in time
+      allowSynchronousEvents: false,
     })
     wss.on('connection', (ws, request) => {
       return this.handleIncomingConnection(ws, request)
@@ -170,6 +179,7 @@ class P2PNetwork {
       const ws = new WebSocket(url, {
         rejectUnauthorized: false,
         maxPayload: config.network.p2p.maxMessageSize,
+        allowSynchronousEvents: false,
       })
       this.handleHandshake(ws, hostname, false, Number(port))
     } catch {
@@ -205,6 +215,10 @@ class P2PNetwork {
     })
     let peerId = ''
     ws.on('message', (data) => {
+      if (this.isRateLimited(ws)) {
+        logger.debug('Rate limit exceeded for peer:', peerId)
+        return
+      }
       try {
         const message = messageParser(data.toString())
         if (!handshaken) {
@@ -260,12 +274,6 @@ class P2PNetwork {
     peerId: string,
     ws: WebSocket
   ) {
-    const recentMessageCount = this.messagesInLastSecond.get(peerId) || 0
-    if (recentMessageCount > this.cfg.messageRateLimit) {
-      logger.debug('Rate limit exceeded for peer:', peerId)
-      return
-    }
-    this.messagesInLastSecond.set(peerId, recentMessageCount + 1)
     try {
       // If we have already seen this message, ignore it
       if (peers.messageSeen(message.hash)) {
@@ -279,15 +287,29 @@ class P2PNetwork {
           sender: peerId,
         },
       })
+      // startListening repeats it to other peers if it is valid
       this.event.dispatchEvent(messageEvent)
-      // Repeat to other peers if not personal communication
-      if (!message.private) {
-        this.sendMessage(message, peerId)
-      }
     } catch {
       logger.debug('malformed message from', peerId)
       // Remove the peer on malformed message?
       ws.close()
+    }
+  }
+
+  private isRateLimited(ws: WebSocket) {
+    const count = this.messageCount.get(ws) || 0
+    if (count > this.cfg.messageRateLimit) {
+      return true
+    }
+    this.messageCount.set(ws, count + 1)
+    return false
+  }
+
+  /** Verifying a signature is slow so an invalid one costs a peer 20 messages */
+  public penalize(peerId: string) {
+    const ws = peers.getWS(peerId)
+    if (ws) {
+      this.messageCount.set(ws, (this.messageCount.get(ws) || 0) + 20)
     }
   }
 

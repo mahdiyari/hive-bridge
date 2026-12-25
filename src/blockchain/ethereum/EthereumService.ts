@@ -19,7 +19,6 @@ const BadMethod = (method: string) =>
 
 export class EthereumService implements ChainService {
   private readonly POLLING_INTERVAL = 20_000 // 20s
-  private readonly SIGNERS_CACHE_TTL = 30_000 // 30s
   private readonly historyDepth = 500 // Each block ~12s - 500 = 100 minutes
   private readonly nodes = config.eth.testing
     ? config.eth.sepolia.nodes
@@ -27,11 +26,8 @@ export class EthereumService implements ChainService {
   private readonly provider: ethers.FallbackProvider
   private readonly contract: ethers.Contract
   private readonly event = new EventTarget()
-  private signersCache?: {
-    value: [username: string, address: string][]
-    expiresAt: number
-  }
-  private signersCachePromise?: Promise<[username: string, address: string][]>
+  private signers?: [username: string, address: string][]
+  private signersRequest?: Promise<[username: string, address: string][]>
   lastPolledBlock = 0
   readonly contractAddress: string
   readonly chainId = config.eth.testing ? 0xaa36a7 : 0x1
@@ -74,6 +70,7 @@ export class EthereumService implements ChainService {
   start() {
     setInterval(async () => {
       try {
+        await this.updateSigners()
         await this.getUnwrapEvents()
         this.getMultisigThreshold()
       } catch (e) {
@@ -205,35 +202,47 @@ export class EthereumService implements ChainService {
     throw BadMethod(method)
   }
 
-  recoverAddress(msgHash: string, signature: string) {
-    return ethers.recoverAddress(msgHash, signature)
+  /**
+   * Get the address which made the signature and the canonical form of it.
+   * The same signature has several forms (v = 0/1, 64 bytes, high s) but the
+   * contract only accepts one, so never store the received string
+   */
+  recoverSignature(msgHash: string, signature: string) {
+    try {
+      let sig = ethers.Signature.from(signature)
+      if (!sig.isValid()) {
+        sig = ethers.Signature.from({
+          r: sig.r,
+          s: ethers.toBeHex(ethers.N - BigInt(sig._s), 32),
+          yParity: sig.yParity ? 0 : 1,
+        })
+      }
+      return {
+        signer: ethers.recoverAddress(msgHash, sig),
+        signature: sig.serialized,
+      }
+    } catch {
+      return undefined
+    }
   }
 
+  /** Signers of the contract as of the last poll - only the first call waits for the RPC */
   async getSigners(): Promise<[string, string][]> {
-    const now = Date.now()
-    // If cached, return the cache
-    if (this.signersCache && this.signersCache.expiresAt > now) {
-      return this.signersCache.value
-    }
+    return this.signers ?? this.updateSigners()
+  }
+
+  private async updateSigners() {
     // If already waiting for a rpc call, don't call again
-    if (this.signersCachePromise) {
-      return this.signersCachePromise
-    }
-    this.signersCachePromise = (async () => {
-      const signers = await this.contract.getAllSigners()
+    this.signersRequest ??= this.contract.getAllSigners()
+    try {
+      const signers = await this.signersRequest
       if (!signers) {
         throw NoSignersFound()
       }
-      this.signersCache = {
-        value: signers,
-        expiresAt: Date.now() + this.SIGNERS_CACHE_TTL,
-      }
+      this.signers = signers
       return signers
-    })()
-    try {
-      return await this.signersCachePromise
     } finally {
-      this.signersCachePromise = undefined
+      this.signersRequest = undefined
     }
   }
 

@@ -169,13 +169,12 @@ export const API = (app: Express) => {
     const unwraps = Array.from(pendingUnwraps.getAllUnwraps()).map(
       ([trxHash, unwrap]) => ({
         trxHash,
-        txId: unwrap.trx.digest().txId,
+        txId: unwrap.txId,
         timestamp: unwrap.timestamp,
-        operators: unwrap.operators,
-        signatures:
-          unwrap.trx.transaction?.signatures.length ?? unwrap.operators.length,
+        operators: unwrap.signatures.operators,
+        signatures: unwrap.signatures.size,
         required_signatures: hiveMultisigThreshold,
-        ready_to_broadcast: unwrap.hasEnoughSignatures(hiveMultisigThreshold),
+        ready_to_broadcast: unwrap.signatures.size >= hiveMultisigThreshold,
       })
     )
     res.json(unwraps)
@@ -211,7 +210,12 @@ export const API = (app: Express) => {
         createdAt: value.createdAt,
         votes_collected: value.signatures.size,
         votes_required: requiredVotes,
-        signatures: Object.fromEntries(value.signatures),
+        signatures: Object.fromEntries(
+          [...value.signatures].map(([name, { signature }]) => [
+            name,
+            signature,
+          ])
+        ),
       })
     }
     res.json(result)

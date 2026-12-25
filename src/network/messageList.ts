@@ -4,7 +4,6 @@ import { PrivateKey } from 'hive-tx'
 import { p2pNetwork } from './P2PNetwork'
 import { WebSocket } from 'ws'
 import { pendingUnwraps } from '@/core/Unwraps'
-import { ChainName } from '@/types/chain.types'
 import { pendingWraps } from '@/core/Wraps'
 import { ProposalKey } from '@/types/governance.types'
 import { version } from '../../package.json'
@@ -88,15 +87,16 @@ export const messageList = {
   HIVE_SIGNATURES: (unwrapInfo: UnwrapInfo, ws?: WebSocket) => {
     const { trxHash, operators, signatures } = unwrapInfo
     const unwrap = pendingUnwraps.getUnwrap(trxHash)
-    if (!unwrap || !unwrap.trx.transaction) {
+    // Peers disconnect on empty lists
+    if (!unwrap || unwrap.signatures.size === 0) {
       return
     }
     const message: HiveSignaturesMessage = {
       type: 'HIVE_SIGNATURES',
       data: {
         trxHash,
-        operators: operators ? operators : unwrap.operators,
-        signatures: signatures ? signatures : unwrap.trx.transaction.signatures,
+        operators: operators ?? unwrap.signatures.operators,
+        signatures: signatures ?? unwrap.signatures.list,
       },
       private: ws ? true : false,
     }
@@ -140,18 +140,19 @@ export const messageList = {
   },
   /** Share signatures with one or more peers */
   WRAP_SIGNATURES: (wrapInfo: WrapInfo, ws?: WebSocket) => {
-    const { msgHash, operators, signatures, chainName } = wrapInfo
+    const { msgHash, operators, signatures } = wrapInfo
     const wrap = pendingWraps.getWrapByHash(msgHash)
-    if (!wrap) {
+    // Peers disconnect on empty lists
+    if (!wrap || wrap.signatures.size === 0) {
       return
     }
     const message: SignaturesMessage = {
       type: 'WRAP_SIGNATURES',
       data: {
-        chainName,
+        chainName: wrap.data.chainName,
         msgHash,
-        operators: operators ? operators : wrap.operators,
-        signatures: signatures ? signatures : wrap.signatures,
+        operators: operators ?? wrap.signatures.operators,
+        signatures: signatures ?? wrap.signatures.list,
       },
       private: ws ? true : false,
     }
@@ -186,7 +187,6 @@ export const messageList = {
 }
 
 interface WrapInfo {
-  chainName: ChainName
   msgHash: string
   operators?: string[]
   signatures?: string[]

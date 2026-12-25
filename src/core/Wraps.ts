@@ -1,10 +1,11 @@
 import { ethers } from 'ethers'
-import { operators } from '@/network/Operators'
 import { sleep, timeUntil } from '@/utils/time.utils'
 import { config } from '@/core/config'
 import { ChainName, ChainService } from '../types/chain.types'
 import { messageList } from '../network/messageList'
 import { logger } from '../utils/logger'
+import { SignatureResult } from './Signatures'
+import { verifyChainSignature } from './verifyChainSignature'
 import { Wrap } from './Wrap'
 
 const USERNAME = config.hive.operator.username
@@ -32,8 +33,13 @@ class Wraps {
           this.removePendingWrap(msgHash)
           continue
         }
+        // The contract rejects signatures of removed signers
+        const signers = await wrap.chainInstance.getSigners().catch(() => null)
+        if (signers) {
+          wrap.signatures.prune(signers)
+        }
         // Ask for signatures of the pending wrap if not enough signatures present
-        if (wrap.signatures.length < wrap.chainInstance.multisigThreshold) {
+        if (wrap.signatures.size < wrap.chainInstance.multisigThreshold) {
           messageList.REQUEST_WRAP_SIGNATURES(msgHash)
           await sleep(50)
         }
@@ -68,98 +74,79 @@ class Wraps {
     msgHash: string,
     timestamp: number
   ) {
-    // Make sure the address is checksumed
-    address = ethers.getAddress(address)
-    const wrap = new Wrap(
-      chainName,
-      symbol,
-      chainInstance,
-      address,
-      amount,
-      trxId,
-      opInTrx,
-      username,
-      msgHash,
-      timestamp
-    )
     if (Date.now() - timestamp > this.cutoff) {
       return
     }
-    this.pendingWraps.set(msgHash, wrap)
-    if (this.pendingWrapsByAddress.has(address)) {
-      this.pendingWrapsByAddress.get(address)?.push(msgHash)
-    } else {
-      this.pendingWrapsByAddress.set(address, [msgHash])
-    }
-    if (this.pendingWrapsByUsername.has(username)) {
-      this.pendingWrapsByUsername.get(username)?.push(msgHash)
-    } else {
-      this.pendingWrapsByUsername.set(username, [msgHash])
+    // Peers can send signatures as soon as the wrap is pending. If those had to wait for
+    // the signers then all of them would be verified at once and block the node
+    await chainInstance.getSigners()
+    // Can be called again for the same wrap - keep the collected signatures
+    if (!this.pendingWraps.has(msgHash)) {
+      // Make sure the address is checksumed
+      address = ethers.getAddress(address)
+      const wrap = new Wrap(
+        chainName,
+        symbol,
+        chainInstance,
+        address,
+        amount,
+        trxId,
+        opInTrx,
+        username,
+        msgHash,
+        timestamp
+      )
+      this.pendingWraps.set(msgHash, wrap)
+      if (this.pendingWrapsByAddress.has(address)) {
+        this.pendingWrapsByAddress.get(address)?.push(msgHash)
+      } else {
+        this.pendingWrapsByAddress.set(address, [msgHash])
+      }
+      if (this.pendingWrapsByUsername.has(username)) {
+        this.pendingWrapsByUsername.get(username)?.push(msgHash)
+      } else {
+        this.pendingWrapsByUsername.set(username, [msgHash])
+      }
+      // Get the signatures which were shared before we knew this wrap
+      messageList.REQUEST_WRAP_SIGNATURES(msgHash)
     }
     // If we are operator, sign and broadcast our signature
     if (USERNAME && ACTIVE_KEY) {
       const signature = await chainInstance.signMsgHash(msgHash)
-      await this.addSignature(msgHash, signature, USERNAME)
-      messageList.WRAP_SIGNATURES({
-        chainName,
-        msgHash,
-        operators: [USERNAME],
-        signatures: [signature],
-      })
+      const result = await this.addSignature(msgHash, signature, USERNAME)
+      if (result === 'added') {
+        messageList.WRAP_SIGNATURES({
+          msgHash,
+          operators: [USERNAME],
+          signatures: [signature],
+        })
+      }
     }
   }
 
   /**
    * Add a signature to the pending wrap after verification
-   * Verifies the signature matches the operator's public key
+   * Verifies the signature matches a signer of the contract - throws on RPC errors
    * @param msgHash - Hash of the wrap message
    * @param signature - Operator's signature
    * @param operator - Operator username
-   * @param retry - Retry counter for async race conditions
    */
   public async addSignature(
     msgHash: string,
     signature: string,
-    operator: string,
-    retry = 0
-  ) {
+    operator: string
+  ): Promise<SignatureResult> {
     const wrap = this.pendingWraps.get(msgHash)
-    if (wrap) {
-      if (wrap.hasOperator(operator)) {
-        return
-      }
-      const recoveredAddress = ethers.recoverAddress(msgHash, signature)
-      const chain = wrap.chainInstance
-      let address: string | undefined
-      try {
-        const signers = await chain.getSigners()
-        address = signers.find(([username]) => username === operator)?.[1]
-      } catch {
-        const publicKey = operators.get(operator)?.publicKey
-        if (!publicKey) {
-          return
-        }
-        address = chain.toAddress(publicKey)
-      }
-      if (!address) {
-        return
-      }
-      if (address === recoveredAddress) {
-        wrap.addSignature(signature)
-        wrap.addOperator(operator)
-      }
-    } else {
-      // Operators could process the Hive blocks faster than us and send signatures
-      // Wait and try again
-      if (retry < 10) {
-        setTimeout(() => {
-          retry++
-          this.addSignature(msgHash, signature, operator, retry).catch((e) =>
-            logger.debug('Got a badly formatted signature?', e)
-          )
-        }, 5_000)
-      }
+    if (!wrap || wrap.signatures.has(operator)) {
+      return 'ignored'
     }
+    return verifyChainSignature(
+      wrap.chainInstance,
+      msgHash,
+      signature,
+      operator,
+      wrap.signatures
+    )
   }
 
   public getWrapByHash(msgHash: string) {
@@ -186,8 +173,8 @@ class Wraps {
     const wraps: {
       msgHash: Wrap['msgHash']
       data: Wrap['data']
-      operators: Wrap['operators']
-      signatures: Wrap['signatures']
+      operators: string[]
+      signatures: string[]
       timestamp: Wrap['timestamp']
       expiration: string
     }[] = []
@@ -199,8 +186,8 @@ class Wraps {
       wraps.push({
         msgHash: wrap.msgHash,
         data: wrap.data,
-        operators: wrap.operators,
-        signatures: wrap.signatures,
+        operators: wrap.signatures.operators,
+        signatures: wrap.signatures.list,
         timestamp: wrap.timestamp,
         expiration: timeUntil(wrap.timestamp + this.cutoff),
       })

@@ -1,8 +1,14 @@
-import { callRPC, PrivateKey, Signature, Transaction } from 'hive-tx'
-import { hiveMultisigThreshold, operators } from '@/network/Operators'
+import { callRPC, PrivateKey, Transaction } from 'hive-tx'
+import {
+  getHiveSigners,
+  hiveMultisigThreshold,
+  operators,
+} from '@/network/Operators'
 import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { messageList } from '@/network/messageList'
+import { verifyHiveSignature } from '@/utils/signature.utils'
+import { SignatureResult } from './Signatures'
 import { Unwrap } from './Unwrap'
 
 const USERNAME = config.hive.operator.username
@@ -14,8 +20,10 @@ class Unwraps {
   constructor() {
     setInterval(() => {
       this.unwraps.forEach(async (unwrap, trxHash) => {
-        if (unwrap.hasEnoughSignatures(hiveMultisigThreshold)) {
+        unwrap.signatures.prune(getHiveSigners())
+        if (unwrap.signatures.size >= hiveMultisigThreshold) {
           try {
+            unwrap.trx.transaction!.signatures = unwrap.signatures.list
             await unwrap.trx.broadcast()
             this.unwraps.delete(trxHash)
             logger.debug(
@@ -36,11 +44,9 @@ class Unwraps {
 
     // Check and remove already unwrapped trxs
     setInterval(async () => {
-      for (const [k, { trx }] of this.unwraps) {
+      for (const [k, { txId }] of this.unwraps) {
         try {
-          const res = await callRPC('condenser_api.get_transaction', [
-            trx.digest().txId,
-          ])
+          const res = await callRPC('condenser_api.get_transaction', [txId])
           if (res) {
             this.unwraps.delete(k)
           }
@@ -50,9 +56,10 @@ class Unwraps {
   }
 
   public async addUnwrap(trxHash: string, trx: Transaction) {
+    const unwrap = new Unwrap(trx)
     // Skip already broadcasted transactions
     try {
-      await callRPC('condenser_api.get_transaction', [trx.digest().txId])
+      await callRPC('condenser_api.get_transaction', [unwrap.txId])
       return
     } catch (e) {
       // Any other error doesn't tell if it was paid, so throw it to be retried
@@ -60,18 +67,21 @@ class Unwraps {
         throw e
       }
     }
-    const unwrap = new Unwrap(trx)
     this.unwraps.set(trxHash, unwrap)
+    // Get the signatures which were shared before we knew this unwrap
+    messageList.REQUEST_HIVE_SIGNATURES(trxHash)
     // If we are operator, sign and broadcast our signature
     if (ACTIVE_KEY && USERNAME) {
-      const privateKey = PrivateKey.from(ACTIVE_KEY)
-      const sig = privateKey.sign(trx.digest().digest)
-      this.addSignature(USERNAME, trxHash, sig.customToString())
-      messageList.HIVE_SIGNATURES({
-        trxHash,
-        operators: [USERNAME],
-        signatures: [sig.customToString()],
-      })
+      const signature = PrivateKey.from(ACTIVE_KEY)
+        .sign(unwrap.digest)
+        .customToString()
+      if (this.addSignature(USERNAME, trxHash, signature) === 'added') {
+        messageList.HIVE_SIGNATURES({
+          trxHash,
+          operators: [USERNAME],
+          signatures: [signature],
+        })
+      }
     }
   }
 
@@ -80,48 +90,28 @@ class Unwraps {
   }
 
   /**
-   * Verify the signature and add to the Hive transaction
+   * Verify the signature and add to the unwrap
    * @param operator Username of the signer
    * @param trxHash Transaction hash of the burn/unwrap
    * @param signature Hive signature
-   * @param retry Optional: automatically increments for each retry
    */
-  public async addSignature(
+  public addSignature(
     operator: string,
     trxHash: string,
-    signature: string,
-    retry = 0
-  ) {
-    try {
-      const unwrap = this.unwraps.get(trxHash)
-      if (unwrap) {
-        if (unwrap.hasOperator(operator)) {
-          return
-        }
-        const { trx } = unwrap
-        const sig = Signature.from(signature)
-        const recoveredKey = sig.getPublicKey(trx.digest().digest).toString()
-        const operatorKey = operators.get(operator)?.publicKey
-        if (!operatorKey) {
-          return
-        }
-        if (recoveredKey === operatorKey) {
-          trx.addSignature(signature)
-          unwrap.addOperator(operator)
-        }
-      } else {
-        if (retry < 10) {
-          retry++
-          // We might have not synced the transaction yet, wait and try again
-          setTimeout(() => {
-            this.addSignature(operator, trxHash, signature, retry)
-          }, 5_000)
-        }
-      }
-    } catch (e) {
-      // Ignore badly formatted signatures
-      logger.debug('Got a badly formatted signature?', e)
+    signature: string
+  ): SignatureResult {
+    const unwrap = this.unwraps.get(trxHash)
+    const signer = operators.get(operator)?.publicKey
+    // Recovering a key is slow so do every other check first
+    if (!unwrap || !signer || unwrap.signatures.has(operator)) {
+      return 'ignored'
     }
+    const valid = verifyHiveSignature(signature, unwrap.digest, signer)
+    if (!valid) {
+      return 'invalid'
+    }
+    unwrap.signatures.set(operator, { signer, signature: valid })
+    return 'added'
   }
 
   public getAllUnwraps() {

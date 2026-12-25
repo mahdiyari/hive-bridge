@@ -9,6 +9,8 @@ export let hiveMultisigThreshold = 1
 class Operator {
   username: string
   lastSeen: number = 0
+  /** Timestamp inside the last heartbeat */
+  lastHeartbeat = 0
   // The operator must have one active key on their account
   publicKey: string
   private dateAdded = Date.now()
@@ -33,6 +35,12 @@ class Operator {
 }
 
 export const operators: Map<string, Operator> = new Map()
+
+export const getHiveSigners = () =>
+  [...operators.values()].map(({ username, publicKey }): [string, string] => [
+    username,
+    publicKey,
+  ])
 
 /**
  * Update the operators list from the treasury account's active authority

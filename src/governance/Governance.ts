@@ -7,7 +7,6 @@ import { logger } from '@/utils/logger'
 import { PrivateKey } from 'hive-tx'
 import { Proposal } from './Proposal'
 import { ChainSymbolKey, Method, ProposalKey } from '@/types/governance.types'
-import { getChainMessageHash } from './msgHash'
 import { sleep } from '@/utils/time.utils'
 import { messageList } from '@/network/messageList'
 
@@ -142,11 +141,8 @@ export class Governance {
         if (this.isOperator && USERNAME === transfer.from) {
           await this.signProposal(proposal)
         }
-        if (Date.now() - transfer.timestamp > 10_000) {
-          // If we started the node later, we won't be receiving signatures
-          // So ask for signatures
-          messageList.REQUEST_GOVERNANCE(proposalKey)
-        }
+        // Get the votes which were shared before we knew this proposal
+        messageList.REQUEST_GOVERNANCE(proposalKey)
       }
       if (action === 'vote') {
         // Proposal creation can take some time, so wait here a bit
@@ -173,8 +169,13 @@ export class Governance {
   }
 
   private async submitVote(proposal: Proposal, signature: string) {
-    await proposal.vote(USERNAME!, signature)
     const proposalKey: ProposalKey = proposal.proposalKey
+    if ((await proposal.vote(USERNAME!, signature)) !== 'added') {
+      logger.warning(
+        `Your vote was not counted, already voted or your key is not a signer: ${proposalKey}`
+      )
+      return
+    }
     messageList.GOVERNANCE({
       operator: USERNAME!,
       proposalKey,
@@ -195,11 +196,9 @@ export class Governance {
           .sign(proposal.trx.digest().digest)
           .customToString()
     } else {
-      signature = await getChainMessageHash(
-        addedChainServices[proposal.chain],
-        proposal,
-        true
-      )
+      signature =
+        proposal.msgHash &&
+        (await addedChainServices[proposal.chain].signMsgHash(proposal.msgHash))
     }
     if (signature) {
       await this.submitVote(proposal, signature)
