@@ -47,7 +47,10 @@ flowchart LR
 
 ### A) Move from Hive to Ethereum
 
-1. User sends HIVE/HBD to the bridge treasury with a destination Ethereum address.
+1. User sends HIVE/HBD to the bridge treasury with the memo `ETH:<Ethereum address>`.
+   - The minimum is 10 HIVE or 10 HBD. Smaller transfers and other memos are not processed or returned automatically.
+   - The address must be your own wallet, because only that address can claim the tokens. Never use the deposit address of an exchange.
+   - Claim within 7 days, after that the nodes don't share the signatures anymore.
 2. Operators detect the transfer and independently sign the same request.
 3. When enough signatures are collected, the signed payload can be submitted to the Ethereum contract.
 4. The contract verifies signatures on-chain and then mints wrapped tokens.

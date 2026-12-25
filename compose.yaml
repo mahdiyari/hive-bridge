@@ -8,11 +8,9 @@ services:
     init: true
     tty: true
     ports:
-      - "${PORT}:${PORT}"
+      - "${PORT:-3018}:${PORT:-3018}"
     env_file:
       - .env
-    environment:
-      - ENV_VAR=production
     networks:
       - hive-bridge
 networks:

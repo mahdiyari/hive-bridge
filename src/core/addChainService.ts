@@ -30,25 +30,27 @@ export const addChainService = (
     )
     // Convert decimal into integer - 16.001 * 1000 = 16001.000000000002
     const amount = Math.round(Number(value) * 1000)
+    const ignore = (reason: string) => {
+      if (!detail.memo.startsWith('governance:')) {
+        logger.warning(
+          `Ignored deposit ${trxId}:${opInTrx} of ${detail.amount} from ${detail.from}: ${reason}`
+        )
+      }
+    }
     // Do not process amounts lower than minimum
     if (amount < config.general.minimumWrapAmount * 1000) {
-      return
+      return ignore('lower than minimum')
     }
     // Memo must start with chain name e.g. 'ETH:0x123...'
     const [chainName, address = ''] = detail.memo
       .split(':')
       .map((part) => part.trim())
     if (chainName.toLowerCase() !== chainService.name.toLowerCase()) {
-      return
+      return ignore('memo without a chain name')
     }
     // Validate the provided address
     if (!chainService.isAddress(address)) {
-      logger.warning(
-        `Deposit ${trxId}:${opInTrx} of ${detail.amount} from ${
-          detail.from
-        } has an invalid address: ${JSON.stringify(address)}`
-      )
-      return
+      return ignore(`invalid address ${JSON.stringify(address)}`)
     }
     const hasMinted = await chainService.hasMinted(trxId, opInTrx)
     if (hasMinted) {

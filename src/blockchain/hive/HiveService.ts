@@ -15,6 +15,8 @@ export class HiveService {
   private readonly nodes = config.hive.nodes
   private readonly genesisBlock = config.hive.genesis
   private lastHistoryId = 0
+  /** Last time when the history was read successfully */
+  lastPolledAt = 0
   /** Memos of the transfers from the treasury */
   private readonly payoutMemos: Set<string> = new Set()
   /** All the payouts after this time are in payoutMemos */
@@ -136,6 +138,7 @@ export class HiveService {
       )
     }
     this.payoutsSince = Math.min(this.payoutsSince, oldest)
+    this.lastPolledAt = Date.now()
   }
 
   private async getTransferHistory(start: number, count: number) {

@@ -30,6 +30,7 @@ export class EthereumService implements ChainService {
   private signers?: [username: string, address: string][]
   private signersRequest?: Promise<[username: string, address: string][]>
   lastPolledBlock = 0
+  lastPolledAt = 0
   readonly contractAddress: string
   readonly logIndexFromBlock = config.eth.testing
     ? config.eth.sepolia.logIndexFromBlock
@@ -91,6 +92,7 @@ export class EthereumService implements ChainService {
       await this.getMultisigThreshold()
       await this.updateSigners()
       await this.getUnwrapEvents()
+      this.lastPolledAt = Date.now()
     } catch (e) {
       logger.warning('Failed fetching Unwrap events (will retry)', e)
       this.connect()

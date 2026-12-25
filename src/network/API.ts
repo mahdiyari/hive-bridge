@@ -1,10 +1,11 @@
 import { pendingUnwraps } from '@/core/Unwraps'
 import { pendingWraps } from '@/core/Wraps'
 import { ethers } from 'ethers'
-import { Express, json } from 'express'
+import { Express } from 'express'
 import { peers } from './Peers'
 import { hiveMultisigThreshold, operators } from './Operators'
 import { addedChainServices } from '@/blockchain'
+import { hiveService } from '@/blockchain/hive/HiveService'
 import { version } from '../../package.json'
 import { proposals } from '@/governance/Governance'
 import { config } from '@/core/config'
@@ -17,6 +18,7 @@ interface OperatorStatus {
 
 const startedAt = Date.now()
 const MAX_QUERY_LIMIT = 500
+const MAX_POLL_AGE = 5 * 60 * 1000
 
 const parseNumber = (raw: unknown, fallback: number) => {
   const parsed = Number(raw)
@@ -38,16 +40,44 @@ const parsePagination = (
   return { limit, offset, sort }
 }
 
+const getHealth = () => {
+  const connectedOperators = [...operators.values()].filter(
+    (op) => op.status() === 'CONNECTED'
+  ).length
+  const last_polls: Record<string, number> = Object.fromEntries([
+    ['HIVE', hiveService.lastPolledAt],
+    ...Object.entries(addedChainServices).map(([key, chain]) => [
+      key,
+      chain.lastPolledAt,
+    ]),
+  ])
+  const chainsAreRead = Object.values(last_polls).every(
+    (time) => Date.now() - time < MAX_POLL_AGE
+  )
+  return {
+    bridge_health:
+      connectedOperators >= hiveMultisigThreshold && chainsAreRead
+        ? 'HEALTHY'
+        : 'UNKNOWN',
+    last_polls,
+  }
+}
+
 /**
  * Setup REST API endpoints for bridge status and pending operations
  */
 export const API = (app: Express) => {
-  app.use(json({ limit: '32kb' }))
+  // Without it the errors have stack traces
+  app.set('env', 'production')
   // Allow CORS for simple GET endpoints
   app.use((_req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*')
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+    res.setHeader(
+      'Access-Control-Expose-Headers',
+      'X-Total-Count, X-Limit, X-Offset, X-Sort'
+    )
     next()
   })
   app.options('', (_req, res) => {
@@ -88,8 +118,7 @@ export const API = (app: Express) => {
       chain_details: chainDetails,
       multisig_threshold: hiveMultisigThreshold,
       operators: ops,
-      bridge_health:
-        opsConnected >= hiveMultisigThreshold ? 'HEALTHY' : 'UNKNOWN',
+      ...getHealth(),
       stats: {
         pending_wraps: pendingWrapsCount,
         pending_unwraps: pendingUnwrapsCount,
@@ -106,15 +135,11 @@ export const API = (app: Express) => {
   })
 
   app.get('/status', (_req, res) => {
-    const connectedOperators = Array.from(operators.values()).filter(
-      (op) => op.status() === 'CONNECTED'
-    ).length
     res.json({
       status: 'OK',
       timestamp: Date.now(),
       uptime_ms: Date.now() - startedAt,
-      bridge_health:
-        connectedOperators >= hiveMultisigThreshold ? 'HEALTHY' : 'UNKNOWN',
+      ...getHealth(),
     })
   })
 
@@ -138,6 +163,9 @@ export const API = (app: Express) => {
 
   app.get('/pending-hive-wraps/:usernameOrAddress', (req, res) => {
     const userOrAddress = req.params.usernameOrAddress
+    const { limit, offset } = parsePagination(
+      req.query as Record<string, unknown>
+    )
     // Input validation
     if (!userOrAddress || userOrAddress.length < 3) {
       return res.status(400).json({ error: 'Invalid parameter' })
@@ -155,14 +183,15 @@ export const API = (app: Express) => {
       const wraps = pendingWraps.getWrapsByAddress(
         ethers.getAddress(userOrAddress)
       )
-      return res.json(wraps)
+      return res.json(wraps.slice(offset, offset + limit))
     }
     // Hive username
-    if (!isHiveUsername(userOrAddress)) {
+    const username = userOrAddress.toLowerCase()
+    if (!isHiveUsername(username)) {
       return res.status(400).json({ error: 'Invalid Hive username' })
     }
-    const wraps = pendingWraps.getWrapsByUsername(userOrAddress.toLowerCase())
-    res.json(wraps)
+    const wraps = pendingWraps.getWrapsByUsername(username)
+    res.json(wraps.slice(offset, offset + limit))
   })
 
   app.get('/pending-hive-unwraps', (_req, res) => {

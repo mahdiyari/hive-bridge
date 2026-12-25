@@ -1,6 +1,7 @@
 import { configDotenv } from 'dotenv'
 
-configDotenv({ quiet: true })
+// Some systems set USERNAME themselves, so .env must win
+configDotenv({ quiet: true, override: true })
 
 const getEnv = (name: string) => {
   return process.env[name]?.replaceAll('"', '').trim()
@@ -108,7 +109,6 @@ export const config = {
     },
     message: {
       maxAgeMs: 8_000, // 8 seconds
-      seenListLifespanMs: 10_000, // 10 seconds
     },
   },
 }

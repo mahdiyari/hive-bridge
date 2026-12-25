@@ -1,3 +1,4 @@
+import { isAddress } from 'ethers'
 import { config } from '@/core/config'
 import { EthereumService } from './ethereum/EthereumService'
 import { ChainName } from '@/types/chain.types'
@@ -8,10 +9,10 @@ const contracts = config.eth.testing
 const HIVE_ETH_CONTRACT = contracts.hive
 const HBD_ETH_CONTRACT = contracts.hbd
 
-if (!HIVE_ETH_CONTRACT) {
+if (!isAddress(HIVE_ETH_CONTRACT)) {
   throw new Error('Missing contract address for wHIVE')
 }
-if (!HBD_ETH_CONTRACT) {
+if (!isAddress(HBD_ETH_CONTRACT)) {
   throw new Error('Missing contract address for wHBD')
 }
 

@@ -38,6 +38,8 @@ export interface ChainService {
   isPaused(): Promise<boolean>
   getSigners(): Promise<[username: string, address: string][]>
   contractAddress: string
+  /** Last time when the events were read successfully */
+  lastPolledAt: number
   /** Burns from this block have the log index in their id */
   logIndexFromBlock: number
   multisigThreshold: number
