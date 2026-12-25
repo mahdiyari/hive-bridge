@@ -53,44 +53,39 @@ const updateOperators = async () => {
       logger.error('Failed to fetch treasury account data')
       return
     }
-    const active = res.active.account_auths
     const newThreshold = Number(res.active.weight_threshold)
-    const newOps: string[] = []
-    const currentOps = operators.keys().toArray()
-    for (let i = 0; i < active.length; i++) {
-      const username = active[i][0]
+    // Read everything first, so an error can't leave us with a part of the operators
+    const newOps: Map<string, string> = new Map()
+    for (const [username] of res.active.account_auths) {
       const pubKeys = await getPublicActiveKeys(username)
       if (!pubKeys || pubKeys.length === 0) {
         logger.warning(`No public keys found for operator: ${username}`)
         continue
       }
-
+      if (pubKeys.length > 1) {
+        logger.warning(
+          `Operator ${username} must have only one active key, using ${pubKeys[0]}`
+        )
+      }
+      newOps.set(username, pubKeys[0])
+    }
+    for (const username of operators.keys()) {
+      if (!newOps.has(username)) {
+        logger.info(`Operator removed from the treasury account: ${username}`)
+        operators.delete(username)
+      }
+    }
+    for (const [username, publicKey] of newOps) {
       const op = operators.get(username)
       if (!op) {
-        const op = new Operator(username, pubKeys[0])
-        operators.set(username, op)
-      } else {
-        if (op.publicKey !== pubKeys[0]) {
-          logger.warning(
-            `Operator ${op.username} changed their active key! Must update the contracts.`
-          )
-          op.publicKey = pubKeys[0]
-        }
+        logger.info(`Operator added to the treasury account: ${username}`)
+        operators.set(username, new Operator(username, publicKey))
+      } else if (op.publicKey !== publicKey) {
+        logger.warning(
+          `Operator ${username} changed their active key! Must update the contracts.`
+        )
+        op.publicKey = publicKey
       }
-      newOps.push(username)
-    }
-    const deletedOperators = currentOps.filter((item) => !newOps.includes(item))
-    const addedOperators = newOps.filter((item) => !currentOps.includes(item))
-    if (addedOperators.length > 0) {
-      logger.info(`operators added to the treasury account: ${addedOperators}`)
-    }
-    if (deletedOperators.length > 0) {
-      logger.info(
-        `operators removed from the treasury account: ${deletedOperators}`
-      )
-      deletedOperators.forEach((val) => {
-        operators.delete(val)
-      })
     }
     if (newThreshold !== hiveMultisigThreshold) {
       logger.info(`hiveMultisigThreshold=${newThreshold}`)
@@ -99,10 +94,6 @@ const updateOperators = async () => {
   } catch (error) {
     logger.error('Error updating operators:', error)
   }
-}
-
-const checkOperatorKeys = async () => {
-  operators.forEach((value, key) => {})
 }
 
 // Update operators list periodically

@@ -80,7 +80,8 @@ export interface Burn {
 
 export class EthMock {
   finalized = 10_000
-  genesisTime = Math.floor(Date.now() / 1000) - 12 * 10_000
+  // The finalized block is one hour old
+  genesisTime = Math.floor(Date.now() / 1000) - 12 * 10_000 - 3600
   burns: Burn[] = []
   /** Answers of the view functions of the contract */
   views: Record<string, any> = {
@@ -118,7 +119,7 @@ export class EthMock {
           params[0] === 'finalized' ? this.finalized : Number(params[0])
         )
       case 'eth_getBlockByHash':
-        for (const { block: n } of this.burns) {
+        for (let n = this.finalized; n > this.finalized - 7000; n--) {
           if (hash(n) === params[0]) return block(n)
         }
         return null
@@ -175,6 +176,7 @@ const HALF_N = ethers.N / 2n
 const isoTime = (ms: number) => new Date(ms).toISOString().slice(0, -5)
 
 export class HiveMock {
+  private static count = 0
   accounts: Record<string, any> = {}
   /** Treasury account history */
   history: [number, any][] = []
@@ -225,7 +227,7 @@ export class HiveMock {
       {
         op: ['transfer', { from, to, memo, amount }],
         block,
-        trx_id: sha(`hive-${id}`).slice(0, 40),
+        trx_id: sha(`hive-${HiveMock.count++}`).slice(0, 40),
         op_in_trx: 0,
         timestamp: isoTime(block * 3000),
         virtual_op: false,

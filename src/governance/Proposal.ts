@@ -97,7 +97,6 @@ export class Proposal {
     if (!alreadyAdded) {
       activeAuths.account_auths.push([username, 1])
     }
-    activeAuths.account_auths.sort((a: any, b: any) => a[0].localeCompare(b[0]))
     this.trx = await buildAccountUpdate(
       treasury,
       activeAuths,
@@ -127,7 +126,6 @@ export class Proposal {
       return
     }
     activeAuths.account_auths = tempSigners
-    activeAuths.account_auths.sort((a: any, b: any) => a[0].localeCompare(b[0]))
     this.trx = await buildAccountUpdate(
       treasury,
       activeAuths,

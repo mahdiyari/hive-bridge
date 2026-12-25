@@ -4,7 +4,7 @@ import { ChainService, UnwrapEvent } from '@/types/chain.types'
 import { PrivateKey, PublicKey } from 'hive-tx'
 import { logger } from '@/utils/logger'
 import { ChainName } from '@/types/chain.types'
-import { config } from '@/core/config'
+import { config, majority } from '@/core/config'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { runWithRetry } from '@/utils/retry.utils'
 import { sleep } from '@/utils/time.utils'
@@ -19,12 +19,13 @@ const BadMethod = (method: string) =>
 
 export class EthereumService implements ChainService {
   private readonly POLLING_INTERVAL = 20_000 // 20s
+  private readonly RPC_TIMEOUT = 10_000 // 10s - ethers waits 5 minutes by default
   private readonly historyDepth = 500 // Each block ~12s - 500 = 100 minutes
   private readonly nodes = config.eth.testing
     ? config.eth.sepolia.nodes
     : config.eth.mainnet.nodes
-  private readonly provider: ethers.FallbackProvider
-  private readonly contract: ethers.Contract
+  private provider!: ethers.FallbackProvider
+  private contract!: ethers.Contract
   private readonly event = new EventTarget()
   private signers?: [username: string, address: string][]
   private signersRequest?: Promise<[username: string, address: string][]>
@@ -42,22 +43,32 @@ export class EthereumService implements ChainService {
     if (this.nodes.length === 0) {
       throw new Error('Missing Ethereum nodes from config file')
     }
-    let quorum = config.eth.testing ? 1 : 2
-    if (this.nodes.length === 1) {
-      logger.warning('More than one Ethereum node is recommended')
-      quorum = 1
+    if (!config.eth.testing && this.nodes.length < 3) {
+      throw new Error('At least 3 Ethereum nodes are required')
     }
-    const providers: any[] = []
-    this.nodes.forEach((node) => {
-      const pv = new ethers.JsonRpcProvider(node)
-      pv.on('error', (e) => {
-        logger.debug(node, e)
+    if (this.nodes.length < 3) {
+      logger.warning('Less than 3 Ethereum nodes, a bad one can lie or stop us')
+    }
+    this.connect()
+  }
+
+  /**
+   * FallbackProvider never uses a node again if its first call failed, so call
+   * this again after an error
+   */
+  private connect() {
+    const providers = this.nodes.map((node) => {
+      const request = new ethers.FetchRequest(node)
+      request.timeout = this.RPC_TIMEOUT
+      // Without staticNetwork a node which doesn't answer blocks all the others
+      const provider = new ethers.JsonRpcProvider(request, this.chainId, {
+        staticNetwork: true,
       })
-      providers.push({ provider: pv, stallTimeout: 1000 })
+      return { provider, stallTimeout: 1000 }
     })
     // FallbackProvier calls multiple nodes at the same time and cross-checks by quorum
-    this.provider = new ethers.FallbackProvider(providers, undefined, {
-      quorum: quorum,
+    this.provider = new ethers.FallbackProvider(providers, this.chainId, {
+      quorum: majority(this.nodes),
     })
     this.contract = new ethers.Contract(
       this.contractAddress,
@@ -68,15 +79,20 @@ export class EthereumService implements ChainService {
 
   /** Start after p2p network */
   start() {
-    setInterval(async () => {
-      try {
-        await this.updateSigners()
-        await this.getUnwrapEvents()
-        this.getMultisigThreshold()
-      } catch (e) {
-        logger.warning('Failed fetching Unwrap events (will retry)', e)
-      }
-    }, this.POLLING_INTERVAL)
+    this.poll()
+  }
+
+  /** The next poll starts after this one, so they never overlap */
+  private async poll() {
+    try {
+      await this.getMultisigThreshold()
+      await this.updateSigners()
+      await this.getUnwrapEvents()
+    } catch (e) {
+      logger.warning('Failed fetching Unwrap events (will retry)', e)
+      this.connect()
+    }
+    setTimeout(() => this.poll(), this.POLLING_INTERVAL)
   }
 
   /** Triggers on unwrap events */
@@ -293,11 +309,20 @@ export class EthereumService implements ChainService {
     }
     if (safeBlock > this.lastPolledBlock) {
       const filter = this.contract.filters.Unwrap()
+      const fromBlock = this.lastPolledBlock + 1
       const results = await this.contract.queryFilter(
         filter,
-        this.lastPolledBlock + 1,
+        fromBlock,
         safeBlock
       )
+      if (
+        results.some(
+          ({ blockNumber }) =>
+            blockNumber < fromBlock || blockNumber > safeBlock
+        )
+      ) {
+        throw BadData()
+      }
       const unwraps: UnwrapEvent[] = []
       for (const event of results) {
         const eventLog = <ethers.EventLog>event

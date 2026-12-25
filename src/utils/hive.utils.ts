@@ -1,6 +1,20 @@
-import { callRPC, Transaction } from 'hive-tx'
+import {
+  callRPC,
+  callWithQuorum,
+  config as configHiveTx,
+  Transaction,
+} from 'hive-tx'
 import { hexToBytes } from '@noble/hashes/utils.js'
-import { config } from '@/core/config'
+import { config, majority } from '@/core/config'
+
+/** Use it for everything that decides what we sign - throws if there is no majority */
+export const callMajority = (method: string, params: any[]) =>
+  callWithQuorum(method, params, majority(config.hive.nodes))
+
+/** callRPC leaves a node only on network errors, not when the node is stuck in the past */
+export const changeHiveNode = () => {
+  configHiveTx.nodes.push(configHiveTx.nodes.shift()!)
+}
 
 /**
  * Build a deterministic Hive transaction based on timestamp
@@ -42,7 +56,7 @@ const createTransaction = async (
   blockNumber?: number
 ) => {
   const blockNum = blockNumber || (await getBlockNumFromTimestamp(timestamp))
-  const block = await callRPC('condenser_api.get_block', [blockNum])
+  const block = await callMajority('condenser_api.get_block', [blockNum])
   const blockId = block.block_id
   const refBlockNum = blockNum & 0xffff
   const uintArray = hexToBytes(blockId)
@@ -71,6 +85,19 @@ setInterval(() => {
  * @returns Estimated block number
  */
 const getBlockNumFromTimestamp = async (timestamp: number) => {
+  const node = configHiveTx.nodes[0]
+  try {
+    return await searchBlockNum(timestamp)
+  } catch (e) {
+    // Searches which fail together must not bring us back to the same node
+    if (configHiveTx.nodes[0] === node) {
+      changeHiveNode()
+    }
+    throw e
+  }
+}
+
+const searchBlockNum = async (timestamp: number) => {
   // Round the timestamp to the start of minute for determinism
   const targetTimestamp = startOfMinute(timestamp)
   let cached = cache.get(targetTimestamp)
@@ -78,10 +105,13 @@ const getBlockNumFromTimestamp = async (timestamp: number) => {
     return cached
   }
 
+  // One node is enough for the search, the result is checked at the end
+  const getTimestamp = (blockNum: number) =>
+    getBlockTimestamp(blockNum, callRPC)
   // Use last_irreversible_block as reference
   const headBlock = await getLIB()
   let estimatedBlockNum = headBlock
-  let foundTimestamp = await getBlockTimestamp(estimatedBlockNum)
+  let foundTimestamp = await getTimestamp(estimatedBlockNum)
 
   let countFirstEstimation = 0
   // First find a block in a 15 seconds range OR estimate 5 times max
@@ -96,7 +126,7 @@ const getBlockNumFromTimestamp = async (timestamp: number) => {
     if (estimatedBlockNum > headBlock) {
       estimatedBlockNum = headBlock
     }
-    foundTimestamp = await getBlockTimestamp(estimatedBlockNum)
+    foundTimestamp = await getTimestamp(estimatedBlockNum)
     countFirstEstimation++
   }
   let i = 0
@@ -111,7 +141,7 @@ const getBlockNumFromTimestamp = async (timestamp: number) => {
     }
     i++
     estimatedBlockNum--
-    foundTimestamp = await getBlockTimestamp(estimatedBlockNum)
+    foundTimestamp = await getTimestamp(estimatedBlockNum)
   }
 
   let lastCloseEstimate = 0
@@ -132,7 +162,21 @@ const getBlockNumFromTimestamp = async (timestamp: number) => {
       estimatedBlockNum = headBlock
       break
     }
-    foundTimestamp = await getBlockTimestamp(estimatedBlockNum)
+    foundTimestamp = await getTimestamp(estimatedBlockNum)
+  }
+
+  // All operators must find the same block, even if the node of one is behind or bad
+  const [timestampOfBlock, timestampOfNext] = await Promise.all([
+    getBlockTimestamp(lastCloseEstimate),
+    getBlockTimestamp(lastCloseEstimate + 1),
+  ])
+  if (
+    timestampOfBlock > targetTimestamp ||
+    timestampOfNext <= targetTimestamp
+  ) {
+    throw new Error(
+      `Block ${lastCloseEstimate} is not the last one before ${targetTimestamp}`
+    )
   }
 
   cache.set(targetTimestamp, lastCloseEstimate)
@@ -145,13 +189,15 @@ const startOfMinute = (timestamp: number) => {
   return date.getTime()
 }
 
-export const getBlockTimestamp = async (blockNum: number) => {
-  const res = await callRPC('condenser_api.get_block_header', [blockNum])
-  if (res?.timestamp) {
-    return new Date(res.timestamp + '.000Z').getTime()
-  } else {
-    return 0
+export const getBlockTimestamp = async (
+  blockNum: number,
+  call: typeof callMajority = callMajority
+) => {
+  const res = await call('condenser_api.get_block_header', [blockNum])
+  if (!res?.timestamp) {
+    throw new Error(`Block ${blockNum} not found`)
   }
+  return new Date(res.timestamp + '.000Z').getTime()
 }
 
 const getLIB = async () => {
@@ -165,7 +211,7 @@ export const isHiveUsername = (username: string) =>
 
 // Can return undefined if account doesn't exist
 export const getAccount = async (username: string) => {
-  const result = await callRPC('condenser_api.get_accounts', [[username]])
+  const result = await callMajority('condenser_api.get_accounts', [[username]])
   return result[0] as
     | {
         active: {

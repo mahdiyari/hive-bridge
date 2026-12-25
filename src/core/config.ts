@@ -6,6 +6,20 @@ const getEnv = (name: string) => {
   return process.env[name]?.replaceAll('"', '').trim()
 }
 
+const getList = (name: string) => {
+  const list = getEnv(name)?.split(/,\s*/).filter(Boolean)
+  // The same node twice would count as two votes
+  return list?.length ? [...new Set(list)] : undefined
+}
+
+/** More than half of the nodes must agree, so a few bad ones can't lie to us */
+export const majority = (nodes: string[]) => Math.floor(nodes.length / 2) + 1
+
+// Operators should set their own nodes: if everyone asks the same nodes then
+// whoever controls those can fool all the operators at once
+const hiveNodes = getList('HIVE_NODES')
+const ethNodes = getList('ETH_NODES')
+
 export const config = {
   general: {
     logLevel: getEnv('LOG_LEVEL') || 'info',
@@ -21,15 +35,16 @@ export const config = {
   hive: {
     treasury: 'bridge4',
     genesis: 102501800,
-    // More than one so we can cross-check
-    nodes: [
+    // The majority must agree
+    nodes: hiveNodes ?? [
       'https://api.hive.blog',
-      'https://api.deathwing.me',
       'https://rpc.mahdiyari.info',
       'https://techcoderx.com',
       'https://hiveapi.actifit.io',
       'https://api.c0ff33a.uk',
       'https://api.openhive.network',
+      // Nodes must return the fields in the same order, api.deathwing.me doesn't
+      'https://api.syncad.com',
     ],
     operator: {
       username: getEnv('USERNAME'),
@@ -48,8 +63,8 @@ export const config = {
         hive: '0xc27F641264023eEBfE100F43A6BDA1B5546d8cd2',
         hbd: '0x88A8BFef536594416dE82A75e6E9be7c27dF39d8',
       },
-      // More than one so we can cross-check - quorum=2
-      nodes: [
+      // The majority must agree
+      nodes: ethNodes ?? [
         'https://ethereum-sepolia-rpc.publicnode.com',
         // 'https://ethereum-sepolia-public.nodies.app',
         // 'https://lb.routeme.sh/rpc/evm/11155111',
@@ -60,19 +75,16 @@ export const config = {
         hive: '0x0000',
         hbd: '0x0000',
       },
-      // More than one so we can cross-check - quorum=2
+      // The majority must agree, so dead nodes in this list make it weaker
+      // They must support eth_getLogs with a range of 500 blocks
       // There are also other free rpc nodes like Infura but require registration
-      // Bad nodes will spam the logs but shouldn't affect any functionality
-      nodes: [
-        'https://eth1.lava.build',
-        'https://eth.rpc.blxrbdn.com',
+      nodes: ethNodes ?? [
         'https://ethereum-rpc.publicnode.com',
-        'https://ethereum.public.blockpi.network/v1/rpc/public',
         'https://eth.api.pocket.network',
-        'https://rpc.eth.gateway.fm',
         'https://public-eth.nownodes.io',
-        'https://rpc.fullsend.to',
         'https://rpc.mevblocker.io/fast',
+        'https://cloudflare-eth.com',
+        'https://rpc.flashbots.net',
       ],
     },
   },

@@ -1,6 +1,7 @@
-import { callWithQuorum, config as configHiveTx } from 'hive-tx'
+import { config as configHiveTx } from 'hive-tx'
 import { TransferBody, TransferHistory } from '@/types/hive.types'
 import { config } from '@/core/config'
+import { callMajority } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
 import { runWithRetry } from '@/utils/retry.utils'
 import { sleep } from '@/utils/time.utils'
@@ -16,16 +17,24 @@ export class HiveService {
   private lastHistoryId = 0
 
   constructor() {
+    if (!config.eth.testing && this.nodes.length < 3) {
+      throw new Error('At least 3 Hive nodes are required')
+    }
     configHiveTx.nodes = this.nodes
+    // Every quorum call waits for its slowest node
+    configHiveTx.timeout = 5_000
   }
 
   /** Start HiveService and begin polling for transfer history */
   public async start() {
     await sleep(5000)
-    await this.processHistory(this.HISTORY_BATCH_SIZE)
-    setInterval(() => {
-      this.processHistory(this.HISTORY_POLLING_SIZE)
-    }, this.POLLING_INTERVAL)
+    this.poll()
+  }
+
+  /** The next poll starts after this one, otherwise a slow one moves lastHistoryId back */
+  private async poll() {
+    await this.processHistory()
+    setTimeout(() => this.poll(), this.POLLING_INTERVAL)
   }
 
   /** Triggers on transfers to the bridge account with valid memo */
@@ -38,82 +47,73 @@ export class HiveService {
     })
   }
 
-  /**
-   * Process account history to detect incoming transfers
-   * Fetches historical transfers and dispatches events for new ones
-   * @param count - Number of history items to fetch (defaults to batch size on first run)
-   */
-  private async processHistory(count?: number) {
+  /** Fetch new transfers from the account history and dispatch an event for each */
+  private async processHistory() {
     try {
-      const batchSize = count ?? this.HISTORY_BATCH_SIZE
-      let transfers = await this.getTransferHistory(-1, batchSize)
-      let len = transfers.length
-      if (!transfers || !len) {
-        return
-      }
-      // No new items in the history
-      if (transfers[len - 1][0] <= this.lastHistoryId) {
-        return
-      }
-      // Fetch all items as long as not already processed
-      while (
-        len === batchSize &&
-        transfers[0][0] > this.lastHistoryId &&
-        transfers[0][1].block >= this.genesisBlock
-      ) {
+      let limit = this.HISTORY_POLLING_SIZE
+      let page = await this.getTransferHistory(-1, limit)
+      let transfers = page
+      // Fetch older pages until reaching an item which doesn't need processing
+      while (page.length === limit && page[0][0] > 0 && this.isNew(page[0])) {
         // History includes the start item as well so we don't want that again
-        const start = transfers[0][0] - 1
-        const temp = await this.getTransferHistory(start, batchSize)
-        len = temp.length
-        transfers = temp.concat(transfers)
+        const start = page[0][0] - 1
+        // Hive rejects a limit which goes below the first item
+        limit = Math.min(this.HISTORY_BATCH_SIZE, start + 1)
+        page = await this.getTransferHistory(start, limit)
+        transfers = page.concat(transfers)
       }
-      for (let i = 0; i < transfers.length; i++) {
-        const historyId = transfers[i][0]
-        const blockNum = transfers[i][1].block
-        const timestamp = new Date(
-          transfers[i][1].timestamp + '.000Z'
-        ).getTime()
-        //  Skip transfers older than cutoff
-        if (Date.now() - timestamp > config.general.wrapCutoff) {
+      for (const transfer of transfers) {
+        if (!this.isNew(transfer)) {
           continue
         }
-        const trxId = transfers[i][1].trx_id
-        const opInTrx = transfers[i][1].op_in_trx
-        // We have already processed till lastHistoryId
-        if (historyId <= this.lastHistoryId || blockNum < this.genesisBlock) {
-          continue
-        }
-        const opBody = transfers[i][1].op[1]
-        if (opBody.to !== this.TREASURY) {
-          // Outgoing transfers - ignore for now
-        }
-        if (opBody.to === this.TREASURY) {
-          const transferBody = {
-            ...opBody,
+        const {
+          block: blockNum,
+          trx_id,
+          op_in_trx,
+          op,
+          timestamp,
+        } = transfer[1]
+        if (op[1].to === this.TREASURY) {
+          const detail: TransferBody = {
+            ...op[1],
             blockNum,
-            timestamp,
-            trxId,
-            opInTrx,
+            timestamp: toMs(timestamp),
+            trxId: trx_id,
+            opInTrx: op_in_trx,
           }
-          const customEvent = new CustomEvent('transfer', {
-            detail: transferBody,
-          })
-          this.event.dispatchEvent(customEvent)
+          this.event.dispatchEvent(new CustomEvent('transfer', { detail }))
         }
       }
-      this.lastHistoryId = transfers[transfers.length - 1][0]
+      if (transfers.length > 0) {
+        this.lastHistoryId = Math.max(
+          this.lastHistoryId,
+          transfers[transfers.length - 1][0]
+        )
+      }
     } catch (e) {
-      logger.debug('Possibly a network error when fetching Hive history:', e)
+      logger.warning('Failed fetching Hive history (will retry):', e)
     }
   }
 
-  private async getTransferHistory(start = -1, count = 1000) {
-    const result = await callWithQuorum('condenser_api.get_account_history', [
-      this.TREASURY,
-      start,
-      count,
-      4,
-    ])
-    return <TransferHistory[]>result || []
+  /** Not processed yet and not older than the cutoff */
+  private isNew([id, { block, timestamp }]: TransferHistory) {
+    return (
+      id > this.lastHistoryId &&
+      block >= this.genesisBlock &&
+      Date.now() - toMs(timestamp) <= config.general.wrapCutoff
+    )
+  }
+
+  private async getTransferHistory(start: number, count: number) {
+    return <TransferHistory[]>(
+      await callMajority('condenser_api.get_account_history', [
+        this.TREASURY,
+        start,
+        count,
+        4,
+      ])
+    )
   }
 }
+
+const toMs = (timestamp: string) => new Date(timestamp + '.000Z').getTime()
