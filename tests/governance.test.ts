@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { afterEach, test } from 'node:test'
+import { ethers } from 'ethers'
 import {
   badGateway,
   EthMock,
@@ -7,40 +8,73 @@ import {
   keyOf,
   speedUp,
   startMocks,
+  travel,
   until,
   wait,
   watchRejections,
 } from './mock'
 
+const MINUTE = 60_000
 const crashes = watchRejections()
 speedUp(50)
-const hive = new HiveMock(['op1', 'op2', 'op3'], 2, ['newop'])
-await startMocks(hive, new EthMock(), 'op1')
+const names = ['op1', 'op2', 'op3']
+const hive = new HiveMock(names, 2, ['newop', 'eve', 'third'])
+const eth = new EthMock()
+const addressOf = (name: string) =>
+  ethers.computeAddress(new ethers.SigningKey(keyOf(name).key))
+eth.signers = names.map((name) => [name, addressOf(name)])
+await startMocks(hive, eth, 'op1')
 
-const { p2pNetwork } = await import('@/network/P2PNetwork')
+await import('@/network/P2PNetwork')
 const { operators } = await import('@/network/Operators')
 const { HiveService } = await import('@/blockchain/hive/HiveService')
+const { addedChainServices } = await import('@/blockchain')
 const { Governance, proposals } = await import('@/governance/Governance')
 await until('operators', () => operators.size === 3)
 
-const hiveService = new HiveService()
-new Governance(hiveService)
-hiveService.start()
+/** The same as restarting the node, which reads the memos of the last day again */
+const restart = () => {
+  proposals.clear()
+  const hiveService = new HiveService()
+  new Governance(hiveService)
+  hiveService.start()
+}
+restart()
 
+const treasury = () => hive.accounts.bridge4.active
 const signers = () =>
-  hive.accounts.bridge4.active.account_auths.map((a: any) => a[0])
+  treasury()
+    .account_auths.map((a: any) => a[0])
+    .sort()
+/** A proposal can't be executed in the block which starts it, so send it some seconds ago */
+const send = (from: string, memo: string) =>
+  hive.transfer(from, '0.001 HIVE', `governance:${memo}`, { agoMs: 15_000 })
+const get = (key: string) => proposals.get(key as any)
+const signedByUs = (key: string) => get(key)?.signatures.has('op1')
 /** Another operator votes over P2P */
 const vote = async (key: string, operator: string) => {
-  const proposal = proposals.get(key as any)!
-  const signature = keyOf(operator)
-    .sign(proposal.trx!.digest().digest)
-    .customToString()
-  await proposal.vote(operator, signature)
+  const digest = get(key)!.trx!.digest().digest
+  await get(key)!.vote(operator, keyOf(operator).sign(digest).customToString())
 }
+/** Start by us and approve by op2 */
+const execute = async (change: string) => {
+  const key = `HIVE:${change}:${send('op1', `HIVE:start:${change}:0`)}`
+  await until(`${key} signed by us`, () => signedByUs(key))
+  await vote(key, 'op2')
+  // Different proposals must be in different blocks
+  await wait(300)
+  travel(MINUTE)
+}
+const real = hive.handler
+afterEach(() => {
+  hive.handler = real
+  // A day later nothing from the previous test is valid
+  travel(25 * 60 * MINUTE)
+  proposals.clear()
+})
 
 test('F27: rejected broadcasts and RPC errors do not stop the node or lose the proposal', async () => {
-  const real = hive.handler
-  let failReads = 3
+  let failReads = 6
   let failBroadcasts = 3
   hive.handler = (method, params) => {
     if (
@@ -53,18 +87,130 @@ test('F27: rejected broadcasts and RPC errors do not stop the node or lose the p
       throw new Error('rejected')
     return real(method, params)
   }
-  const block = hive.transfer(
+  const key = `HIVE:add-signer:newop:${send(
     'op1',
-    '0.001 HIVE',
-    'governance:HIVE:start:add-signer:newop:0'
-  )
-  const key = `HIVE:add-signer:newop:${block}`
-  await until('the proposal signed by us', () =>
-    proposals.get(key as any)?.signatures.has('op1')
-  )
+    'HIVE:start:add-signer:newop:0'
+  )}`
+  await until('the proposal signed by us', () => signedByUs(key))
   await vote(key, 'op2')
   await until('the new signer', () => signers().includes('newop'))
   await wait(100)
   assert.deepEqual(crashes, [])
 })
-void p2pNetwork
+
+test('F24: an executed proposal is not signed again after a restart', async () => {
+  await execute('add-signer:eve')
+  assert.ok(signers().includes('eve'))
+  await execute('remove-signer:eve')
+  await execute('add-signer:third')
+  assert.deepEqual(signers(), ['newop', 'op1', 'op2', 'op3', 'third'])
+  restart()
+  await wait(1500)
+  // op2 also restarts and signs whatever we have
+  for (const key of proposals.keys()) await vote(key, 'op2').catch(() => {})
+  await wait(500)
+  assert.deepEqual(signers(), ['newop', 'op1', 'op2', 'op3', 'third'])
+  assert.deepEqual([...proposals.keys()].filter(signedByUs), [])
+})
+
+test('F25: two open proposals cannot undo each other', async () => {
+  treasury().account_auths = [...names, 'third'].map((name) => [name, 1])
+  const before = signers()
+  const removal = `HIVE:remove-signer:third:${send(
+    'op2',
+    'HIVE:start:remove-signer:third:0'
+  )}`
+  const addition = `HIVE:add-signer:eve:${send(
+    'op3',
+    'HIVE:start:add-signer:eve:0'
+  )}`
+  await until('both proposals', () => get(removal)?.trx && get(addition)?.trx)
+  await vote(removal, 'op2')
+  await vote(addition, 'op3')
+  // We approve both
+  send('op1', `HIVE:vote:remove-signer:third:${removal.split(':').at(-1)}`)
+  send('op1', `HIVE:vote:add-signer:eve:${addition.split(':').at(-1)}`)
+  await until('the removal', () => !signers().includes('third'))
+  await wait(1500)
+  assert.deepEqual(
+    signers(),
+    before.filter((name: string) => name !== 'third')
+  )
+  assert.ok(!signedByUs(addition))
+  // It works when started again from the new signers
+  travel(MINUTE)
+  await execute('add-signer:eve')
+  assert.ok(signers().includes('eve'))
+})
+
+test('F26: a threshold which opens or locks the treasury is never signed', async () => {
+  const memos = ['0', '', 'abc', '-1', '1.5', '1e1', '99', ' 0x2'].map(
+    (target) => `update-threshold:${target}`
+  )
+  for (const change of [
+    ...memos,
+    'add-signer:nobody-here',
+    'add-signer:' + 'x'.repeat(40),
+    'add-signer:op2',
+    'remove-signer:nobody-here',
+    'pause:null',
+  ]) {
+    send('op1', `HIVE:start:${change}:0`)
+  }
+  for (const change of memos) send('op1', `ETHHIVE:start:${change}:0`)
+  const last = `HIVE:update-threshold:3:${send(
+    'op1',
+    'HIVE:start:update-threshold:3:0'
+  )}`
+  await until('the valid one', () => signedByUs(last))
+  assert.deepEqual([...proposals.keys()].filter(signedByUs), [last])
+  await vote(last, 'op2')
+  await until('the new threshold', () => treasury().weight_threshold === 3)
+  assert.deepEqual(crashes, [])
+})
+
+test('F29: votes and removals use the signers of the contract', async () => {
+  // op1 changed the key and is in the contract twice
+  const service: any = addedChainServices.ETHHIVE
+  const old = ['op1', addressOf('old-op1')] as [string, string]
+  eth.signers = [
+    ['op1', addressOf('op1')],
+    ['op2', addressOf('op2')],
+    ['op3', addressOf('other-op3')],
+    old,
+  ]
+  await service.updateSigners()
+  const ambiguous = `ETHHIVE:remove-signer:op1:${send(
+    'op1',
+    'ETHHIVE:start:remove-signer:op1:0'
+  )}`
+  const exact = `ETHHIVE:remove-signer:${old[1]}:${send(
+    'op1',
+    `ETHHIVE:start:remove-signer:${old[1]}:0`
+  )}`
+  await until('the proposal signed by us', () => signedByUs(exact))
+  assert.equal(get(ambiguous), undefined)
+  const msgHash = await service.hashRemoveSignerMsg(old[1], 0)
+  assert.equal((get(exact) as any).msgHash, msgHash)
+  // The Hive key of op3 is not the signer in the contract
+  const sign = (name: string) =>
+    new ethers.SigningKey(keyOf(name).key).sign(msgHash).serialized
+  await get(exact)!.vote('op3', sign('op3'))
+  assert.ok(!get(exact)!.signatures.has('op3'))
+  await get(exact)!.vote('op3', sign('other-op3'))
+  assert.ok(get(exact)!.signatures.has('op3'))
+})
+
+test('F28: a signature which is useless now is not made', async () => {
+  const unpause = `ETHHIVE:unpause:null:${send(
+    'op1',
+    'ETHHIVE:start:unpause:null:0'
+  )}`
+  const pause = `ETHHIVE:pause:null:${send(
+    'op1',
+    'ETHHIVE:start:pause:null:0'
+  )}`
+  await until('the pause signed by us', () => signedByUs(pause))
+  await wait(300)
+  assert.ok(!signedByUs(unpause))
+})

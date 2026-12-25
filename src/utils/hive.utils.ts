@@ -225,18 +225,23 @@ const getLIB = async () => {
 export const isHiveUsername = (username: string) =>
   /^[a-z0-9.-]{3,16}$/.test(username)
 
+interface Authority {
+  account_auths: [string, number][]
+  key_auths: [string, number][]
+  weight_threshold: number
+}
+
 // Can return undefined if account doesn't exist
 export const getAccount = async (username: string) => {
   const result = await callMajority('condenser_api.get_accounts', [[username]])
   return result[0] as
     | {
-        active: {
-          account_auths: [string, number][]
-          key_auths: [string, number][]
-          weight_threshold: number
-        }
+        owner: Authority
+        active: Authority
+        posting: Authority
         memo_key: string
         name: string
+        last_account_update: string
       }
     | undefined
 }

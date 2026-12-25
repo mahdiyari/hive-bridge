@@ -26,7 +26,7 @@ export interface ChainService {
     address: string,
     nonce: number
   ): Promise<string>
-  hashRemoveSignerMsg(username: string, nonce: number): Promise<string>
+  hashRemoveSignerMsg(address: string, nonce: number): Promise<string>
   hashPauseMsg(nonce: number): Promise<string>
   hashUnPauseMsg(nonce: number): Promise<string>
   /** Returns undefined for a badly formatted signature */
@@ -35,6 +35,7 @@ export interface ChainService {
     signature: string
   ): { signer: string; signature: string } | undefined
   getNonce(method: Method): Promise<number>
+  isPaused(): Promise<boolean>
   getSigners(): Promise<[username: string, address: string][]>
   contractAddress: string
   /** Burns from this block have the log index in their id */

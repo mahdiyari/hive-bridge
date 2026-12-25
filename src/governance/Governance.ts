@@ -5,9 +5,8 @@ import { operators } from '@/network/Operators'
 import { TransferBody } from '@/types/hive.types'
 import { logger } from '@/utils/logger'
 import { PrivateKey } from 'hive-tx'
-import { Proposal } from './Proposal'
+import { InvalidProposal, Proposal } from './Proposal'
 import { ChainSymbolKey, Method, ProposalKey } from '@/types/governance.types'
-import { sleep } from '@/utils/time.utils'
 import { messageList } from '@/network/messageList'
 
 const methods: Method[] = [
@@ -21,7 +20,7 @@ const methods: Method[] = [
 type ProposalAction = 'start' | 'vote'
 
 const proposalActions: ProposalAction[] = ['start', 'vote']
-const chains: ChainSymbolKey[] = ['ETHHIVE', 'ETHHBD', 'HIVE']
+const chains = [...Object.keys(addedChainServices), 'HIVE']
 
 export const proposals: Map<ProposalKey, Proposal> = new Map()
 
@@ -32,140 +31,119 @@ export class Governance {
   private readonly CLEANUP_INTERVAL_MINUTES = 10
   private readonly STALE_ACTION_DAYS = 1
 
-  private hive: HiveService
   private isOperator = USERNAME && ACTIVE_KEY ? true : false
+  /** Handles the memos one by one, because a vote needs the proposal before it */
+  private queue: Promise<unknown> = Promise.resolve()
+  /** Started proposals which are invalid or already done */
+  private readonly rejected: Set<ProposalKey> = new Set()
 
   constructor(hive: HiveService) {
-    this.hive = hive
-
     setInterval(
       () => this.cleanupExpiredProposals(),
       this.CLEANUP_INTERVAL_MINUTES * 60 * 1000
     )
 
-    this.hive.onTransfer(async (transfer: TransferBody) => {
-      // Is sender an operator?
-      if (!operators.get(transfer.from)) {
-        return
-      }
-      if (!transfer.memo || transfer.memo.length === 0) {
-        return
-      }
-      if (
-        Date.now() - transfer.timestamp >
-        this.STALE_ACTION_DAYS * 24 * 60 * 60 * 1000
-      ) {
-        return
-      }
-      // governance:HIVEETH:start:add-signer:mahdiyari:0
-      // "governance:ETHHIVE:start:method:target:nonce"
-      // "governance:HIVE:start:method:target"
-      // "governance:ETHHIVE:vote:method:target:blockNum"
-      // e.g. "governance:start:add-signer:mahdiyari:1"
-      // e.g. "governance:vote:add-signer:mahdiyari:50000000"
-      const memoParts = transfer.memo.split(':')
-      if (memoParts.length !== 6) {
-        return
-      }
-      if (memoParts[0] !== 'governance') {
-        return
-      }
-      const chain = memoParts[1] as ChainSymbolKey
-      if (!chains.includes(chain)) {
-        return
-      }
-      const action = memoParts[2] as ProposalAction
-      if (!proposalActions.includes(action)) {
-        return
-      }
-      const method = memoParts[3] as Method
-      if (!methods.includes(method)) {
-        return
-      }
-      const target = memoParts[4]
-      // It is nonce when action = start and blockNum when vote
-      let nonceOrBlockNum = Number(memoParts[5])
-      if (isNaN(nonceOrBlockNum)) {
-        return
-      }
-      let proposalKey: ProposalKey = `${chain}:${method}:${target}:${
-        action === 'start' ? transfer.blockNum : nonceOrBlockNum
-      }`
-      if (action === 'start') {
-        if (method === 'pause' || method === 'unpause') {
-          if (chain === 'HIVE') {
-            logger.warning(
-              `Got a proposal start for unsupport method ${method} on HIVE chain`
-            )
-            return
-          }
-          if (target !== 'null') {
-            logger.warning(
-              `Got invalid start proposal: target must be "null" for pause and unpause`
-            )
-            return
-          }
-        }
-        if (chain !== 'HIVE') {
-          // skip already executed proposals on chains
-          // on hive, the transaction id is unique so we will check that later
-          const currentNonce = await addedChainServices[chain].getNonce(method)
-          if (currentNonce !== nonceOrBlockNum) {
-            return
-          }
-        } else {
-          // nonce must be 0 for HIVE
-          if (nonceOrBlockNum !== 0) {
-            return
-          }
-        }
-        let proposal = proposals.get(proposalKey)
-        if (!proposal) {
-          proposal = new Proposal(
-            chain,
-            method,
-            transfer.timestamp,
-            transfer.blockNum,
-            target,
-            nonceOrBlockNum
-          )
-          await proposal.build()
-          // skip already broadcasted proposals
-          if (chain === 'HIVE' && (await proposal.isDone())) {
-            return
-          }
-          proposals.set(proposalKey, proposal)
-          proposal.watch()
-          logger.info(`Started proposal: ${proposalKey} by ${transfer.from}`)
-        }
-        if (this.isOperator && USERNAME === transfer.from) {
-          await this.signProposal(proposal)
-        }
-        // Get the votes which were shared before we knew this proposal
-        messageList.REQUEST_GOVERNANCE(proposalKey)
-      }
-      if (action === 'vote') {
-        // Proposal creation can take some time, so wait here a bit
-        await sleep(15_000)
-        // Sign if this is from our operator
-        if (!this.isOperator || USERNAME !== transfer.from) {
-          return
-        }
-        const proposal = proposals.get(proposalKey)
-        if (!proposal) {
-          logger.warning(
-            "Got a vote for proposal that doesn't exist.",
-            proposalKey
-          )
-          return
-        }
-        if (proposal.isExpired() || (await proposal.isDone())) {
-          proposals.delete(proposalKey)
-          return
-        }
-        await this.signProposal(proposal)
-      }
+    hive.onTransfer((transfer) => {
+      const result = this.queue.then(() => this.handleTransfer(transfer))
+      this.queue = result.catch(() => {})
+      // If this throws then it is called again later
+      return result
     })
+  }
+
+  private async handleTransfer(transfer: TransferBody) {
+    // Is sender an operator?
+    if (!operators.get(transfer.from)) {
+      return
+    }
+    if (
+      Date.now() - transfer.timestamp >
+      this.STALE_ACTION_DAYS * 24 * 60 * 60 * 1000
+    ) {
+      return
+    }
+    // "governance:chain:start:method:target:nonce" - nonce is 0 for HIVE
+    // "governance:chain:vote:method:target:blockNum" - blockNum of the start transfer
+    // e.g. "governance:HIVE:start:add-signer:mahdiyari:0"
+    // e.g. "governance:ETHHIVE:vote:add-signer:mahdiyari:50000000"
+    // remove-signer on other chains accepts an address as the target too
+    const memoParts = transfer.memo.split(':')
+    if (memoParts.length !== 6 || memoParts[0] !== 'governance') {
+      return
+    }
+    const chain = memoParts[1] as ChainSymbolKey
+    const action = memoParts[2] as ProposalAction
+    const method = memoParts[3] as Method
+    const target = memoParts[4]
+    // It is nonce when action = start and blockNum when vote
+    const nonceOrBlockNum = Number(memoParts[5])
+    if (
+      !chains.includes(chain) ||
+      !proposalActions.includes(action) ||
+      !methods.includes(method) ||
+      isNaN(nonceOrBlockNum)
+    ) {
+      return
+    }
+    const proposalKey: ProposalKey = `${chain}:${method}:${target}:${
+      action === 'start' ? transfer.blockNum : nonceOrBlockNum
+    }`
+    let proposal = proposals.get(proposalKey)
+    if (action === 'start' && !proposal) {
+      proposal = await this.startProposal(
+        new Proposal(
+          chain,
+          method,
+          transfer.timestamp,
+          transfer.blockNum,
+          target,
+          nonceOrBlockNum
+        )
+      )
+    }
+    // Starting a proposal is also a vote. Sign only if this is from our operator
+    if (!this.isOperator || USERNAME !== transfer.from) {
+      return
+    }
+    if (proposal) {
+      await this.signProposal(proposal)
+    } else if (!this.rejected.has(proposalKey)) {
+      throw new Error(`Got a vote for unknown proposal ${proposalKey}`)
+    }
+  }
+
+  /** Returns undefined if the proposal is invalid or done - throws on RPC errors */
+  private async startProposal(proposal: Proposal) {
+    const { chain, method, target, nonce, proposalKey } = proposal
+    try {
+      if (method === 'pause' || method === 'unpause') {
+        if (target !== 'null') {
+          throw new InvalidProposal(
+            'target must be "null" for pause and unpause'
+          )
+        }
+      }
+      // skip already executed proposals on chains
+      const currentNonce =
+        chain === 'HIVE' ? 0 : await addedChainServices[chain].getNonce(method)
+      if (currentNonce !== nonce) {
+        throw new InvalidProposal(`nonce must be ${currentNonce}`)
+      }
+      await proposal.build()
+    } catch (e) {
+      if (!(e instanceof InvalidProposal)) {
+        throw e
+      }
+      logger.warning(`Ignored proposal ${proposalKey}: ${e.message}`)
+      this.rejected.add(proposalKey)
+      return undefined
+    }
+    proposals.set(proposalKey, proposal)
+    proposal.watch()
+    logger.info(`Started proposal: ${proposalKey}`)
+    // Get the votes which were shared before we knew this proposal
+    messageList.REQUEST_GOVERNANCE(proposalKey)
+    return proposal
   }
 
   private async submitVote(proposal: Proposal, signature: string) {
@@ -188,6 +166,27 @@ export class Governance {
     if (!USERNAME || !ACTIVE_KEY) {
       return
     }
+    // Two proposals with the same old signers undo each other, and a signed one can be
+    // broadcasted by anyone. If operators sign only one then only one can pass
+    const others = [...proposals.values()].filter(
+      (p) =>
+        p !== proposal &&
+        p.chain === 'HIVE' &&
+        p.signatures.has(USERNAME) &&
+        !p.isExpired()
+    )
+    for (const other of proposal.chain === 'HIVE' ? others : []) {
+      if (!(await other.isDone())) {
+        logger.warning(
+          `Not signing ${proposal.proposalKey} because you signed ${other.proposalKey}. Vote again after that is executed or a day old`
+        )
+        return
+      }
+    }
+    // After the check above: if the other one is executed then this one is outdated
+    if (proposal.isExpired() || (await proposal.isDone())) {
+      return
+    }
     let signature
     if (proposal.chain === 'HIVE') {
       signature =
@@ -206,17 +205,16 @@ export class Governance {
   }
 
   private async cleanupExpiredProposals() {
-    const toRemove: string[] = []
     for (const [key, proposal] of proposals) {
-      if (proposal.isExpired()) {
-        toRemove.push(key)
-      } else if (await proposal.isDone()) {
-        toRemove.push(key)
+      try {
+        if (proposal.isExpired() || (await proposal.isDone())) {
+          proposals.delete(key)
+          this.rejected.add(key)
+          logger.info(`Cleaned up done or expired proposal: ${key}`)
+        }
+      } catch (e) {
+        logger.debug(`Failed to check ${key} (will retry):`, e)
       }
     }
-    toRemove.forEach((key) => {
-      proposals.delete(key as ProposalKey)
-      logger.info(`Cleaned up expired proposal: ${key}`)
-    })
   }
 }

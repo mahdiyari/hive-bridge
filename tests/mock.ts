@@ -203,6 +203,16 @@ export class HiveMock {
     this.accounts[name] = {
       name,
       memo_key: publicKeyOf(name),
+      posting: {
+        weight_threshold: 1,
+        account_auths: [],
+        key_auths: [[publicKeyOf(name), 1]],
+      },
+      owner: {
+        weight_threshold: 1,
+        account_auths: [],
+        key_auths: [[publicKeyOf(name), 1]],
+      },
       active: {
         weight_threshold: 1,
         account_auths: [],
@@ -268,7 +278,8 @@ export class HiveMock {
     const [type, body] = trx.operations[0]
     if (type === 'account_update') {
       treasury.active = structuredClone(body.active)
-      treasury.last_account_update = isoTime(this.headBlock * 3000)
+      // The time of the previous block, like hived
+      treasury.last_account_update = isoTime((this.headBlock - 1) * 3000)
     } else {
       this.transfer(body.from, body.amount, body.memo, { to: body.to })
     }

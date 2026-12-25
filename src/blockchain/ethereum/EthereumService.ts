@@ -12,8 +12,6 @@ import { Method } from '@/types/governance.types'
 
 const BadData = () => new Error('Bad data received from contract.')
 const NoSignersFound = () => new Error('No signers returned from the contract.')
-const NotASigner = (username: string) =>
-  new Error(`${username} is not a signer.`)
 const BadMethod = (method: string) =>
   new Error(`Got a bad proposal method: ${method}`)
 
@@ -175,12 +173,8 @@ export class EthereumService implements ChainService {
       ['uint256', nonce]
     )
   }
-  async hashRemoveSignerMsg(username: string, nonce: number) {
+  async hashRemoveSignerMsg(address: string, nonce: number) {
     // removeSigner;{addr};{nonceRemoveSigner};{contract}
-    // Because we derive the address from the active key, the operator might
-    // change the key and then the saved address won't match the active key
-    // so we get the saved address in order to remove that address
-    const address = await this.getOperatorAddress(username)
     return this.hasher(
       ['string', 'removeSigner'],
       ['address', address],
@@ -267,17 +261,8 @@ export class EthereumService implements ChainService {
     }
   }
 
-  /** Return the added address of an operator from their username
-   * @throws Error when no signers found or username is not a signer
-   */
-  private async getOperatorAddress(username: string): Promise<string> {
-    const signers = await this.getSigners()
-    for (const signer of signers) {
-      if (signer[0] === username) {
-        return signer[1]
-      }
-    }
-    throw NotASigner(username)
+  isPaused(): Promise<boolean> {
+    return this.contract.paused()
   }
 
   /** Call periodically to get the current multiSigThreshold from the contract */

@@ -53,6 +53,23 @@ const updateOperators = async () => {
       logger.error('Failed to fetch treasury account data')
       return
     }
+    // One key or account which can sign alone makes the other operators useless.
+    // Even posting: it can update the account, which makes the open proposals outdated
+    const unsafe = (['owner', 'active', 'posting'] as const).filter((name) => {
+      const { key_auths, account_auths, weight_threshold } = res[name]
+      return [...key_auths, ...account_auths].some(
+        ([, weight]) => weight >= weight_threshold
+      )
+    })
+    if (unsafe.length > 0) {
+      const message = `One signer is enough for the ${unsafe} authority of ${TREASURY}`
+      if (!config.eth.testing) {
+        throw new Error(`${message}, not safe to run`)
+      }
+      if (operators.size === 0) {
+        logger.warning(`${message}, don't use real funds`)
+      }
+    }
     const newThreshold = Number(res.active.weight_threshold)
     // Read everything first, so an error can't leave us with a part of the operators
     const newOps: Map<string, string> = new Map()
