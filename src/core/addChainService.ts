@@ -3,14 +3,8 @@ import { config } from '@/core/config'
 import { pendingUnwraps } from '@/core/Unwraps'
 import { pendingWraps } from '@/core/Wraps'
 import { ChainService } from '@/types/chain.types'
-import {
-  buildHiveTransfer,
-  getAccount,
-  isHiveUsername,
-} from '@/utils/hive.utils'
+import { getAccount, isHiveUsername } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
-
-const TREASURY = config.hive.treasury
 
 /**
  * Handle the wraps and unwraps of a chain.
@@ -78,7 +72,25 @@ export const addChainService = (
 
   // Handle unwraps
   chainService.onUnwrap(async (res) => {
-    logger.debug(`Detected Unwrap ${res.amount}:${res.username}:${res.trx}`)
+    const { trx } = res
+    // One transaction can have several burns. The operators must agree on the id, so
+    // the format changes at a block instead of when each of them upgrades
+    const id =
+      res.blockNum < chainService.logIndexFromBlock
+        ? trx
+        : `${trx}:${res.logIndex}`
+    logger.debug(`Detected Unwrap ${res.amount}:${res.username}:${id}`)
+    const memo = `${chainService.name}:${id}`
+    // Most of the burns are already paid when the node starts
+    await hiveService.refresh()
+    if (hiveService.hasPayout(memo)) {
+      return
+    }
+    const time = res.blockTime * 1000
+    if (time < hiveService.payoutsSince) {
+      logger.warning(`Unwrap ${id} is too old to know if it was paid`)
+      return
+    }
     // Validate account
     const targetUsername = res.username.toLowerCase()
     const account = isHiveUsername(targetUsername)
@@ -86,7 +98,7 @@ export const addChainService = (
       : undefined
     if (account?.name !== targetUsername) {
       logger.warning(
-        `Unwrap ${res.trx} of ${
+        `Unwrap ${id} of ${
           res.amount
         } can't be paid, no such Hive account: ${JSON.stringify(res.username)}`
       )
@@ -95,15 +107,15 @@ export const addChainService = (
     const amount = `${(Number(res.amount) / 1000).toFixed(3)} ${
       chainService.symbol
     }`
-    const memo = `${chainService.name}:${res.trx}`
-    const trx = await buildHiveTransfer(
-      TREASURY,
-      targetUsername,
-      amount,
+    await pendingUnwraps.addUnwrap({
+      id,
+      trx,
       memo,
-      res.blockTime * 1000
-    )
-    await pendingUnwraps.addUnwrap(res.trx, trx)
+      oldMemo: `${chainService.name}:${trx}`,
+      to: targetUsername,
+      amount,
+      time,
+    })
   })
 
   // Start the service after adding listeners

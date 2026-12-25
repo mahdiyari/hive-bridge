@@ -10,7 +10,9 @@ import { config } from '@/core/config'
 
 type Handler = (method: string, params: any) => any
 
-export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+// Not affected by speedUp()
+const realSetTimeout = globalThis.setTimeout
+export const wait = (ms: number) => new Promise((r) => realSetTimeout(r, ms))
 export const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 export const keyOf = (name: string) => PrivateKey.fromSeed(`key-${name}`)
 export const publicKeyOf = (name: string) =>
@@ -183,6 +185,7 @@ export class HiveMock {
   transactions: Record<string, any> = {}
   /** Every broadcast attempt */
   broadcasts: string[] = []
+  historyLagBlocks = 0
   /** Moves the head block away from the real time */
   headOffsetMs = 0
 
@@ -311,6 +314,11 @@ export class HiveMock {
           .filter(([id]) => start === -1 || id <= start)
           .slice(-limit)
       }
+      case 'get_ops_in_block':
+        // The account history service can be behind the blocks
+        return params[0] <= this.headBlock - this.historyLagBlocks
+          ? [{ op: ['producer_reward', {}] }]
+          : []
       case 'get_transaction':
         if (!this.transactions[params[0]]) {
           throw new Error(
@@ -343,6 +351,31 @@ export const startMocks = async (hive: HiveMock, eth: EthMock, me?: string) => {
   config.general.knownPeers = undefined
   const hiveTx = await import('hive-tx')
   hiveTx.config.nodes = hiveNodes
+}
+
+/** Move the clock of this process and the chains */
+export const travel = (ms: number) => {
+  const now = Date.now
+  Date.now = () => now() + ms
+}
+
+/** Add a pending payout directly and return its transaction */
+export const addPayout = async (
+  pendingUnwraps: any,
+  id: string,
+  to: string
+) => {
+  const amount = '1.000 HIVE'
+  await pendingUnwraps.addUnwrap({
+    id,
+    trx: id,
+    memo: `ETH:${id}`,
+    oldMemo: `ETH:${id}`,
+    to,
+    amount,
+    time: Date.now() - 3_600_000,
+  })
+  return pendingUnwraps.getUnwrap(id).trx as Transaction
 }
 
 /** The second valid form of a signature (n - s), which hived and the contract reject */

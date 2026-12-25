@@ -4,7 +4,7 @@ import { p2pNetwork } from '@/network/P2PNetwork'
 import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { addedChainServices } from '../blockchain'
-import { HiveService } from '../blockchain/hive/HiveService'
+import { hiveService } from '../blockchain/hive/HiveService'
 import { operators } from '../network/Operators'
 import { Governance } from '../governance/Governance'
 
@@ -26,8 +26,6 @@ await sleep(5000)
 while (operators.size === 0) {
   await sleep(100)
 }
-
-const hiveService = new HiveService()
 
 // Initialize governance system
 new Governance(hiveService)

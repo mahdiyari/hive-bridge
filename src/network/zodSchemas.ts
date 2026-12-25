@@ -37,6 +37,7 @@ export const SignaturesMessageSchema = z.object({
 export const HiveSignaturesMessageSchema = z.object({
   type: z.literal('HIVE_SIGNATURES'),
   data: z.object({
+    // The key of the unwrap - can have more than the hash
     trxHash: z.string(),
     operators: z.array(z.string().min(3).max(16)).min(1).max(50),
     signatures: z.array(z.string().length(130)).min(1).max(50),

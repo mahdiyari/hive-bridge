@@ -167,8 +167,9 @@ export const API = (app: Express) => {
 
   app.get('/pending-hive-unwraps', (_req, res) => {
     const unwraps = Array.from(pendingUnwraps.getAllUnwraps()).map(
-      ([trxHash, unwrap]) => ({
-        trxHash,
+      ([id, unwrap]) => ({
+        id,
+        trxHash: unwrap.burn.trx,
         txId: unwrap.txId,
         timestamp: unwrap.timestamp,
         operators: unwrap.signatures.operators,

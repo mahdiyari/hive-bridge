@@ -57,6 +57,7 @@ flowchart LR
 1. User burns wrapped tokens in the Ethereum bridge contract.
 2. Operators detect the burn event and prepare a Hive transfer.
 3. When enough signatures are collected, a signed Hive transaction is broadcast to release funds.
+4. The memo of that transfer is `ETH:<transaction hash>:<log index>` of the burn, so every payout can be checked against its burn. To settle a burn by hand, operators must follow the steps in the README, otherwise it can be paid twice.
 
 ## Governance (How Rules Change)
 

@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict'
+import { afterEach, mock, test } from 'node:test'
+import { config as hiveTxConfig } from 'hive-tx'
+import {
+  badGateway,
+  Burn,
+  EthMock,
+  HiveMock,
+  keyOf,
+  serve,
+  speedUp,
+  startMocks,
+  travel,
+  txHash,
+  until,
+  wait,
+} from './mock'
+
+const HOUR = 3_600_000
+speedUp(50)
+const hive = new HiveMock(['op1', 'op2'], 2, ['alice', 'bob'])
+const eth = new EthMock()
+await startMocks(hive, eth, 'op1')
+
+const { config } = await import('@/core/config')
+const { hive: HIVE, hbd: HBD } = config.eth.sepolia.contract
+;(config.eth.sepolia as any).logIndexFromBlock = 9000
+
+const { operators } = await import('@/network/Operators')
+const { hiveService } = await import('@/blockchain/hive/HiveService')
+const { addedChainServices } = await import('@/blockchain')
+const { logger } = await import('@/utils/logger')
+const { addChainService } = await import('@/core/addChainService')
+const { pendingUnwraps } = await import('@/core/Unwraps')
+await until('operators', () => operators.size === 2)
+addChainService(hiveService, addedChainServices.ETHHIVE)
+addChainService(hiveService, addedChainServices.ETHHBD)
+
+const burn = (n: number, username: string, more: Partial<Burn> = {}) =>
+  eth.burns.push({
+    block: eth.finalized + 1,
+    tx: txHash(n),
+    index: n,
+    amount: 1000n,
+    username,
+    contract: HIVE,
+    ...more,
+  })
+
+/** op2 signs everything pending on op1 */
+let op2Online = true
+setInterval(() => {
+  if (!op2Online) return
+  for (const [key, unwrap] of pendingUnwraps.getAllUnwraps()) {
+    pendingUnwraps.addSignature(
+      'op2',
+      key,
+      keyOf('op2').sign(unwrap.trx.digest().digest).customToString()
+    )
+  }
+}, 5000)
+/** Payouts since the start of the current test */
+let start = 0
+const payouts = () => hive.payouts.slice(start)
+const memos = () => payouts().map(([, , memo]) => memo)
+const real = hive.handler
+afterEach(() => {
+  hive.handler = real
+  op2Online = true
+  start = hive.payouts.length
+})
+
+test('F11: every burn of a transaction is paid once', async () => {
+  const tx = txHash('batch')
+  burn(1, 'alice', { tx })
+  burn(2, 'alice', { tx })
+  burn(3, 'bob', { tx, amount: 2000n })
+  burn(4, 'alice', { tx, contract: HBD })
+  eth.finalized += 32
+  await until('all payouts', () => payouts().length === 4)
+  await wait(1000)
+  assert.deepEqual(
+    payouts().sort((a, b) => (a[2] < b[2] ? -1 : 1)),
+    [
+      ['alice', '1.000 HIVE', `ETH:${tx}:1`],
+      ['alice', '1.000 HIVE', `ETH:${tx}:2`],
+      ['bob', '2.000 HIVE', `ETH:${tx}:3`],
+      ['alice', '1.000 HBD', `ETH:${tx}:4`],
+    ]
+  )
+})
+
+test('F11: burns before the upgrade block keep the old memo', async () => {
+  // The same transaction which 1.0.0-beta.2 builds, so the signatures of old versions fit
+  const service: any = addedChainServices.ETHHIVE
+  service.logIndexFromBlock = eth.finalized + 1000
+  burn(10, 'alice')
+  eth.finalized += 32
+  await until('the payout', () => payouts().length === 1)
+  assert.deepEqual(memos(), [`ETH:${txHash(10)}`])
+  service.logIndexFromBlock = 9000
+})
+
+test('F15: a burn which is paid by any other transaction is not paid again', async () => {
+  // e.g. paid by a release with another expiration
+  for (const id of [txHash(20), `${txHash(20)}:20`]) {
+    hive.transfer('bridge4', '1.000 HIVE', `ETH:${id}`, { to: 'alice' })
+  }
+  burn(20, 'alice')
+  burn(21, 'alice')
+  eth.finalized += 32
+  await until('the other payout', () =>
+    memos().some((m) => m.includes(txHash(21)))
+  )
+  await wait(1500)
+  assert.equal(memos().filter((m) => m.includes(txHash(20))).length, 2)
+})
+
+test('F15: a burn which is paid by an old node is not paid again', async () => {
+  // Before we know the burn, and after we signed it
+  hive.transfer('bridge4', '1.000 HIVE', `ETH:${txHash(22)}`, { to: 'alice' })
+  op2Online = false
+  burn(22, 'alice')
+  burn(23, 'alice')
+  eth.finalized += 1
+  await until('the other burn', () => pendingUnwraps.getAllUnwraps().size === 1)
+  hive.transfer('bridge4', '1.000 HIVE', `ETH:${txHash(23)}`, { to: 'alice' })
+  await until(
+    'nothing pending',
+    () => pendingUnwraps.getAllUnwraps().size === 0
+  )
+  op2Online = true
+  await wait(1000)
+  assert.deepEqual(memos(), [22, 23].map((n) => `ETH:${txHash(n)}`))
+})
+
+test('F15: a burn from before the known history is not retried forever', async () => {
+  const warning = mock.method(logger, 'warning')
+  const detail = {
+    blockNum: 9500,
+    blockTime: Date.now() / 1000 - 9 * 24 * 3600,
+    trx: txHash(24),
+    logIndex: 24,
+    amount: 1000n,
+    username: 'alice',
+  }
+  ;(addedChainServices.ETHHIVE as any).event.dispatchEvent(
+    new CustomEvent('unwrap', { detail })
+  )
+  await wait(1500)
+  const logs = warning.mock.calls.map(({ arguments: [message] }) => message)
+  warning.mock.restore()
+  assert.deepEqual(logs, [
+    `Unwrap ${txHash(24)}:24 is too old to know if it was paid`,
+  ])
+})
+
+test('F23: a payout is broadcasted until it is in a block', async () => {
+  // One node accepts everything and never shares it
+  const nodes = [...hiveTxConfig.nodes]
+  const silent = await serve((method, params) =>
+    method.endsWith('broadcast_transaction') ? {} : real(method, params)
+  )
+  hiveTxConfig.nodes = [silent, silent, nodes[0]]
+  burn(30, 'alice')
+  eth.finalized += 32
+  await until('the payout', () => payouts().length === 1)
+  hiveTxConfig.nodes = nodes
+})
+
+test('F13: no burn is skipped after a long outage', async () => {
+  const handler = eth.handler
+  eth.handler = () => {
+    throw badGateway
+  }
+  burn(40, 'alice', { block: eth.finalized + 3 })
+  burn(41, 'alice', { block: eth.finalized + 2000 })
+  burn(42, 'alice', { block: eth.finalized + 2990 })
+  await wait(1000)
+  eth.finalized += 3000
+  travel(3000 * 12_000)
+  eth.handler = handler
+  eth.ranges = []
+  await until('all payouts', () => payouts().length === 3, 20_000)
+  assert.ok(eth.ranges.every(([from, to]) => to - from < 500))
+})
+
+test('F14: an expired payout is signed again but never paid twice', async () => {
+  const count = (n: number) =>
+    memos().filter((m) => m.includes(txHash(n))).length
+  op2Online = false
+  // 50 is paid at the last moment by others, 51 is not
+  burn(50, 'alice')
+  burn(51, 'bob')
+  eth.finalized += 32
+  await until('both pending', () => pendingUnwraps.getAllUnwraps().size === 2)
+  const first = [...pendingUnwraps.getAllUnwraps().values()].map(
+    (u) => u.trx.digest().txId
+  )
+
+  // The burn is one hour old. Expired, but Hive didn't pass the safe time (25 hours)
+  travel(23.5 * HOUR)
+  await wait(1000)
+  op2Online = true
+  await wait(1000)
+  assert.equal(payouts().length, 0)
+  assert.ok(
+    [...pendingUnwraps.getAllUnwraps().values()].every((u) =>
+      first.includes(u.trx.digest().txId)
+    )
+  )
+
+  // The next attempt can start, but the nodes don't know the latest history yet
+  hive.historyLagBlocks = 3000
+  travel(1 * HOUR)
+  await wait(2000)
+  assert.equal(payouts().length, 0, 'signed without knowing the history')
+
+  // Now they do, and 50 was paid
+  hive.transfer('bridge4', '1.000 HIVE', `ETH:${txHash(50)}:50`, {
+    to: 'alice',
+    agoMs: 80 * 60_000,
+  })
+  hive.historyLagBlocks = 0
+  await until('the second attempt', () => count(51) === 1)
+  await wait(1500)
+  assert.equal(count(50), 1)
+  assert.equal(count(51), 1)
+  await until(
+    'nothing pending',
+    () => pendingUnwraps.getAllUnwraps().size === 0
+  )
+})

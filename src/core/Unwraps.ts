@@ -1,4 +1,5 @@
-import { callRPC, PrivateKey, Transaction } from 'hive-tx'
+import { PrivateKey } from 'hive-tx'
+import { hiveService } from '@/blockchain/hive/HiveService'
 import {
   getHiveSigners,
   hiveMultisigThreshold,
@@ -7,77 +8,105 @@ import {
 import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { messageList } from '@/network/messageList'
+import { changeHiveNode } from '@/utils/hive.utils'
 import { verifyHiveSignature } from '@/utils/signature.utils'
 import { SignatureResult } from './Signatures'
-import { Unwrap } from './Unwrap'
+import { Burn, getAttempt, Unwrap } from './Unwrap'
 
 const USERNAME = config.hive.operator.username
 const ACTIVE_KEY = config.hive.operator.activeKey
 
 class Unwraps {
+  private readonly INTERVAL = 10_000
+  /** By the key of getAttempt() */
   private readonly unwraps: Map<string, Unwrap> = new Map()
 
   constructor() {
-    setInterval(() => {
-      this.unwraps.forEach(async (unwrap, trxHash) => {
-        unwrap.signatures.prune(getHiveSigners())
-        if (unwrap.signatures.size >= hiveMultisigThreshold) {
-          try {
-            unwrap.trx.transaction!.signatures = unwrap.signatures.list
-            await unwrap.trx.broadcast()
-            this.unwraps.delete(trxHash)
-            logger.debug(
-              'Successful unwrap:',
-              unwrap.trx.transaction?.operations[0]
-            )
-          } catch (e) {
-            // hive-tx will catch and ignore the duplicate transaction error
-            // we might enconter other errors here so log them for now
-            logger.debug('Not a big deal I guess:', e)
-          }
-        } else {
-          // Not enough signatures so request more
-          messageList.REQUEST_HIVE_SIGNATURES(trxHash)
-        }
-      })
-    }, 10_000)
-
-    // Check and remove already unwrapped trxs
-    setInterval(async () => {
-      for (const [k, { txId }] of this.unwraps) {
-        try {
-          const res = await callRPC('condenser_api.get_transaction', [txId])
-          if (res) {
-            this.unwraps.delete(k)
-          }
-        } catch {}
-      }
-    }, 20_000)
+    setTimeout(() => this.processAll(), this.INTERVAL)
   }
 
-  public async addUnwrap(trxHash: string, trx: Transaction) {
-    const unwrap = new Unwrap(trx)
-    // Skip already broadcasted transactions
+  private async processAll() {
     try {
-      await callRPC('condenser_api.get_transaction', [unwrap.txId])
-      return
-    } catch (e) {
-      // Any other error doesn't tell if it was paid, so throw it to be retried
-      if (!(e instanceof Error && e.message.includes('Unknown Transaction'))) {
-        throw e
+      if (this.unwraps.size > 0) {
+        // Broadcast to another node every time, one can accept and never share it
+        changeHiveNode()
+        await hiveService.refresh()
       }
+      for (const [key, unwrap] of this.unwraps) {
+        await this.process(key, unwrap).catch((e) => {
+          logger.warning(`Failed to pay unwrap ${key} (will retry):`, e)
+        })
+      }
+    } catch (e) {
+      logger.warning('Failed to check the payouts (will retry):', e)
+    } finally {
+      setTimeout(() => this.processAll(), this.INTERVAL)
     }
-    this.unwraps.set(trxHash, unwrap)
+  }
+
+  private async process(key: string, unwrap: Unwrap) {
+    // The history has only irreversible transactions, so keep broadcasting until then
+    if (hiveService.hasPayout(unwrap.burn.memo)) {
+      this.unwraps.delete(key)
+      logger.info('Successful unwrap:', unwrap.trx.transaction?.operations[0])
+      return
+    }
+    if (this.isPaidByOldNode(unwrap.burn)) {
+      this.unwraps.delete(key)
+      return
+    }
+    if (unwrap.isExpired()) {
+      if (key !== getAttempt(unwrap.burn).key) {
+        logger.warning(`Unwrap ${key} expired before it was paid, trying again`)
+        await this.addUnwrap(unwrap.burn)
+        this.unwraps.delete(key)
+      }
+      return
+    }
+    unwrap.signatures.prune(getHiveSigners())
+    if (unwrap.signatures.size < hiveMultisigThreshold) {
+      messageList.REQUEST_HIVE_SIGNATURES(key)
+      return
+    }
+    unwrap.trx.transaction!.signatures = unwrap.signatures.list
+    // hive-tx ignores the error when it is already broadcasted
+    await unwrap.trx.broadcast()
+  }
+
+  /**
+   * Sign the payout of a burn unless it is already paid.
+   * Throws when it can't be sure, so it must be called again
+   */
+  public async addUnwrap(burn: Burn) {
+    const { key, start } = getAttempt(burn)
+    // Order is important. Hive must have irreversible blocks after the start, which
+    // means the previous attempts are expired, and only then read the history
+    const unwrap = await Unwrap.build(burn, start)
+    if (await hiveService.isPaid(burn.memo, burn.time, start)) {
+      return
+    }
+    if (this.isPaidByOldNode(burn)) {
+      return
+    }
+    const existing = this.unwraps.get(key)
+    if (existing?.txId === unwrap.txId) {
+      return
+    }
+    if (existing) {
+      // Only burns without a log index in their id
+      logger.warning(`${key} has several burns, pay by hand:`, existing.burn)
+    }
+    this.unwraps.set(key, unwrap)
     // Get the signatures which were shared before we knew this unwrap
-    messageList.REQUEST_HIVE_SIGNATURES(trxHash)
+    messageList.REQUEST_HIVE_SIGNATURES(key)
     // If we are operator, sign and broadcast our signature
     if (ACTIVE_KEY && USERNAME) {
       const signature = PrivateKey.from(ACTIVE_KEY)
         .sign(unwrap.digest)
         .customToString()
-      if (this.addSignature(USERNAME, trxHash, signature) === 'added') {
+      if (this.addSignature(USERNAME, key, signature) === 'added') {
         messageList.HIVE_SIGNATURES({
-          trxHash,
+          trxHash: key,
           operators: [USERNAME],
           signatures: [signature],
         })
@@ -85,22 +114,33 @@ class Unwraps {
     }
   }
 
-  public getUnwrap(trxHash: string) {
-    return this.unwraps.get(trxHash)
+  /** Operators who didn't upgrade in time can pay a burn, but its memo doesn't tell which one */
+  private isPaidByOldNode({ id, oldMemo }: Burn) {
+    if (!hiveService.hasPayout(oldMemo)) {
+      return false
+    }
+    logger.warning(
+      `Not paying unwrap ${id}, an old node paid a burn of the same transaction. Check it by hand`
+    )
+    return true
+  }
+
+  public getUnwrap(key: string) {
+    return this.unwraps.get(key)
   }
 
   /**
    * Verify the signature and add to the unwrap
    * @param operator Username of the signer
-   * @param trxHash Transaction hash of the burn/unwrap
+   * @param key Key of the unwrap attempt
    * @param signature Hive signature
    */
   public addSignature(
     operator: string,
-    trxHash: string,
+    key: string,
     signature: string
   ): SignatureResult {
-    const unwrap = this.unwraps.get(trxHash)
+    const unwrap = this.unwraps.get(key)
     const signer = operators.get(operator)?.publicKey
     // Recovering a key is slow so do every other check first
     if (!unwrap || !signer || unwrap.signatures.has(operator)) {

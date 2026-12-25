@@ -183,6 +183,22 @@ const searchBlockNum = async (timestamp: number) => {
   return lastCloseEstimate
 }
 
+/**
+ * The account history comes from another service than the blocks and can be behind.
+ * Throws unless the majority has the history until the timestamp
+ */
+export const checkHistoryReached = async (timestamp: number) => {
+  const blockNum = await getBlockNumFromTimestamp(timestamp)
+  const virtualOps = await callMajority('condenser_api.get_ops_in_block', [
+    blockNum,
+    true,
+  ])
+  // Every block has at least the reward of its producer
+  if (virtualOps.length === 0) {
+    throw new Error(`The history of Hive nodes is behind block ${blockNum}`)
+  }
+}
+
 const startOfMinute = (timestamp: number) => {
   const date = new Date(timestamp)
   date.setSeconds(0, 0)

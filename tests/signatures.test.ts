@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ethers } from 'ethers'
-import { Transaction } from 'hive-tx'
 import {
+  addPayout,
   EthMock,
   highS,
   HiveMock,
@@ -73,26 +73,8 @@ const addWrap = async (id: string) => {
   return msgHash
 }
 const wrapOf = (msgHash: string) => pendingWraps.getWrapsByHashes([msgHash])[0]
-const payout = (memo: string) =>
-  new Transaction({
-    transaction: {
-      expiration: new Date(Date.now() + 80_000_000).toISOString().slice(0, -5),
-      extensions: [],
-      operations: [
-        [
-          'transfer',
-          { from: 'bridge4', to: 'alice', amount: '1.000 HIVE', memo },
-        ],
-      ],
-      ref_block_num: 1,
-      ref_block_prefix: 2,
-      signatures: [],
-    } as any,
-  })
-
 test('F17: a re-encoded Hive signature does not block the payout', async () => {
-  const trx = payout('ETH:f17')
-  await pendingUnwraps.addUnwrap(txHash('f17'), trx)
+  const trx = await addPayout(pendingUnwraps, txHash('f17'), 'alice')
   const { digest } = trx.digest()
   for (const name of names.slice(0, 3)) {
     const signature = keyOf(name).sign(digest).customToString()
@@ -172,8 +154,7 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
 })
 
 test('F4: signatures of unknown operators cost no CPU', async () => {
-  const trx = payout('ETH:f4')
-  await pendingUnwraps.addUnwrap(txHash('f4'), trx)
+  const trx = await addPayout(pendingUnwraps, txHash('f4'), 'alice')
   const msgHash = await addWrap('f4')
   const hiveSignature = keyOf('evil').sign(trx.digest().digest).customToString()
   const ethSignature = ethKey('evil').sign(msgHash).serialized

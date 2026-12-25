@@ -20,7 +20,9 @@ const BadMethod = (method: string) =>
 export class EthereumService implements ChainService {
   private readonly POLLING_INTERVAL = 20_000 // 20s
   private readonly RPC_TIMEOUT = 10_000 // 10s - ethers waits 5 minutes by default
-  private readonly historyDepth = 500 // Each block ~12s - 500 = 100 minutes
+  private readonly MAX_RANGE = 500 // Blocks per request, some nodes reject more
+  // Burns before this are ignored when the node starts - each block is ~12s
+  private readonly historyDepth = config.general.wrapCutoff / 12_000
   private readonly nodes = config.eth.testing
     ? config.eth.sepolia.nodes
     : config.eth.mainnet.nodes
@@ -31,6 +33,9 @@ export class EthereumService implements ChainService {
   private signersRequest?: Promise<[username: string, address: string][]>
   lastPolledBlock = 0
   readonly contractAddress: string
+  readonly logIndexFromBlock = config.eth.testing
+    ? config.eth.sepolia.logIndexFromBlock
+    : config.eth.mainnet.logIndexFromBlock
   readonly chainId = config.eth.testing ? 0xaa36a7 : 0x1
   multisigThreshold = 1 // updates regularly
   readonly symbol: 'HIVE' | 'HBD'
@@ -99,7 +104,7 @@ export class EthereumService implements ChainService {
   onUnwrap(cb: (detail: UnwrapEvent) => void | Promise<void>) {
     this.event.addEventListener('unwrap', (e) => {
       const { detail } = e as CustomEvent<UnwrapEvent>
-      runWithRetry(`Unwrap ${detail.trx}`, () => cb(detail))
+      runWithRetry(`Unwrap ${detail.trx}:${detail.logIndex}`, () => cb(detail))
     })
   }
 
@@ -303,22 +308,20 @@ export class EthereumService implements ChainService {
       }
     }
     const safeBlock = finalizedBlock.number
-    // We don't need the too old data - this should run only the first time
-    if (safeBlock - this.lastPolledBlock > this.historyDepth) {
-      this.lastPolledBlock = safeBlock - this.historyDepth
-    }
-    if (safeBlock > this.lastPolledBlock) {
+    // We don't need the too old data when starting. After that never skip a block
+    this.lastPolledBlock ||= Math.max(0, safeBlock - this.historyDepth)
+    while (safeBlock > this.lastPolledBlock) {
       const filter = this.contract.filters.Unwrap()
       const fromBlock = this.lastPolledBlock + 1
+      const toBlock = Math.min(safeBlock, this.lastPolledBlock + this.MAX_RANGE)
       const results = await this.contract.queryFilter(
         filter,
         fromBlock,
-        safeBlock
+        toBlock
       )
       if (
         results.some(
-          ({ blockNumber }) =>
-            blockNumber < fromBlock || blockNumber > safeBlock
+          ({ blockNumber }) => blockNumber < fromBlock || blockNumber > toBlock
         )
       ) {
         throw BadData()
@@ -332,6 +335,7 @@ export class EthereumService implements ChainService {
             blockNum: eventLog.blockNumber,
             blockTime,
             trx: eventLog.transactionHash,
+            logIndex: eventLog.index,
             messenger: eventLog.args[0],
             amount: eventLog.args[1],
             username: eventLog.args[2],
@@ -339,7 +343,7 @@ export class EthereumService implements ChainService {
         } catch {
           // Anyone can burn to bytes which are not valid UTF-8 and reading them throws
           logger.warning(
-            `Unwrap ${eventLog.transactionHash} can't be paid, unreadable username`
+            `Unwrap ${eventLog.transactionHash}:${eventLog.index} can't be paid, unreadable username`
           )
         }
       }
@@ -348,7 +352,7 @@ export class EthereumService implements ChainService {
         // Dispatch a custom event to be picked up by this.onUnwrap()
         this.event.dispatchEvent(new CustomEvent('unwrap', { detail }))
       }
-      this.lastPolledBlock = safeBlock
+      this.lastPolledBlock = toBlock
     }
   }
   /**

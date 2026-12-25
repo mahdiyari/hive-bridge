@@ -63,6 +63,9 @@ export const config = {
         hive: '0xc27F641264023eEBfE100F43A6BDA1B5546d8cd2',
         hbd: '0x88A8BFef536594416dE82A75e6E9be7c27dF39d8',
       },
+      // Burns from this block have the log index in their Hive memo. All operators
+      // must upgrade before it, so set it to about two weeks after the release
+      logIndexFromBlock: 12_506_000,
       // The majority must agree
       nodes: ethNodes ?? [
         'https://ethereum-sepolia-rpc.publicnode.com',
@@ -75,6 +78,7 @@ export const config = {
         hive: '0x0000',
         hbd: '0x0000',
       },
+      logIndexFromBlock: 0,
       // The majority must agree, so dead nodes in this list make it weaker
       // They must support eth_getLogs with a range of 500 blocks
       // There are also other free rpc nodes like Infura but require registration

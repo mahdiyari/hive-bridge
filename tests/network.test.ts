@@ -5,10 +5,10 @@ import https from 'node:https'
 import { AddressInfo } from 'node:net'
 import { afterEach, test } from 'node:test'
 import tls from 'node:tls'
-import { Transaction } from 'hive-tx'
 import { WebSocket } from 'ws'
 import { config } from '@/core/config'
 import {
+  addPayout,
   EthMock,
   HiveMock,
   keyOf,
@@ -226,23 +226,8 @@ test('F9: an old message does not close the link of an honest peer', async () =>
 })
 
 test('F4: invalid signatures use up the rate limit of the sender', async () => {
-  const trx = new Transaction({
-    transaction: {
-      expiration: '2030-01-01T00:00:00',
-      extensions: [],
-      operations: [
-        [
-          'transfer',
-          { from: 'bridge4', to: 'op1', amount: '1.000 HIVE', memo: '' },
-        ],
-      ],
-      ref_block_num: 1,
-      ref_block_prefix: 2,
-      signatures: [],
-    } as any,
-  })
   const trxHash = txHash('f4')
-  await pendingUnwraps.addUnwrap(trxHash, trx)
+  const trx = await addPayout(pendingUnwraps, trxHash, 'op1')
   const attacker = await connect()
   const honest = await connect()
   const signature = keyOf('evil').sign(trx.digest().digest).customToString()

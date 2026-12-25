@@ -37,6 +37,8 @@ export interface ChainService {
   getNonce(method: Method): Promise<number>
   getSigners(): Promise<[username: string, address: string][]>
   contractAddress: string
+  /** Burns from this block have the log index in their id */
+  logIndexFromBlock: number
   multisigThreshold: number
   name: ChainName
   symbol: 'HIVE' | 'HBD'
@@ -48,6 +50,8 @@ export interface UnwrapEvent {
   blockNum: number
   blockTime: number
   trx: string
+  /** Position in the block - unique with trx */
+  logIndex: number
   messenger: string
   amount: bigint
   username: string

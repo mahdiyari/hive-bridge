@@ -30,6 +30,30 @@ npm run start
 
 ---
 
+### Upgrading to 1.0.0-beta.3
+
+From the Ethereum block `logIndexFromBlock` in `/src/core/config.ts`, the payout of a burn has another memo.
+Nodes which don't agree on that block can pay the same burn twice, so:
+
+1. Set the threshold of the treasury to more than half of the operators.
+2. Release with a block about two weeks ahead. Operators can upgrade one by one before that block.
+3. One day before the block, check `version` at `GET /` of every operator. Continue only if the operators with the old version are fewer than the threshold, and the upgraded ones are enough to reach it.
+4. Otherwise release a later block with a new version number, before the current block arrives, and check the versions again.
+5. Never go back to an older version after the block.
+
+A burn which was paid by hand in the last 7 days with a different memo will be paid again.
+
+### Paying a burn by hand:
+
+Anyone can broadcast a payout which is already signed until it expires, even if all the nodes are stopped. So:
+
+1. Stop the nodes of the operators and wait 24 hours.
+2. Check that the treasury didn't pay the burn already.
+3. Pay with exactly the memo `ETH:<transaction hash>:<log index>`, not encrypted. For a burn before `logIndexFromBlock` it is `ETH:<transaction hash>`. With any other memo the nodes pay it again.
+4. Start the nodes when the payment is irreversible.
+
+---
+
 ### IPv6-only systems:
 
 The software "works" on IPv6-only systems and has proper IPv6 handling but the problem can be the blockchain RPC nodes. Not all of them support IPv6 and that can cause serious problems. This ignores the fact that you can't even download this repository on IPv6-only systems because GitHub doesn't support IPv6 as of 2026. So the recommendation is to have IPv4 connectivity.
