@@ -28,6 +28,7 @@ const { API } = await import('@/network/API')
 const { operators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')
 const { hiveService } = await import('@/blockchain/hive/HiveService')
+const { peers } = await import('@/network/Peers')
 const { pendingWraps } = await import('@/core/Wraps')
 const { pendingUnwraps } = await import('@/core/Unwraps')
 const { proposals } = await import('@/governance/Governance')
@@ -176,6 +177,39 @@ test('a wrap has everything to claim it', async () => {
   })
 })
 
+test('the fields which others read are still there', async () => {
+  peers.addPeer('peer', { send() {} } as any, '127.0.0.1', 1)
+  const root = await get('/')
+  const settings = await get('/config')
+  const [wrap] = await get('/pending-hive-wraps')
+  for (const [answer, fields] of [
+    [
+      root,
+      'version server_time uptime_ms chains chain_details multisig_threshold operators bridge_health last_polls stats config',
+    ],
+    [root.chain_details[0], 'key chain symbol contract multisig_threshold'],
+    [root.operators[0], 'username status'],
+    [
+      root.stats,
+      'pending_wraps pending_unwraps connected_peers connected_operators total_operators',
+    ],
+    [root.config, 'minimum_wrap_amount hive_treasury operator_timeout_ms'],
+    [
+      settings,
+      'minimum_wrap_amount hive_treasury hive_multisig_threshold chains',
+    ],
+    [settings.chains[0], 'key chain symbol contract multisig_threshold'],
+    [wrap, 'msgHash data operators signatures timestamp expiration'],
+  ]) {
+    const missing = fields.split(' ').filter((name: string) => !(name in answer))
+    assert.deepEqual(missing, [])
+  }
+  // Nothing more, because everyone can read it
+  assert.deepEqual(await get('/peers'), [
+    { id: 'peer', address: '127.0.0.1:1', isPublic: false },
+  ])
+})
+
 test('a proposal has the threshold of its chain and plain signatures', async () => {
   const pause = new Proposal('ETHHIVE', 'pause', Date.now(), 5, 'null', 0)
   const update = new Proposal('HIVE', 'add-signer', Date.now(), 5, 'alice', 0)
@@ -213,4 +247,9 @@ test('a pending payout has everything to pay it by hand', async () => {
   // Hive doesn't accept it anymore
   travel(24 * HOUR)
   assert.equal((await read()).ready_to_broadcast, false)
+  // The second attempt has another id, but a payment with another memo is paid twice
+  travel(2 * HOUR)
+  await pendingUnwraps.addUnwrap(unwrap.burn)
+  const second = (await get('/pending-hive-unwraps')).at(-1)
+  assert.deepEqual([second.id, second.memo], [`${id}/1`, `ETH:${id}`])
 })
