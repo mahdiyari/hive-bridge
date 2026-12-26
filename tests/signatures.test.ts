@@ -14,7 +14,6 @@ import {
   wait,
 } from './mock'
 
-const HALF_N = ethers.N / 2n
 const names = Array.from({ length: 8 }, (_, i) => `op${i + 1}`)
 const ethKey = (name: string) => new ethers.SigningKey(keyOf(name).key)
 const hive = new HiveMock(names, 3, ['alice'])
@@ -37,24 +36,13 @@ await until('operators', () => operators.size === names.length)
 
 /** Messages sent to the peer */
 const sent: any[] = []
-const ws: any = {
-  readyState: 1,
-  close() {},
-  terminate() {},
-  send: (m: string) => sent.push(JSON.parse(m)),
-}
+const ws: any = { send: (m: string) => sent.push(JSON.parse(m)) }
 const peer = peers.addPeer('peer', ws, '127.0.0.1', 1)
-let n = 0
-const receive = (type: string, data: any) => {
-  const message = {
-    type,
-    data,
-    private: true,
-    timestamp: Date.now(),
-    hash: `hash${n++}`,
-  }
-  ;(p2pNetwork as any).handleMessage(message, peer)
-}
+const receive = (type: string, data: any) =>
+  (p2pNetwork as any).handleMessage(
+    { type, data, private: true, timestamp: Date.now() },
+    peer
+  )
 
 const addWrap = async (id: string) => {
   const msgHash = ethers.id(id)
@@ -151,6 +139,12 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
     'the removal',
     () => hive.accounts.bridge4.active.account_auths.length === 7
   )
+  sent.length = 0
+  await receive('REQUEST_GOVERNANCE', { proposalKey: proposal.proposalKey })
+  assert.deepEqual(
+    sent.map(({ type, data }) => [type, data.operator]),
+    ['op8', 'op1', 'op2'].map((name) => ['GOVERNANCE', name])
+  )
 })
 
 test('F4: signatures of unknown operators cost no CPU', async () => {
@@ -230,7 +224,8 @@ test('F39: one signature per operator and only of current signers', async () => 
       signatures: [ethKey(name).sign(msgHash).serialized],
     })
   }
-  await wait(300)
+  // op3 is the last one
+  await until('op3', () => wrapOf(msgHash).operators.includes('op3'))
   assert.equal(wrapOf(msgHash).signatures.length, 3)
   // op2 is removed from the contract
   eth.signers = eth.signers.filter(([name]) => name !== 'op2')
@@ -239,15 +234,18 @@ test('F39: one signature per operator and only of current signers', async () => 
   assert.deepEqual(wrapOf(msgHash).operators, ['op1', 'op3'])
 })
 
-test('F40: no reply when there are no signatures', async () => {
+test('F40: a request is answered only when there are signatures', async () => {
   const msgHash = await addWrap('f40')
-  await wait(200)
+  const answers = () => sent.filter((m) => m.type === 'WRAP_SIGNATURES')
   sent.length = 0
-  receive('REQUEST_WRAP_SIGNATURES', { msgHash })
-  await wait(100)
+  await receive('REQUEST_WRAP_SIGNATURES', { msgHash })
+  assert.deepEqual(answers(), [])
+  const { serialized } = ethKey('op1').sign(msgHash)
+  await pendingWraps.addSignature(msgHash, serialized, 'op1')
+  await receive('REQUEST_WRAP_SIGNATURES', { msgHash })
   assert.deepEqual(
-    sent.filter((m) => m.type === 'WRAP_SIGNATURES'),
-    []
+    answers().map(({ data }) => data.signatures),
+    [[serialized]]
   )
 })
 

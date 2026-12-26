@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import {
-  EthMock,
-  HiveMock,
-  startMocks,
-  until,
-  wait,
-  watchRejections,
-} from './mock'
+import { EthMock, HiveMock, startMocks, until, watchRejections } from './mock'
 
 const crashes = watchRejections()
 const hive = new HiveMock(['op1', 'op2'], 2)
@@ -25,19 +18,13 @@ const { addedChainServices } = await import('@/blockchain')
 const { proposals } = await import('@/governance/Governance')
 const { Proposal } = await import('@/governance/Proposal')
 
-let n = 0
-const receive = (type: string, data: any) => {
-  const message = {
-    type,
-    data,
-    private: true,
-    timestamp: Date.now(),
-    hash: `hash${n++}`,
-  }
-  ;(p2pNetwork as any).handleMessage(message, { id: 'peer' })
-}
+const receive = (type: string, data: any) =>
+  (p2pNetwork as any).handleMessage(
+    { type, data, private: true, timestamp: Date.now() },
+    { id: 'peer' }
+  )
 
-test('F2: malformed messages do not stop the node', async () => {
+test('F2: malformed messages do not stop the node', async (t) => {
   await until('operators', () => operators.size === 2)
   const msgHash = '0x' + '22'.repeat(32)
   await pendingWraps.addNewWrap(
@@ -64,22 +51,32 @@ test('F2: malformed messages do not stop the node', async () => {
       '0x' + 'ff'.repeat(65),
       'ff'.repeat(65),
     ]) {
-      receive('WRAP_SIGNATURES', {
+      await receive('WRAP_SIGNATURES', {
         chainName: 'ETH',
         msgHash,
         operators: [operator],
         signatures: [signature],
       })
-      receive('GOVERNANCE', {
+      await receive('GOVERNANCE', {
         proposalKey: proposal.proposalKey,
         operator,
         signature,
       })
     }
   }
-  receive('PEER_LIST', { peers: ['%', '', 'bad host', '1.2.3.4:99999'] })
-  await wait(200)
-  assert.deepEqual(crashes, [])
+  await receive('PEER_LIST', {
+    peers: ['%', '', 'bad host', '1.2.3.4:99999'],
+  })
   assert.equal(proposal.signatures.size, 0)
   assert.equal(pendingWraps.getWrapsByHashes([msgHash])[0].signatures.length, 0)
+  t.mock.method(pendingWraps, 'addSignature', async () => {
+    throw new Error('RPC is down')
+  })
+  await receive('WRAP_SIGNATURES', {
+    chainName: 'ETH',
+    msgHash,
+    operators: ['op1'],
+    signatures: ['0x'],
+  })
+  assert.deepEqual(crashes, [])
 })

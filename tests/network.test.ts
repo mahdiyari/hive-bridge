@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter, once } from 'node:events'
 import https from 'node:https'
 import { AddressInfo } from 'node:net'
-import { afterEach, test } from 'node:test'
+import { afterEach, mock, test } from 'node:test'
 import tls from 'node:tls'
+import axios from 'axios'
 import express from 'express'
-import { WebSocket } from 'ws'
+import { ClientOptions, WebSocket, WebSocketServer } from 'ws'
 import { config } from '@/core/config'
 import {
   addPayout,
@@ -32,17 +33,23 @@ const { API } = await import('@/network/API')
 const { peers } = await import('@/network/Peers')
 const { operators } = await import('@/network/Operators')
 const { pendingUnwraps } = await import('@/core/Unwraps')
+const { messageList } = await import('@/network/messageList')
+const { FullMessageSchema } = await import('@/network/zodSchemas')
+const { logger } = await import('@/utils/logger')
 const { checkPeerStatus, messageHash } = await import('@/utils/p2p.utils')
 const { generateSelfSignedCert } = await import('@/utils/ssl.utils')
 const network = p2pNetwork as any
 
 // Only local connections in tests
 const dialed: string[] = []
+const { connectToPeer } = network
 network.connectToPeer = (address: string) => dialed.push(address)
 const app = express()
 API(app)
 startListening()
+const { mock: timers } = mock.method(globalThis, 'setInterval')
 p2pNetwork.start(app)
+timers.restore()
 await until('operators', () => operators.size === 2)
 await until('the server', () => checkPeerStatus(`127.0.0.1:${PORT}`))
 
@@ -55,9 +62,11 @@ const encode = (message: any, timestamp = Date.now()) => {
 }
 const clients: WebSocket[] = []
 /** Connect to the node over a real socket */
-const connect = async (peerId: string = randomUUID()) => {
+const connect = async (options: ClientOptions = {}) => {
+  const peerId = randomUUID()
   const ws = new WebSocket(`wss://127.0.0.1:${PORT}`, {
     rejectUnauthorized: false,
+    ...options,
   })
   clients.push(ws)
   ws.on('error', () => {})
@@ -71,11 +80,20 @@ const connect = async (peerId: string = randomUUID()) => {
       private: true,
     })
   )
-  await wait(100)
+  await until('the handshake', () =>
+    messages.some((m) => m.type === 'HELLO_ACK')
+  )
   return { ws, peerId, messages }
 }
-/** An incoming connection from any address without a network */
-const fakeConnection = (remoteAddress: string) => {
+/** Wait until the node handled what the client sent, and the client got what the node sent */
+const settle = async (...clients: { ws: WebSocket }[]) => {
+  for (const { ws } of clients) {
+    ws.ping()
+    await once(ws, 'pong', { signal: AbortSignal.timeout(10_000) })
+  }
+}
+/** An incoming socket from any address without a network */
+const fakeSocket = (remoteAddress: string) => {
   const ws: any = new EventEmitter()
   Object.assign(ws, {
     readyState: 1,
@@ -83,23 +101,29 @@ const fakeConnection = (remoteAddress: string) => {
     sent: [],
     send: (m: string) => ws.sent.push(m),
     ping: () => ws.emit('pong'),
+    // Has no close(), because a peer can ignore the close frame and keep sending
+    terminate: () => {
+      if (ws.readyState === 1) {
+        ws.readyState = 3
+        ws.emit('close')
+      }
+    },
   })
-  ws.close = ws.terminate = () => {
-    if (ws.readyState === 1) {
-      ws.readyState = 3
-      ws.emit('close')
-    }
-  }
   network.handleIncomingConnection(ws, { socket: { remoteAddress } })
-  const peerId = randomUUID()
-  ws.emit(
-    'message',
-    encode({
-      type: 'HELLO',
-      data: { peerId, port: 3018, version: '1.0.0-beta.2' },
-      private: true,
-    })
-  )
+  return ws
+}
+const fakeConnection = (
+  remoteAddress: string,
+  {
+    type = 'HELLO',
+    peerId = randomUUID() as string,
+    version = '1.0.0-beta.2',
+    clock = 0,
+  } = {}
+) => {
+  const ws = fakeSocket(remoteAddress)
+  const data = { peerId, port: 3018, version }
+  ws.emit('message', encode({ type, data, private: true }, Date.now() + clock))
   return { ws, peerId }
 }
 const isOpen = ({ ws }: { ws: { readyState: number } }) => ws.readyState === 1
@@ -111,6 +135,28 @@ const removeAll = () => {
   })
 }
 afterEach(removeAll)
+
+/** A pending payout and how to sign it */
+const pendingPayout = async (name: string) => {
+  const trxHash = txHash(name)
+  const trx = await addPayout(pendingUnwraps, trxHash, 'op1')
+  const sign = (key: string) =>
+    keyOf(key).sign(trx.digest().digest).customToString()
+  /** @param signed Operators and their signatures */
+  const message = (signed: [string, string][], isPrivate = false) => ({
+    type: 'HIVE_SIGNATURES',
+    data: {
+      trxHash,
+      operators: signed.map(([operator]) => operator),
+      signatures: signed.map(([, signature]) => signature),
+    },
+    private: isPrivate,
+  })
+  const signedBy = () => pendingUnwraps.getUnwrap(trxHash)!.signatures.operators
+  return { trxHash, sign, message, signedBy }
+}
+const signaturesIn = (messages: any[]) =>
+  messages.filter((m) => m.type === 'HIVE_SIGNATURES')
 
 test('F7: one machine cannot take all the connections', () => {
   const open = (address: (i: number) => string, count: number) =>
@@ -189,85 +235,230 @@ test('F7: known peers are never pruned and always redialed', async () => {
     .slice(1, 5)
     .forEach((peer) => (peer.isPublic = true))
   for (let i = 0; i < 3; i++) network.checkPeers()
-  await wait(2300)
+  // 4 public and at most 18 private ones
+  await until('the prune', () => others.filter(isOpen).length <= 22)
   assert.ok(isOpen(known))
-  assert.ok(others.filter(isOpen).length < 36)
   assert.ok(dialed.includes(`${KNOWN}:3018`))
 })
 
-test('F8: a refused duplicate cannot send anything', async () => {
-  const first = await connect()
-  const second = new EventEmitter() as any
-  let terminated = false
-  // Ignores the close frame, so close() alone leaves it usable for 30 seconds
-  Object.assign(second, {
-    readyState: 1,
-    bufferedAmount: 0,
-    send() {},
-    close() {},
-    terminate: () => (terminated = true),
-  })
-  network.handleIncomingConnection(second, {
-    socket: { remoteAddress: '203.0.113.5' },
-  })
-  second.emit(
-    'message',
+test('the handshake refuses everyone who should not be a peer', () => {
+  const ip = '203.0.113.5'
+  for (const wrong of [
+    { type: 'NEW_TYPE' },
+    { type: 'REQUEST_PEERS' },
+    { version: '1.0.0-beta.1' },
+    { version: 'x' },
+    { peerId: network.myId },
+  ]) {
+    assert.ok(!isOpen(fakeConnection(ip, wrong)), JSON.stringify(wrong))
+  }
+  // Anyone can claim the id of a known peer, so that one wins
+  const fake = fakeConnection(ip)
+  const known = fakeConnection(KNOWN, { peerId: fake.peerId })
+  const duplicate = fakeConnection(ip, { peerId: fake.peerId })
+  assert.deepEqual([fake, known, duplicate].map(isOpen), [false, true, false])
+  assert.equal(peers.getAllPeers()[0].ip, KNOWN)
+})
+
+test('a connection without a handshake is closed', async () => {
+  const { p2p } = config.network
+  const { handshakeTimeout } = p2p
+  p2p.handshakeTimeout = 50
+  const ws = fakeSocket('203.0.113.5')
+  p2p.handshakeTimeout = handshakeTimeout
+  await until('the timeout', () => !isOpen({ ws }))
+})
+
+test('the wrong clock of a known peer is reported', (t) => {
+  const { mock: warning } = t.mock.method(logger, 'warning', () => {})
+  fakeConnection('203.0.113.5', { clock: -10_000 })
+  fakeConnection(KNOWN)
+  assert.equal(warning.callCount(), 0)
+  removeAll()
+  fakeConnection(KNOWN, { clock: -10_000 })
+  assert.match(String(warning.calls[0]?.arguments), /clock/)
+})
+
+test('the node dials a peer and checks who answers', async (t) => {
+  const server = https.createServer(await generateSelfSignedCert())
+  const wss = new WebSocketServer({ server })
+  await once(server.listen(0, '127.0.0.1'), 'listening')
+  const { port } = server.address() as AddressInfo
+  const dial = () => connectToPeer.call(network, `127.0.0.1:${port}`, true)
+  const answer = async (remoteId?: string) => {
+    dial()
+    const [ws] = await once(wss, 'connection')
+    const [raw] = await once(ws, 'message')
+    const { hash, ...hello } = JSON.parse(raw.toString())
+    assert.equal(hello.type, 'HELLO')
+    assert.equal(hello.data.port, PORT)
+    // beta.2 disconnects on a wrong one
+    assert.equal(hash, messageHash(hello))
+    const data = {
+      peerId: randomUUID(),
+      remoteId: remoteId ?? hello.data.peerId,
+      version: '1.0.0-beta.2',
+    }
+    ws.send(encode({ type: 'HELLO_ACK', data, private: true }))
+    return ws
+  }
+  const wrong = await answer(randomUUID())
+  await until('the refusal', () => !isOpen({ ws: wrong }))
+  assert.equal(peers.getAllPeers().length, 0)
+  await answer()
+  await until('the peer', () => peers.getAllPeers()[0]?.port === port)
+  const { mock: connections } = t.mock.method(network, 'handleConnection')
+  dial()
+  assert.equal(connections.callCount(), 0, 'dialed a connected peer again')
+  server.close()
+})
+
+test('a dead link is closed, and a closed peer can return at once', async () => {
+  const dead = await connect({ autoPong: false })
+  const alive = await connect()
+  const { pingInterval, peerCheckInterval } = config.network.p2p
+  const { calls } = timers
+  const ping = calls.find(({ arguments: [, ms] }) => ms === pingInterval)!
+    .arguments[0] as () => void
+  ping()
+  await until('the pong', () => peers.getAllPeers()[1].alive)
+  ping()
+  await until('the end of the dead link', () => !isOpen(dead))
+  await settle(alive)
+  assert.deepEqual(
+    peers.getAllPeers().map((peer) => peer.id),
+    [alive.peerId]
+  )
+  // With a fixed interval two nodes can dial each other at the same instant forever
+  assert.ok(calls.every(({ arguments: [, ms] }) => ms !== peerCheckInterval))
+})
+
+test('only an address which can be reached from the internet is public', async (t) => {
+  t.mock.method(axios, 'get', async () => ({ data: { status: 'OK' } }))
+  // The gateway of Docker leads to ourselves
+  fakeConnection('172.18.0.1')
+  fakeConnection('203.0.113.5')
+  await until('the check', () => peers.getAllPeers()[1].isPublic)
+  assert.equal(peers.getAllPeers()[0].isPublic, false)
+})
+
+test('F4: invalid signatures use up the rate limit of the sender', async (t) => {
+  const { mock: penalties } = t.mock.method(p2pNetwork, 'penalize')
+  const { sign, message } = await pendingPayout('f4')
+  const attacker = await connect()
+  const signature = sign('evil')
+  for (let i = 0; i < 90; i++) {
+    attacker.ws.send(encode(message([['op1', signature]])))
+  }
+  await settle(attacker)
+  // 5 every second
+  assert.ok(penalties.callCount() < 30, `${penalties.callCount()} were checked`)
+})
+
+test('a bad signature does not hide the others of a message', async (t) => {
+  const { mock: penalties } = t.mock.method(p2pNetwork, 'penalize')
+  const [sender, other] = [await connect(), await connect()]
+  const { sign, message, signedBy } = await pendingPayout('bad entry')
+  const bad: [string, string] = ['op1', sign('the old key of op1')]
+  // The same operator again must not cost another check
+  const signed = [...Array(49).fill(bad), ['op2', sign('op2')]]
+  sender.ws.send(encode(message(signed)))
+  await settle(sender, other)
+  assert.deepEqual(signedBy(), ['op2'])
+  assert.equal(penalties.callCount(), 1)
+  // Others would penalize us for the bad one
+  assert.deepEqual(signaturesIn(other.messages), [])
+})
+
+test('signatures count with any clock, but only recent and public ones are repeated', async () => {
+  const [sender, other] = [await connect(), await connect()]
+  for (const [name, seconds, isPrivate] of [
+    ['recent', -1, false],
+    // beta.2 closes the link of who sends these
+    ['past', -60, false],
+    ['future', 60, false],
+    ['private', 0, true],
+  ] as const) {
+    const { sign, message, signedBy } = await pendingPayout(name)
+    const signed = message([['op1', sign('op1')]], isPrivate)
+    const timestamp = Date.now() + seconds * 1000
+    other.messages.length = 0
+    // Only new ones are repeated, otherwise the peers repeat it to each other forever
+    sender.ws.send(encode(signed, timestamp))
+    sender.ws.send(encode(signed, timestamp))
+    await settle(sender, other)
+    assert.deepEqual(signedBy(), ['op1'], name)
+    // With another timestamp beta.2 would repeat it once for every sender
+    assert.deepEqual(
+      signaturesIn(other.messages).map((m) => m.timestamp),
+      name === 'recent' ? [timestamp] : [],
+      name
+    )
+  }
+  assert.deepEqual(signaturesIn(sender.messages), [])
+})
+
+test('what a newer version adds is ignored without closing the link', async () => {
+  const [sender, other] = [await connect(), await connect()]
+  const { sign, message, signedBy } = await pendingPayout('newer version')
+  const known = message([['op1', sign('op1')]])
+  sender.ws.send(encode({ type: 'NEW_TYPE', private: true }))
+  sender.ws.send(encode({ ...known, data: { ...known.data, added: 1 } }))
+  await settle(sender, other)
+  assert.ok(isOpen(sender))
+  assert.deepEqual(signedBy(), ['op1'])
+  // beta.2 closes the link of who sends an unknown field or a wrong hash
+  const [{ hash, timestamp, ...repeated }] = signaturesIn(other.messages)
+  assert.deepEqual(repeated, known)
+  assert.equal(hash, messageHash({ ...known, timestamp }))
+})
+
+test('a chain which beta.2 does not know is refused', () => {
+  const isValid = (chainName: string) =>
+    FullMessageSchema.safeParse({
+      type: 'WRAP_SIGNATURES',
+      data: { chainName, msgHash: 'x', operators: ['x'], signatures: ['x'] },
+      private: false,
+      timestamp: 1,
+    }).success
+  assert.deepEqual(['ETH', 'X'].map(isValid), [true, false])
+})
+
+test('a message which is too big closes the link', async () => {
+  const peer = await connect()
+  peer.ws.send('x'.repeat(config.network.p2p.maxMessageSize + 1))
+  await until('the end of the link', () => !isOpen(peer))
+})
+
+test('a request is answered only to who asked', async () => {
+  const [asking, other] = [await connect(), await connect()]
+  const { trxHash, sign, message } = await pendingPayout('request')
+  const signature = sign('op1')
+  pendingUnwraps.addSignature('op1', trxHash, signature)
+  asking.ws.send(
     encode({
-      type: 'HELLO',
-      data: { peerId: first.peerId, port: 1, version: '1.0.0-beta.2' },
+      type: 'REQUEST_HIVE_SIGNATURES',
+      data: { trxHash },
       private: true,
     })
   )
-  assert.ok(terminated)
-  assert.equal(first.ws.readyState, WebSocket.OPEN)
+  await settle(asking, other)
+  const [{ hash, timestamp, ...answer }] = signaturesIn(asking.messages)
+  assert.deepEqual(answer, message([['op1', signature]], true))
+  assert.deepEqual(signaturesIn(other.messages), [])
 })
 
-test('F9: an old message does not close the link of an honest peer', async () => {
-  const peer = await connect()
-  const old = Date.now() - config.network.message.maxAgeMs - 100
-  peer.ws.send(encode({ type: 'REQUEST_PEERS', private: true }, old))
-  await wait(200)
-  assert.equal(peer.ws.readyState, WebSocket.OPEN)
-})
-
-test('F4: invalid signatures use up the rate limit of the sender', async () => {
-  const trxHash = txHash('f4')
-  const trx = await addPayout(pendingUnwraps, trxHash, 'op1')
-  const attacker = await connect()
-  const honest = await connect()
-  const signature = keyOf('evil').sign(trx.digest().digest).customToString()
-  for (let i = 0; i < 90; i++) {
-    const operators = ['op1', `x${i}x`]
-    attacker.ws.send(
-      encode({
-        type: 'HIVE_SIGNATURES',
-        data: { trxHash, operators, signatures: [signature, signature] },
-        private: false,
-      })
-    )
-  }
-  const { ws } = peers.getAllPeers().find((p) => p.id === attacker.peerId)!
-  const sender = () => network.messageCount.get(ws)
-  await until('the rate limit', () => sender() > 100)
-  await wait(300)
-  assert.ok(!(sender() >= 160), `${sender()} messages counted`)
-  assert.ok(
-    !honest.messages.some((m) => m.type === 'HIVE_SIGNATURES'),
-    'junk was repeated to other peers'
+test('missing signatures are requested slower than the rate limit', async (t) => {
+  for (let i = 0; i < 30; i++) await pendingPayout(`missing ${i}`)
+  const { mock: requests } = t.mock.method(
+    messageList,
+    'REQUEST_HIVE_SIGNATURES'
   )
-  // A valid one is repeated
-  const valid = keyOf('op1').sign(trx.digest().digest).customToString()
-  const other = await connect()
-  other.ws.send(
-    encode({
-      type: 'HIVE_SIGNATURES',
-      data: { trxHash, operators: ['op1'], signatures: [valid] },
-      private: false,
-    })
-  )
-  await until('the relay', () =>
-    honest.messages.some((m) => m.type === 'HIVE_SIGNATURES')
-  )
+  const start = Date.now()
+  await (pendingUnwraps as any).processAll()
+  const rate = requests.callCount() / ((Date.now() - start) / 1000)
+  assert.ok(requests.callCount() >= 30)
+  assert.ok(rate < config.network.p2p.messageRateLimit, `${rate} per second`)
 })
 
 test('F5: a peer which does not read is removed', () => {
