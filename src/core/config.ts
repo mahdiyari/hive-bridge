@@ -26,7 +26,7 @@ export const config = {
     logLevel: getEnv('LOG_LEVEL') || 'info',
     host: getEnv('HOST') || '::',
     port: Number(getEnv('PORT')) || 3018,
-    knownPeers: getEnv('PEERS'),
+    knownPeers: getList('PEERS') ?? [],
     minimumWrapAmount: 10, // 10 HIVE/HBD
     // Need to remove old pending wraps to prevent excess RAM usage
     // Someone could spam small transfers and increase the size of pendingHiveWraps variable
@@ -101,6 +101,9 @@ export const config = {
       peerCheckInterval: 60_000, // 1 minute
       peerDiscoverySleepMs: 500,
       maxMessageSize: 1024 * 10, // 10 KB
+      maxBufferedBytes: 1024 * 1024, // 1 MB
+      minimumPublicPeers: 3,
+      maxPerNetwork: 3, // Incoming connections
     },
     operators: {
       timeout: 30_000, // 30 seconds

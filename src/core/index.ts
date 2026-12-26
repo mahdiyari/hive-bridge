@@ -1,12 +1,16 @@
 import { addChainService } from '@/core/addChainService'
 import { sleep } from '@/utils/time.utils'
+import { API } from '@/network/API'
+import { startHeartbeat } from '@/network/heartbeat'
 import { p2pNetwork } from '@/network/P2PNetwork'
+import { startListening } from '@/network/startListening'
 import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { addedChainServices } from '../blockchain'
 import { hiveService } from '../blockchain/hive/HiveService'
 import { operators } from '../network/Operators'
 import { Governance } from '../governance/Governance'
+import express from 'express'
 import { PrivateKey } from 'hive-tx'
 
 const TREASURY = config.hive.treasury
@@ -24,7 +28,11 @@ if (activeKey) {
 
 logger.info(`Treasury Hive account: ${TREASURY}`)
 
-p2pNetwork.start()
+const app = express()
+API(app)
+startListening()
+p2pNetwork.start(app)
+startHeartbeat()
 // Wait for p2p network
 await sleep(5000)
 // Wait for operators list to propogate

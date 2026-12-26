@@ -1,7 +1,6 @@
 import { isAddress } from 'ethers'
 import { config } from '@/core/config'
 import { EthereumService } from './ethereum/EthereumService'
-import { ChainName } from '@/types/chain.types'
 
 const contracts = config.eth.testing
   ? config.eth.sepolia.contract
@@ -24,5 +23,3 @@ export const addedChainServices = {
   ETHHIVE: erc20HIVE,
   ETHHBD: erc20HBD,
 }
-
-export const chainNames: ChainName[] = ['ETH']

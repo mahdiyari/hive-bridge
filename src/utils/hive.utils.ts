@@ -7,6 +7,11 @@ import {
 import { hexToBytes } from '@noble/hashes/utils.js'
 import { config, majority } from '@/core/config'
 
+// Here and not in HiveService, because Operators calls the nodes as soon as it is imported
+configHiveTx.nodes = config.hive.nodes
+// Every quorum call waits for its slowest node
+configHiveTx.timeout = 5_000
+
 /** Use it for everything that decides what we sign - throws if there is no majority */
 export const callMajority = (method: string, params: any[]) =>
   callWithQuorum(method, params, majority(config.hive.nodes))

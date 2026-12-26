@@ -105,11 +105,7 @@ class Unwraps {
         .sign(unwrap.digest)
         .customToString()
       if (this.addSignature(USERNAME, key, signature) === 'added') {
-        messageList.HIVE_SIGNATURES({
-          trxHash: key,
-          operators: [USERNAME],
-          signatures: [signature],
-        })
+        messageList.HIVE_SIGNATURES(key, unwrap.signatures)
       }
     }
   }

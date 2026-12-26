@@ -24,6 +24,8 @@ speedUp(20)
 await startMocks(hive, eth)
 
 const { p2pNetwork } = await import('@/network/P2PNetwork')
+const { startListening } = await import('@/network/startListening')
+startListening()
 const { operators } = await import('@/network/Operators')
 const { peers } = await import('@/network/Peers')
 const { pendingWraps } = await import('@/core/Wraps')
@@ -41,7 +43,7 @@ const ws: any = {
   terminate() {},
   send: (m: string) => sent.push(JSON.parse(m)),
 }
-peers.addPeer('peer', ws, '127.0.0.1', 1)
+const peer = peers.addPeer('peer', ws, '127.0.0.1', 1)
 let n = 0
 const receive = (type: string, data: any) => {
   const message = {
@@ -51,7 +53,7 @@ const receive = (type: string, data: any) => {
     timestamp: Date.now(),
     hash: `hash${n++}`,
   }
-  ;(p2pNetwork as any).handleRegularMessage(message, 'peer', ws)
+  ;(p2pNetwork as any).handleMessage(message, peer)
 }
 
 const addWrap = async (id: string) => {

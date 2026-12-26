@@ -1,7 +1,7 @@
 import { config } from '@/core/config'
 import { FullMessage } from '@/network/zodSchemas'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { bytesToHex } from '@noble/hashes/utils.js'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import axios from 'axios'
 import { Agent } from 'https'
 import { BlockList, isIPv6 } from 'net'
@@ -27,11 +27,8 @@ export const checkPeerStatus = async (
   }
 }
 
-// Arbitary number which the messages are still considered valid
-const MAX_VALID_TIME = config.network.message.maxAgeMs
-
 /** Deterministic JSON serialization for hashing (object keys sorted recursively) */
-export const canonicalJsonStringify = (value: unknown): string => {
+const canonicalJsonStringify = (value: unknown): string => {
   const normalize = (input: unknown): unknown => {
     if (Array.isArray(input)) {
       return input.map(normalize)
@@ -53,41 +50,13 @@ export const canonicalJsonStringify = (value: unknown): string => {
 
 /** True if the clocks differ too much or the message was on the way for too long */
 export const isStale = (message: FullMessage) =>
-  Math.abs(Date.now() - message.timestamp) > MAX_VALID_TIME
-
-/** Verify the hash of the message */
-export const messageChecksum = (message: FullMessage) => {
-  try {
-    const jsonMsg: any = { ...message }
-    if (
-      !Object.hasOwn(jsonMsg, 'type') ||
-      !Object.hasOwn(jsonMsg, 'hash') ||
-      !Object.hasOwn(jsonMsg, 'timestamp')
-    ) {
-      return false
-    }
-    const hash = jsonMsg.hash
-    delete jsonMsg.hash
-    const newHash = messageHash(canonicalJsonStringify(jsonMsg))
-    if (hash !== newHash) {
-      return false
-    }
-    return true
-  } catch {
-    return false
-  }
-}
+  Math.abs(Date.now() - message.timestamp) > config.network.message.maxAgeMs
 
 /** Return first 16 hex of sha256 hash of a message */
-export const messageHash = (message: string) => {
-  return (<string>sha256String(message)).substring(0, 16)
-}
+export const messageHash = (message: object) =>
+  bytesToHex(sha256String(canonicalJsonStringify(message))).substring(0, 16)
 
-/** sha256 that takes regular string as input - by default return hex string */
-export const sha256String = (data: string, hex = true) => {
-  const encoded = new TextEncoder().encode(data)
-  return hex ? bytesToHex(sha256(encoded)) : sha256(encoded)
-}
+export const sha256String = (data: string) => sha256(utf8ToBytes(data))
 
 // Ranges which are not reachable from the internet
 const privateRanges = new BlockList()

@@ -5,6 +5,7 @@ import https from 'node:https'
 import { AddressInfo } from 'node:net'
 import { afterEach, test } from 'node:test'
 import tls from 'node:tls'
+import express from 'express'
 import { WebSocket } from 'ws'
 import { config } from '@/core/config'
 import {
@@ -23,22 +24,25 @@ const KNOWN = '198.51.100.7'
 await startMocks(new HiveMock(['op1', 'op2'], 2), new EthMock())
 config.general.port = PORT
 config.general.host = '127.0.0.1'
-config.general.knownPeers = `${KNOWN}:3018`
+config.general.knownPeers = [`${KNOWN}:3018`]
 
 const { p2pNetwork } = await import('@/network/P2PNetwork')
+const { startListening } = await import('@/network/startListening')
+const { API } = await import('@/network/API')
 const { peers } = await import('@/network/Peers')
 const { operators } = await import('@/network/Operators')
 const { pendingUnwraps } = await import('@/core/Unwraps')
-const { canonicalJsonStringify, checkPeerStatus, messageHash } = await import(
-  '@/utils/p2p.utils'
-)
+const { checkPeerStatus, messageHash } = await import('@/utils/p2p.utils')
 const { generateSelfSignedCert } = await import('@/utils/ssl.utils')
 const network = p2pNetwork as any
 
 // Only local connections in tests
 const dialed: string[] = []
 network.connectToPeer = (address: string) => dialed.push(address)
-p2pNetwork.start()
+const app = express()
+API(app)
+startListening()
+p2pNetwork.start(app)
 await until('operators', () => operators.size === 2)
 await until('the server', () => checkPeerStatus(`127.0.0.1:${PORT}`))
 
@@ -46,7 +50,7 @@ const encode = (message: any, timestamp = Date.now()) => {
   const full = { ...message, timestamp }
   return JSON.stringify({
     ...full,
-    hash: messageHash(canonicalJsonStringify(full)),
+    hash: messageHash(full),
   })
 }
 const clients: WebSocket[] = []
@@ -102,7 +106,7 @@ const removeAll = () => {
   clients.forEach((ws) => ws.terminate())
   peers.getAllPeers().forEach((peer) => {
     peer.ws.terminate()
-    peers.removePeer(peer.id)
+    peers.removePeer(peer)
   })
 }
 afterEach(removeAll)
@@ -241,7 +245,8 @@ test('F4: invalid signatures use up the rate limit of the sender', async () => {
       })
     )
   }
-  const sender = () => network.messageCount.get(peers.getWS(attacker.peerId))
+  const { ws } = peers.getAllPeers().find((p) => p.id === attacker.peerId)!
+  const sender = () => network.messageCount.get(ws)
   await until('the rate limit', () => sender() > 100)
   await wait(300)
   assert.ok(!(sender() >= 160), `${sender()} messages counted`)

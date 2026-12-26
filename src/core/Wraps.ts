@@ -123,18 +123,15 @@ class Wraps {
   }
 
   /** If we are operator, sign and broadcast our signature */
-  private async sign({ msgHash, chainInstance, signatures }: Wrap) {
+  private async sign(wrap: Wrap) {
+    const { msgHash, chainInstance, signatures } = wrap
     if (!USERNAME || !ACTIVE_KEY || signatures.has(USERNAME)) {
       return
     }
     const signature = await chainInstance.signMsgHash(msgHash)
     const result = await this.addSignature(msgHash, signature, USERNAME)
     if (result === 'added') {
-      messageList.WRAP_SIGNATURES({
-        msgHash,
-        operators: [USERNAME],
-        signatures: [signature],
-      })
+      messageList.WRAP_SIGNATURES(wrap)
     }
   }
 

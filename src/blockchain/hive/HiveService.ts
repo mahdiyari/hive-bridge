@@ -1,4 +1,3 @@
-import { config as configHiveTx } from 'hive-tx'
 import { TransferBody, TransferHistory } from '@/types/hive.types'
 import { config } from '@/core/config'
 import { callMajority, checkHistoryReached } from '@/utils/hive.utils'
@@ -30,9 +29,6 @@ export class HiveService {
     if (!config.eth.testing && this.nodes.length < 3) {
       throw new Error('At least 3 Hive nodes are required')
     }
-    configHiveTx.nodes = this.nodes
-    // Every quorum call waits for its slowest node
-    configHiveTx.timeout = 5_000
   }
 
   /** Start HiveService and begin polling for transfer history */

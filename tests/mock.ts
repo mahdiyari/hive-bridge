@@ -354,9 +354,7 @@ export const startMocks = async (hive: HiveMock, eth: EthMock, me?: string) => {
   config.eth.sepolia.nodes = ethNodes
   config.hive.operator.username = me
   config.hive.operator.activeKey = me && keyOf(me).toString()
-  config.general.knownPeers = undefined
-  const hiveTx = await import('hive-tx')
-  hiveTx.config.nodes = hiveNodes
+  config.general.knownPeers = []
 }
 
 /** Move the clock of this process and the chains */

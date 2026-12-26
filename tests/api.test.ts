@@ -6,7 +6,6 @@ import express from 'express'
 import { EthMock, HiveMock, startMocks, until } from './mock'
 
 await startMocks(new HiveMock(['op1'], 1), new EthMock())
-await import('@/network/P2PNetwork')
 const { API } = await import('@/network/API')
 const { operators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')

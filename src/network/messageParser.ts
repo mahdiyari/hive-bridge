@@ -1,37 +1,14 @@
-import { messageChecksum } from '@/utils/p2p.utils'
+import { messageHash } from '@/utils/p2p.utils'
 import { FullMessageSchema } from './zodSchemas'
 
-export const messageParser = (message: string) => {
-  // Prevent deep nesting attacks
-  if ((message.match(/\{/g) || []).length > 100) {
-    // Arbitrary limit
-    throw new Error('Message contains too many nested objects')
+/** Throws on anything which is not a valid message */
+export const messageParser = (json: string) => {
+  // Zod drops the unknown keys, also the dangerous ones like __proto__
+  const parsed = FullMessageSchema.parse(JSON.parse(json))
+  const { hash, ...message } = parsed
+  // A wrong hash could hide the real message which has that hash
+  if (hash !== messageHash(message)) {
+    throw new Error('Bad message checksum')
   }
-
-  let parsedJson: any
-  parsedJson = JSON.parse(message, (key, value) => {
-    // Prevent adding dangerous properties
-    if (key === '__proto__' || key === 'constructor') {
-      return undefined
-    }
-    return value
-  })
-
-  // Validate with Zod
-  const validationResult = FullMessageSchema.safeParse(parsedJson)
-  if (!validationResult.success) {
-    const errors = validationResult.error.issues
-      .map((err: any) => `${err.path.join('.')}: ${err.message}`)
-      .join(', ')
-    throw new Error(`Invalid message format: ${errors}`)
-  }
-
-  const parsedMessage = validationResult.data
-
-  const checksum = messageChecksum(parsedMessage)
-  if (!checksum) {
-    throw new Error('Bad message checksum.')
-  }
-
-  return parsedMessage
+  return parsed
 }

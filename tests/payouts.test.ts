@@ -139,7 +139,7 @@ test('F15: a burn which is paid by an old node is not paid again', async () => {
   op2Online = true
   await wait(1000)
   assert.deepEqual(memos(), [22, 23].map((n) => `ETH:${txHash(n)}`))
-  const signed = shared.mock.calls.map(({ arguments: [data] }) => data.trxHash)
+  const signed = shared.mock.calls.map(({ arguments: [key] }) => key)
   shared.mock.restore()
   assert.deepEqual(signed, [`${txHash(23)}:23`])
 })

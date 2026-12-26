@@ -27,7 +27,6 @@ const addressOf = (name: string) =>
 eth.signers = names.map((name) => [name, addressOf(name)])
 await startMocks(hive, eth, 'op1')
 
-await import('@/network/P2PNetwork')
 const { operators } = await import('@/network/Operators')
 const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
