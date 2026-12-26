@@ -34,10 +34,13 @@ const { addedChainServices } = await import('@/blockchain')
 const { Governance, proposals } = await import('@/governance/Governance')
 await until('operators', () => operators.size === 3)
 
+let hiveService = new HiveService()
 /** The same as restarting the node, which reads the memos of the last day again */
 const restart = () => {
+  // Stop the old node, two of them replace the proposals of each other and lose votes
+  Object.assign(hiveService, { poll: () => {} })
   proposals.clear()
-  const hiveService = new HiveService()
+  hiveService = new HiveService()
   new Governance(hiveService)
   hiveService.start()
 }
@@ -58,15 +61,18 @@ const vote = async (key: string, operator: string) => {
   const digest = get(key)!.trx!.digest().digest
   await get(key)!.vote(operator, keyOf(operator).sign(digest).customToString())
 }
-/** Start by us and approve by op2 */
-const execute = async (change: string) => {
+/** Start by us and approve by the others */
+const execute = async (change: string, others = ['op2']) => {
+  const before = hive.accounts.bridge4.last_account_update
   const key = `HIVE:${change}:${send('op1', `HIVE:start:${change}:0`)}`
   await until(`${key} signed by us`, () => signedByUs(key))
-  await vote(key, 'op2')
+  for (const operator of others) await vote(key, operator)
+  await until(
+    `${key} executed`,
+    () => hive.accounts.bridge4.last_account_update !== before
+  )
   // Different proposals must be in different blocks
-  await wait(300)
   travel(MINUTE)
-  return key
 }
 const real = hive.handler
 afterEach(() => {
@@ -179,8 +185,8 @@ test('F27: a node which accepts but never shares a broadcast is left', async () 
   )
   hiveTxConfig.nodes = [silent, silent, nodes[0]]
   // The threshold is 3 now
-  await vote(await execute('remove-signer:eve'), 'op3')
-  await until('the removal', () => !signers().includes('eve'))
+  await execute('remove-signer:eve', ['op2', 'op3'])
+  assert.ok(!signers().includes('eve'))
   hiveTxConfig.nodes = nodes
 })
 

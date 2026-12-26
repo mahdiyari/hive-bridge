@@ -71,6 +71,8 @@ const real = hive.handler
 afterEach(() => {
   hive.handler = real
   op2Online = true
+  // A paid burn stays pending until the next check, and the tests count the pending ones
+  pendingUnwraps.getAllUnwraps().clear()
   start = hive.payouts.length
 })
 
@@ -178,6 +180,8 @@ test('F11: an unpaid burn before the upgrade block is reported', async () => {
 test('a new signer of the contract signs the wraps which are already pending', async () => {
   const user = '0x' + '11'.repeat(20)
   hive.transfer('alice', '16.001 HIVE', `ETH:${user}`)
+  // Nothing else reads the history while no payout is pending
+  await hiveService.refresh()
   const [wrap] = await until('the wrap', () => {
     const wraps = pendingWraps.getWrapsByUsername('alice')
     return wraps.length > 0 && wraps
