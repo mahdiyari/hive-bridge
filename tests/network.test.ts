@@ -360,14 +360,60 @@ test('a bad signature does not hide the others of a message', async (t) => {
   const [sender, other] = [await connect(), await connect()]
   const { sign, message, signedBy } = await pendingPayout('bad entry')
   const bad: [string, string] = ['op1', sign('the old key of op1')]
+  const good: [string, string] = ['op2', sign('op2')]
   // The same operator again must not cost another check
-  const signed = [...Array(49).fill(bad), ['op2', sign('op2')]]
-  sender.ws.send(encode(message(signed)))
+  sender.ws.send(encode(message([...Array(49).fill(bad), good])))
+  await settle(sender)
+  assert.deepEqual(signedBy(), [])
+  sender.ws.send(encode(message([bad, good])))
   await settle(sender, other)
   assert.deepEqual(signedBy(), ['op2'])
   assert.equal(penalties.callCount(), 1)
   // Others would penalize us for the bad one
   assert.deepEqual(signaturesIn(other.messages), [])
+})
+
+test('a signature which was not checked is not repeated', async () => {
+  const [sender, other] = [await connect(), await connect()]
+  const { trxHash, sign, message, signedBy } = await pendingPayout('unchecked')
+  pendingUnwraps.addSignature('op1', trxHash, sign('op1'))
+  const signed = message([
+    ['op1', sign('evil')],
+    ['op2', sign('op2')],
+  ])
+  sender.ws.send(encode(signed))
+  await settle(sender, other)
+  assert.deepEqual(signedBy(), ['op1', 'op2'])
+  assert.deepEqual(signaturesIn(other.messages), [])
+})
+
+test('a peer over the rate limit is heard again later', async () => {
+  const peer = await connect()
+  const { ws } = peers.getAllPeers()[0]
+  for (let i = 0; i < 150; i++) {
+    peer.ws.send(encode({ type: 'NEW_TYPE', private: true }))
+  }
+  await settle(peer)
+  await until('the refill', () => !network.messageCount.has(ws))
+  const { sign, message, signedBy } = await pendingPayout('refill')
+  peer.ws.send(encode(message([['op1', sign('op1')]])))
+  await settle(peer)
+  assert.deepEqual(signedBy(), ['op1'])
+})
+
+test('peers ask for addresses and get the public ones of the others', async (t) => {
+  t.mock.method(axios, 'get', async () => ({ data: { status: 'OK' } }))
+  const { ws } = fakeConnection('203.0.113.5')
+  fakeConnection('172.18.0.1')
+  fakeConnection('203.0.113.6')
+  await until('the check', () => peers.getAllPeers()[2].isPublic)
+  ws.sent.length = 0
+  ws.emit('message', encode({ type: 'REQUEST_PEERS', private: true }))
+  network.checkPeers()
+  const [answer, request] = ws.sent.map((m: string) => JSON.parse(m))
+  assert.equal(answer.type, 'PEER_LIST')
+  assert.deepEqual(answer.data.peers, ['203.0.113.6:3018'])
+  assert.equal(request.type, 'REQUEST_PEERS')
 })
 
 test('signatures count with any clock, but only recent and public ones are repeated', async () => {

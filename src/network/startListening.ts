@@ -92,28 +92,29 @@ const addSignatures = async (
     signature: string
   ) => SignatureResult | Promise<SignatureResult>
 ) => {
-  if (operators.length !== signatures.length) {
+  // Checks are slow, and no version lists an operator twice
+  if (
+    operators.length !== signatures.length ||
+    new Set(operators).size !== operators.length
+  ) {
     return
   }
-  let added = false
-  let allValid = true
-  // A check is slow, so only one per operator
-  const entries = new Map(operators.map((name, i) => [name, signatures[i]]))
-  for (const [operator, signature] of entries) {
-    const result = await add(operator, signature)
+  let allAdded = true
+  for (const [i, operator] of operators.entries()) {
+    const result = await add(operator, signatures[i])
     if (result === 'invalid') {
       // Honest peers can have the signature of an old key, so go on with the others
       p2pNetwork.penalize(sender)
-      allValid = false
     }
-    added ||= result === 'added'
+    allAdded &&= result === 'added'
   }
   // beta.2 disconnects when the timestamp is more than maxAgeMs away from its clock
   const isFresh =
     Math.abs(Date.now() - message.timestamp) <
     config.network.message.maxAgeMs / 2
-  // Peers would penalize us for the invalid ones
-  if (added && allValid && isFresh && !message.private) {
+  // Peers would penalize us for an invalid one, and the ones we already had are not
+  // checked. Who misses a signature because of that asks for it
+  if (allAdded && isFresh && !message.private) {
     p2pNetwork.sendMessage(message, sender)
   }
 }
