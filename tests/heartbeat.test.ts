@@ -18,6 +18,7 @@ const { peers } = await import('@/network/Peers')
 const { operators } = await import('@/network/Operators')
 const { startListening } = await import('@/network/startListening')
 const { startHeartbeat } = await import('@/network/heartbeat')
+const { logger } = await import('@/utils/logger')
 startListening()
 await until('operators', () => operators.size === 2)
 
@@ -54,8 +55,18 @@ test('an operator sends heartbeats only with the key which counts', async () => 
   other.sent.length = 0
   // Peers can send our own heartbeat back to us
   await receive(heartbeat)
+  // The operator must know that the key is wrong
+  const error = mock.method(logger, 'error', () => {})
   op1.publicKey = publicKeyOf('a new key')
   beat()
+  assert.equal(error.mock.callCount(), 1)
+  // But not while the treasury is not read yet
+  const list = [...operators]
+  operators.clear()
+  beat()
+  assert.equal(error.mock.callCount(), 1)
+  error.mock.restore()
+  for (const [name, operator] of list) operators.set(name, operator)
   assert.deepEqual(other.sent, [])
 })
 

@@ -2,84 +2,215 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { AddressInfo } from 'node:net'
 import { test } from 'node:test'
+import { ethers } from 'ethers'
 import express from 'express'
-import { EthMock, HiveMock, startMocks, until } from './mock'
+import {
+  addPayout,
+  EthMock,
+  HiveMock,
+  iface,
+  keyOf,
+  startMocks,
+  travel,
+  txHash,
+  until,
+} from './mock'
 
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const ethKey = new ethers.SigningKey(keyOf('op1').key)
+// Hive needs one signature and the contracts two
+const hive = new HiveMock(['op1', 'op2'], 1, ['alice'])
 const eth = new EthMock()
-eth.views.multisigThreshold = 1
-await startMocks(new HiveMock(['op1'], 1), eth)
+eth.signers = [['op1', ethers.computeAddress(ethKey)]]
+await startMocks(hive, eth)
 const { API } = await import('@/network/API')
 const { operators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')
+const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { pendingWraps } = await import('@/core/Wraps')
-await until('operators', () => operators.size === 1)
+const { pendingUnwraps } = await import('@/core/Unwraps')
+const { proposals } = await import('@/governance/Governance')
+const { Proposal } = await import('@/governance/Proposal')
+const { logger } = await import('@/utils/logger')
+await until('operators', () => operators.size === 2)
 
 const app = express()
+app.get('/bug', () => {
+  throw new Error('a bug')
+})
 API(app)
 const server = http.createServer(app).listen(0, '127.0.0.1')
 await new Promise((r) => server.once('listening', r))
 const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-const status = async () => (await fetch(`${url}/status`)).json() as any
+const get = async (path: string): Promise<any> =>
+  (await fetch(url + path)).json()
 
-test('F42: not healthy when the chains are not read', async () => {
-  operators.get('op1')!.lastHeartbeat = Date.now()
-  assert.equal((await status()).bridge_health, 'UNKNOWN')
-  const { hiveService } = await import('@/blockchain/hive/HiveService')
+test('healthy only when wraps and payouts can work', async () => {
+  const health = async () => (await get('/status')).bridge_health
+  const services = Object.values(addedChainServices)
+  const pollAll = async () => {
+    for (const service of services) await (service as any).poll()
+  }
+  const [op1, op2] = operators.values()
+  op1.lastHeartbeat = op2.lastHeartbeat = Date.now()
   await hiveService.refresh()
-  for (const service of Object.values(addedChainServices)) service.start()
-  await until(
-    'healthy',
-    async () => (await status()).bridge_health === 'HEALTHY'
-  )
-  addedChainServices.ETHHBD.lastPolledAt -= 6 * 60 * 1000
-  assert.equal((await status()).bridge_health, 'UNKNOWN')
+  // A threshold which can't be read is not 1
+  const real = eth.handler
+  const { selector } = iface.getFunction('multisigThreshold')!
+  eth.handler = (method, params) => {
+    if (params[0]?.data?.startsWith(selector)) throw new Error('rate limit')
+    return real(method, params)
+  }
+  await pollAll()
+  assert.equal(await health(), 'UNKNOWN')
+  eth.handler = real
+  await pollAll()
+  assert.equal(await health(), 'HEALTHY')
+
+  // One operator is enough for Hive but not for the contracts
+  op2.lastHeartbeat = 0
+  assert.equal(await health(), 'UNKNOWN')
+  op2.lastHeartbeat = Date.now()
+
+  for (const service of [hiveService, addedChainServices.ETHHBD]) {
+    service.lastPolledAt -= 6 * MINUTE
+    assert.equal(await health(), 'UNKNOWN')
+    service.lastPolledAt += 6 * MINUTE
+  }
+
+  await addPayout(pendingUnwraps, txHash(1), 'alice')
+  const { burn } = pendingUnwraps.getUnwrap(txHash(1))!
+  burn.time = Date.now() - 0.9 * HOUR
+  assert.equal(await health(), 'HEALTHY')
+  burn.time = Date.now() - 1.1 * HOUR
+  assert.equal(await health(), 'UNKNOWN')
+  pendingUnwraps.getAllUnwraps().clear()
+
+  // Everything is new except the list of operators
+  travel(6 * MINUTE)
+  for (const op of [op1, op2]) op.lastHeartbeat = Date.now()
+  for (const service of [hiveService, ...services]) {
+    service.lastPolledAt = Date.now()
+  }
+  assert.equal(await health(), 'UNKNOWN')
   // Peers use it to see if we are public
-  assert.equal((await status()).status, 'OK')
+  assert.equal((await get('/status')).status, 'OK')
 })
 
-test('F43: no stack traces, usernames in any case, readable pagination', async () => {
-  assert.doesNotMatch(
-    await (await fetch(`${url}/pending-hive-wraps/%`)).text(),
-    /node_modules/
-  )
-  const res = await fetch(`${url}/pending-hive-wraps/Alice`)
-  assert.equal(res.status, 200)
-  assert.match(
-    res.headers.get('access-control-expose-headers') ?? '',
-    /X-Total-Count/
-  )
+test('a bad request is answered with JSON and only our own errors are logged', async (t) => {
+  // The default error handler uses the console
+  const print = t.mock.method(console, 'error', () => {})
+  const log = t.mock.method(logger, 'error', () => {})
+  const bad = await fetch(`${url}/pending-hive-wraps/%`)
+  assert.equal(bad.status, 400)
+  assert.deepEqual(await bad.json(), { error: 'Bad request' })
+  assert.equal(print.mock.callCount() + log.mock.callCount(), 0)
+  const bug = await fetch(`${url}/bug`)
+  assert.equal(bug.status, 500)
+  assert.deepEqual(await bug.json(), { error: 'Internal error' })
+  assert.equal(log.mock.callCount(), 1)
 })
 
-test('F43: the lists of a user have pages, the newest first', async () => {
+test('the lists of wraps have pages, the newest first', async () => {
+  const address = '0x' + 'ab'.repeat(20)
   for (const i of [1, 2, 3]) {
-    pendingWraps.addNewWrap(
+    await pendingWraps.addNewWrap(
       'ETH',
       'HIVE',
       addedChainServices.ETHHIVE,
-      '0x' + '11'.repeat(20),
+      address,
       10_000,
       `trx${i}`,
       0,
       'alice',
-      `hash${i}`,
+      ethers.id(`hash${i}`),
       Date.now()
     )
   }
-  const get = async (path: string) => {
+  const page = async (path: string) => {
     const res = await fetch(`${url}/pending-hive-wraps${path}`)
     const wraps: any = await res.json()
     return [
       res.headers.get('x-total-count'),
-      ...wraps.map((w: any) => w.msgHash),
+      ...wraps.map((w: any) => w.data.trxId),
     ]
   }
-  await until('the wraps', async () => (await get('')).length === 4)
-  for (const user of ['', '/alice', '/0x' + '11'.repeat(20)]) {
-    assert.deepEqual(await get(`${user}?limit=2`), ['3', 'hash3', 'hash2'])
-    assert.deepEqual(await get(`${user}?limit=2&offset=2`), ['3', 'hash1'])
-    assert.deepEqual(await get(`${user}?sort=asc&limit=1`), ['3', 'hash1'])
+  for (const user of ['', '/Alice', `/${address}`]) {
+    assert.deepEqual(await page(`${user}?limit=2`), ['3', 'trx3', 'trx2'])
+    assert.deepEqual(await page(`${user}?limit=2&offset=2`), ['3', 'trx1'])
+    assert.deepEqual(await page(`${user}?sort=asc&limit=1`), ['3', 'trx1'])
   }
   for (const other of ['/bob', '/0x' + '22'.repeat(20)]) {
-    assert.deepEqual(await get(other), ['0'])
+    assert.deepEqual(await page(other), ['0'])
   }
+  for (const [limit, used] of [
+    ['', '100'],
+    ['2.5', '2'],
+    ['9999', '500'],
+  ]) {
+    const { headers } = await fetch(`${url}/pending-hive-wraps?limit=${limit}`)
+    assert.equal(headers.get('x-limit'), used)
+    // Web pages can read the answer and these headers
+    assert.equal(headers.get('access-control-allow-origin'), '*')
+    assert.match(headers.get('access-control-expose-headers')!, /X-Limit/)
+  }
+})
+
+test('a wrap has everything to claim it', async () => {
+  // The newest one of the test above
+  const msgHash = ethers.id('hash3')
+  const signature = ethKey.sign(msgHash).serialized
+  await pendingWraps.addSignature(msgHash, signature, 'op1')
+  const [{ data, signatures }] = await get('/pending-hive-wraps/alice')
+  assert.deepEqual(signatures, [signature])
+  assert.deepEqual(data, {
+    chainName: 'ETH',
+    symbol: 'HIVE',
+    address: ethers.getAddress('0x' + 'ab'.repeat(20)),
+    amount: 10_000,
+    trxId: 'trx3',
+    opInTrx: 0,
+    contract: addedChainServices.ETHHIVE.contractAddress,
+    username: 'alice',
+  })
+})
+
+test('a proposal has the threshold of its chain and plain signatures', async () => {
+  const pause = new Proposal('ETHHIVE', 'pause', Date.now(), 5, 'null', 0)
+  const update = new Proposal('HIVE', 'add-signer', Date.now(), 5, 'alice', 0)
+  await pause.build()
+  const signature = ethKey.sign(pause.msgHash!).serialized
+  await pause.vote('op1', signature)
+  for (const p of [pause, update]) proposals.set(p.proposalKey, p)
+  assert.deepEqual(
+    (await get('/proposals')).map((p: any) => [
+      p.chain,
+      p.votes_required,
+      p.signatures,
+    ]),
+    [
+      ['ETHHIVE', 2, { op1: signature }],
+      ['HIVE', 1, {}],
+    ]
+  )
+})
+
+test('a pending payout has everything to pay it by hand', async () => {
+  const id = txHash(2)
+  await addPayout(pendingUnwraps, id, 'alice')
+  const unwrap = pendingUnwraps.getUnwrap(id)!
+  const read = async () => (await get('/pending-hive-unwraps'))[0]
+  const answer = await read()
+  assert.deepEqual(
+    [answer.trxHash, answer.to, answer.amount, answer.memo, answer.burn_time],
+    [id, 'alice', '1.000 HIVE', `ETH:${id}`, unwrap.burn.time]
+  )
+  assert.equal(answer.ready_to_broadcast, false)
+  const signature = keyOf('op1').sign(unwrap.digest).customToString()
+  pendingUnwraps.addSignature('op1', id, signature)
+  assert.equal((await read()).ready_to_broadcast, true)
+  // Hive doesn't accept it anymore
+  travel(24 * HOUR)
+  assert.equal((await read()).ready_to_broadcast, false)
 })

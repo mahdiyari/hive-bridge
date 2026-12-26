@@ -269,6 +269,8 @@ export class HiveMock {
         throw new Error('signature is not canonical')
       return Signature.from(s).getPublicKey(digest).toString()
     })
+    if (new Set(keys).size < keys.length)
+      throw new Error('Duplicate signature detected')
     const treasury = this.accounts.bridge4
     const weight = treasury.active.account_auths.filter(([name]: any) =>
       keys.includes(this.accounts[name].active.key_auths[0][0])

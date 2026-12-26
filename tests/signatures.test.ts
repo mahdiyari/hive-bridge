@@ -269,3 +269,33 @@ test('F4: verifying a signature never waits for the RPC', async () => {
     undefined
   )
 })
+
+test('two operators with the same key block neither payouts nor treasury changes', async () => {
+  hive.accounts.op7.active = hive.accounts.op6.active
+  operators.get('op7')!.publicKey = operators.get('op6')!.publicKey
+  const keys = { op5: keyOf('op5'), op6: keyOf('op6'), op7: keyOf('op6') }
+  const id = txHash('same key')
+  const payout = (await addPayout(pendingUnwraps, id, 'alice')).digest()
+  for (const [name, key] of Object.entries(keys)) {
+    const signature = key.sign(payout.digest).customToString()
+    pendingUnwraps.addSignature(name, id, signature)
+  }
+  await until('the payout', () =>
+    hive.payouts.some(([, , memo]) => memo === `ETH:${id}`)
+  )
+  const { active } = hive.accounts.bridge4
+  const removal = new Proposal(
+    'HIVE',
+    'remove-signer',
+    Date.now(),
+    hive.headBlock - 5,
+    'op7',
+    0
+  )
+  await removal.build()
+  for (const [name, key] of Object.entries(keys)) {
+    const { digest } = removal.trx!.digest()
+    await removal.vote(name, key.sign(digest).customToString())
+  }
+  await until('the removal', () => hive.accounts.bridge4.active !== active)
+})
