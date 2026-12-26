@@ -1,9 +1,12 @@
 import { logger } from '../utils/logger'
 import { config } from '@/core/config'
-import { Account, getPublicActiveKeys, getTreasury } from '@/utils/hive.utils'
+import { Account, getAccounts, getTreasury } from '@/utils/hive.utils'
 
+const { testing } = config.eth
 const operatorTimeout = config.network.operators.timeout
 export let hiveMultisigThreshold = 1
+/** Last time when the operators were read and the treasury was safe */
+export let operatorsReadAt = 0
 
 class Operator {
   /** Timestamp inside the last heartbeat */
@@ -29,44 +32,54 @@ export const getHiveSigners = () =>
     publicKey,
   ])
 
-/**
- * One key or account which can sign alone makes the other operators useless.
- * Even posting: it can update the account, which makes the open proposals outdated
- */
-const checkAuthorities = (account: Account) => {
-  const unsafe = (['owner', 'active', 'posting'] as const).filter((name) => {
-    const { key_auths, account_auths, weight_threshold } = account[name]
-    return [...key_auths, ...account_auths].some(
-      ([, weight]) => weight >= weight_threshold
-    )
-  })
-  if (unsafe.length === 0) {
-    return
+/** What must change on the treasury before it is safe for real funds */
+const findWeaknesses = (treasury: Account) => {
+  // One key or account which can sign alone makes the other operators useless.
+  // Even posting: it can update the account, which makes the open proposals outdated
+  const weaknesses = (['owner', 'active', 'posting'] as const)
+    .filter((name) => {
+      const { key_auths, account_auths, weight_threshold } = treasury[name]
+      return (
+        weight_threshold === 0 ||
+        [...key_auths, ...account_auths].some(
+          ([, weight]) => weight >= weight_threshold
+        )
+      )
+    })
+    .map((name) => `the ${name} authority must need at least two signers`)
+  // We count the operators who signed, but Hive adds up the weights, also of keys
+  const { key_auths, account_auths } = treasury.active
+  if (key_auths.length > 0 || account_auths.some(([, w]) => w !== 1)) {
+    weaknesses.push('the active authority must have only accounts of weight 1')
   }
-  const message = `One signer is enough for the ${unsafe} authority of ${account.name}`
-  if (!config.eth.testing) {
-    throw new Error(`${message}, not safe to run`)
-  }
-  if (operators.size === 0) {
-    logger.warning(`${message}, don't use real funds`)
-  }
+  return weaknesses.join(', ')
 }
 
-/** Throws if one key can't be read, so we never use a part of the operators */
+/** One request for all, so an error can't leave us with a part of the operators */
 const readKeys = async (usernames: string[]) => {
   const keys: Map<string, string> = new Map()
-  for (const username of usernames) {
-    const pubKeys = await getPublicActiveKeys(username)
-    if (!pubKeys?.length) {
-      logger.warning(`No public keys found for operator: ${username}`)
-      continue
-    }
-    if (pubKeys.length > 1) {
+  for (const { name, active } of await getAccounts(usernames)) {
+    const { key_auths, account_auths, weight_threshold } = active
+    // Another key can't sign for the operator
+    const key = key_auths.find(
+      ([, weight]) => weight >= weight_threshold
+    )?.[0]
+    if (
+      !key ||
+      // Hive gives up on a payout after looking at 125 accounts, also these
+      key_auths.length + account_auths.length > 1 ||
+      // Hive counts one signature for both
+      [...keys.values()].includes(key)
+    ) {
       logger.warning(
-        `Operator ${username} must have only one active key, using ${pubKeys[0]}`
+        `The active authority of operator ${name} must be one key which no other operator has. Until then we use ${
+          key ?? 'none of the keys, so the operator does not count'
+        }`
       )
     }
-    keys.set(username, pubKeys[0])
+    if (key) {
+      keys.set(name, key)
+    }
   }
   return keys
 }
@@ -75,12 +88,21 @@ const readKeys = async (usernames: string[]) => {
 const updateOperators = async () => {
   try {
     const treasury = await getTreasury()
-    checkAuthorities(treasury)
+    const weaknesses = findWeaknesses(treasury)
+    const starting = operators.size === 0
+    if (weaknesses && (starting || !testing)) {
+      const message = `${treasury.name} is not safe for real funds: ${weaknesses}`
+      if (starting && !testing) {
+        throw new Error(`${message}. The node waits until this is fixed on Hive`)
+      }
+      // A running node must follow the changes, because Hive does it too
+      logger.error(message)
+    }
     const { account_auths, weight_threshold } = treasury.active
     const keys = await readKeys(account_auths.map(([name]) => name))
     for (const username of operators.keys()) {
       if (!keys.has(username)) {
-        logger.info(`Operator removed from the treasury account: ${username}`)
+        logger.info(`${username} is not an operator anymore`)
         operators.delete(username)
       }
     }
@@ -91,7 +113,7 @@ const updateOperators = async () => {
         operators.set(username, new Operator(publicKey))
       } else if (op.publicKey !== publicKey) {
         logger.warning(
-          `Operator ${username} changed their active key! Must update the contracts.`
+          `Operator ${username} changed their active key! The contracts still have the old one, replace it with the proposals remove-signer and add-signer`
         )
         op.publicKey = publicKey
       }
@@ -100,11 +122,15 @@ const updateOperators = async () => {
       logger.info(`hiveMultisigThreshold=${weight_threshold}`)
       hiveMultisigThreshold = weight_threshold
     }
+    if (testing || !weaknesses) {
+      operatorsReadAt = Date.now()
+    }
   } catch (error) {
-    logger.error('Error updating operators:', error)
+    logger.error('Failed to update the operators (will retry):', error)
+  } finally {
+    // After this one, otherwise a slow update can bring back removed operators
+    setTimeout(updateOperators, config.network.operators.updateInterval)
   }
 }
 
-// Update operators list periodically
 updateOperators()
-setInterval(updateOperators, config.network.operators.updateInterval)

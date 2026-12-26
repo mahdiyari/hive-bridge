@@ -15,6 +15,14 @@ export class Signatures extends Map<
     return [...this.values()].map(({ signature }) => signature)
   }
 
+  /** Hive rejects a transaction with two signatures of the same key */
+  get onePerKey() {
+    const byKey = new Map(
+      [...this.values()].map((s) => [s.signer, s.signature])
+    )
+    return [...byKey.values()]
+  }
+
   /** Drop the signatures of removed operators and replaced keys */
   prune(signers: [username: string, signer: string][]) {
     for (const [operator, { signer }] of this) {

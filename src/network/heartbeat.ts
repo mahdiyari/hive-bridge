@@ -1,6 +1,7 @@
 import { PrivateKey } from 'hive-tx'
 import { config } from '@/core/config'
 import { SignatureResult } from '@/core/Signatures'
+import { logger } from '@/utils/logger'
 import { sha256String } from '@/utils/p2p.utils'
 import { verifyHiveSignature } from '@/utils/signature.utils'
 import { operators } from './Operators'
@@ -28,6 +29,12 @@ export const startHeartbeat = () => {
     const operator = operators.get(username)
     // The others reject the heartbeat of another key
     if (operator?.publicKey !== publicKey) {
+      // Empty means that we didn't read the treasury yet
+      if (operators.size > 0) {
+        logger.error(
+          `ACTIVE_KEY is not the key of an operator named ${username}, so the others ignore this node. Check USERNAME and ACTIVE_KEY in .env, and that ${username} is an operator`
+        )
+      }
       return
     }
     const data = {

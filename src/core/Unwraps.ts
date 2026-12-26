@@ -71,7 +71,7 @@ class Unwraps {
       await sleep(20)
       return
     }
-    unwrap.trx.transaction!.signatures = unwrap.signatures.list
+    unwrap.trx.transaction!.signatures = unwrap.signatures.onePerKey
     // hive-tx ignores the error when it is already broadcasted
     await unwrap.trx.broadcast()
   }

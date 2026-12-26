@@ -222,7 +222,7 @@ export class Proposal {
       if (await this.isDone()) {
         return
       }
-      this.trx.transaction.signatures = this.signatures.list
+      this.trx.transaction.signatures = this.signatures.onePerKey
       // One node can accept it and never share it, so use another one every time
       changeHiveNode()
       await this.trx.broadcast()

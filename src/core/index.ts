@@ -11,7 +11,6 @@ import { hiveService } from '../blockchain/hive/HiveService'
 import { operators } from '../network/Operators'
 import { Governance } from '../governance/Governance'
 import express from 'express'
-import { PrivateKey } from 'hive-tx'
 
 const TREASURY = config.hive.treasury
 
@@ -38,16 +37,6 @@ await sleep(5000)
 // Wait for operators list to propogate
 while (operators.size === 0) {
   await sleep(100)
-}
-
-if (
-  activeKey &&
-  operators.get(username!)?.publicKey !==
-    PrivateKey.from(activeKey).createPublic().toString()
-) {
-  logger.error(
-    `ACTIVE_KEY is not the key of an operator named ${username}, other operators will ignore this node`
-  )
 }
 
 // Initialize governance system

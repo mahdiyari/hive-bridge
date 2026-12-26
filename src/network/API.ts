@@ -2,33 +2,31 @@ import { pendingUnwraps } from '@/core/Unwraps'
 import { Wrap } from '@/core/Wrap'
 import { pendingWraps } from '@/core/Wraps'
 import { ethers } from 'ethers'
-import { Express, Request, Response } from 'express'
+import { ErrorRequestHandler, Express, Request, Response } from 'express'
 import { peers } from './Peers'
-import { hiveMultisigThreshold, operators } from './Operators'
+import { hiveMultisigThreshold, operators, operatorsReadAt } from './Operators'
 import { addedChainServices } from '@/blockchain'
 import { hiveService } from '@/blockchain/hive/HiveService'
 import { version } from '../../package.json'
 import { proposals } from '@/governance/Governance'
 import { config } from '@/core/config'
 import { isHiveUsername } from '@/utils/hive.utils'
+import { logger } from '@/utils/logger'
 import { timeUntil } from '@/utils/time.utils'
 
 const startedAt = Date.now()
 const MAX_QUERY_LIMIT = 500
 const MAX_POLL_AGE = 5 * 60 * 1000
-
-const parseNumber = (raw: unknown, fallback: number) => {
-  const parsed = Number(raw)
-  return Number.isFinite(parsed) ? parsed : fallback
-}
+// Ethereum needs about 15 minutes to finalize a burn, and the payout a minute
+const MAX_PAYOUT_AGE = 60 * 60 * 1000
 
 /** Get the requested page of the items, which are sorted from old to new */
 const paginate = <T>({ query }: Request, res: Response, items: T[]) => {
   const limit = Math.min(
-    Math.max(parseNumber(query.limit, 100), 1),
+    Math.max(Math.trunc(Number(query.limit)) || 100, 1),
     MAX_QUERY_LIMIT
   )
-  const offset = Math.max(parseNumber(query.offset, 0), 0)
+  const offset = Math.max(Math.trunc(Number(query.offset)) || 0, 0)
   const sort = query.sort === 'asc' ? 'asc' : 'desc'
   res.set({
     'X-Total-Count': items.length,
@@ -65,18 +63,26 @@ const countConnectedOperators = () =>
   [...operators.values()].filter((op) => op.status() === 'CONNECTED').length
 
 const getHealth = () => {
-  const last_polls: Record<string, number> = { HIVE: hiveService.lastPolledAt }
+  const last_polls: Record<string, number> = {
+    OPERATORS: operatorsReadAt,
+    HIVE: hiveService.lastPolledAt,
+  }
+  // Payouts need the threshold of Hive, and wraps the one of their contract
+  let threshold = hiveMultisigThreshold
   for (const [key, chain] of Object.entries(addedChainServices)) {
     last_polls[key] = chain.lastPolledAt
+    threshold = Math.max(threshold, chain.multisigThreshold)
   }
-  const chainsAreRead = Object.values(last_polls).every(
+  const hasEnoughOperators = countConnectedOperators() >= threshold
+  const isUpToDate = Object.values(last_polls).every(
     (time) => Date.now() - time < MAX_POLL_AGE
+  )
+  const paysInTime = [...pendingUnwraps.getAllUnwraps().values()].every(
+    ({ burn }) => Date.now() - burn.time < MAX_PAYOUT_AGE
   )
   return {
     bridge_health:
-      countConnectedOperators() >= hiveMultisigThreshold && chainsAreRead
-        ? 'HEALTHY'
-        : 'UNKNOWN',
+      hasEnoughOperators && isUpToDate && paysInTime ? 'HEALTHY' : 'UNKNOWN',
     last_polls,
   }
 }
@@ -90,12 +96,20 @@ const getChainDetails = () =>
     multisig_threshold: chainService.multisigThreshold,
   }))
 
+/** The default one logs a stack trace for every bad URL, which can fill the disk */
+const onError: ErrorRequestHandler = (error, _req, res, _next) => {
+  if (error.status) {
+    res.status(error.status).json({ error: 'Bad request' })
+  } else {
+    logger.error('Failed to answer an API request:', error)
+    res.status(500).json({ error: 'Internal error' })
+  }
+}
+
 /**
  * Setup REST API endpoints for bridge status and pending operations
  */
 export const API = (app: Express) => {
-  // Without it the errors have stack traces
-  app.set('env', 'production')
   // Allow CORS for simple GET endpoints
   app.use((_req, res, next) => {
     res.set({
@@ -170,11 +184,16 @@ export const API = (app: Express) => {
       id,
       trxHash: unwrap.burn.trx,
       txId: unwrap.txId,
+      to: unwrap.burn.to,
+      amount: unwrap.burn.amount,
+      memo: unwrap.burn.memo,
+      burn_time: unwrap.burn.time,
       timestamp: unwrap.timestamp,
       operators: unwrap.signatures.operators,
       signatures: unwrap.signatures.size,
       required_signatures: hiveMultisigThreshold,
-      ready_to_broadcast: unwrap.signatures.size >= hiveMultisigThreshold,
+      ready_to_broadcast:
+        unwrap.signatures.size >= hiveMultisigThreshold && !unwrap.isExpired(),
     }))
     res.json(unwraps)
   })
@@ -218,4 +237,6 @@ export const API = (app: Express) => {
       chains: getChainDetails(),
     })
   })
+
+  app.use(onError)
 }

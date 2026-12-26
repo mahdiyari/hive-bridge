@@ -245,13 +245,13 @@ export interface Account {
   last_account_update: string
 }
 
+/** Accounts which don't exist are not in the result */
+export const getAccounts = (usernames: string[]): Promise<Account[]> =>
+  callMajority('condenser_api.get_accounts', [usernames])
+
 /** Returns undefined if the account doesn't exist */
-export const getAccount = async (
-  username: string
-): Promise<Account | undefined> => {
-  const result = await callMajority('condenser_api.get_accounts', [[username]])
-  return result[0]
-}
+export const getAccount = async (username: string) =>
+  (await getAccounts([username])).at(0)
 
 export const getTreasury = async () => {
   const { treasury } = config.hive

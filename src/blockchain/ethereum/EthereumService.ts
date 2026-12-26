@@ -94,7 +94,10 @@ export class EthereumService implements ChainService {
       await this.getUnwrapEvents()
       this.lastPolledAt = Date.now()
     } catch (e) {
-      logger.warning('Failed fetching Unwrap events (will retry)', e)
+      logger.warning(
+        `Failed to read the ERC20 ${this.symbol} contract (will retry):`,
+        e
+      )
       this.connect()
     }
     setTimeout(() => this.poll(), this.POLLING_INTERVAL)
@@ -269,14 +272,10 @@ export class EthereumService implements ChainService {
 
   /** Call periodically to get the current multiSigThreshold from the contract */
   private getMultisigThreshold = async () => {
-    try {
-      const newValue = Number(await this.contract.multisigThreshold())
-      if (!isNaN(newValue) && newValue !== this.multisigThreshold) {
-        this.multisigThreshold = newValue
-        logger.info(`ERC20 ${this.symbol} multiSigThreshold=${newValue}`)
-      }
-    } catch (error) {
-      logger.debug('Error fetching multisig threshold (will retry):', error)
+    const newValue = Number(await this.contract.multisigThreshold())
+    if (newValue !== this.multisigThreshold) {
+      this.multisigThreshold = newValue
+      logger.info(`ERC20 ${this.symbol} multiSigThreshold=${newValue}`)
     }
   }
 

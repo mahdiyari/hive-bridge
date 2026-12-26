@@ -5,7 +5,9 @@ import { test } from 'node:test'
 import express from 'express'
 import { EthMock, HiveMock, startMocks, until } from './mock'
 
-await startMocks(new HiveMock(['op1'], 1), new EthMock())
+const eth = new EthMock()
+eth.views.multisigThreshold = 1
+await startMocks(new HiveMock(['op1'], 1), eth)
 const { API } = await import('@/network/API')
 const { operators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')

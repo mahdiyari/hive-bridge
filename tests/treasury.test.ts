@@ -16,7 +16,7 @@ const hive = new HiveMock(['op1', 'op2', 'op3'], 2)
 await startMocks(hive, new EthMock())
 const real = hive.handler
 const failing = (method: string, params: any) => {
-  if (method.endsWith('get_accounts') && params[0][0] === 'op3')
+  if (method.endsWith('get_accounts') && params[0].includes('op3'))
     throw badGateway
   return real(method, params)
 }
