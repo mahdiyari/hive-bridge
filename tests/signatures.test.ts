@@ -60,7 +60,9 @@ const addWrap = async (id: string) => {
   )
   return msgHash
 }
-const wrapOf = (msgHash: string) => pendingWraps.getWrapsByHashes([msgHash])[0]
+/** The collected signatures of a wrap */
+const signaturesOf = (msgHash: string) =>
+  pendingWraps.getWrapByHash(msgHash)!.signatures
 test('F17: a re-encoded Hive signature does not block the payout', async () => {
   const trx = await addPayout(pendingUnwraps, txHash('f17'), 'alice')
   const { digest } = trx.digest()
@@ -106,11 +108,8 @@ test('F17: only signatures the contract accepts are stored and served', async ()
       signatures: [form(signature)],
     })
   }
-  await until(
-    'all signatures',
-    () => wrapOf(msgHash).signatures.length === forms.length
-  )
-  assert.deepEqual(wrapOf(msgHash).signatures.sort(), expected.sort())
+  await until('all', () => signaturesOf(msgHash).size === forms.length)
+  assert.deepEqual(signaturesOf(msgHash).list.sort(), expected.sort())
 })
 
 test('N2: an operator cannot block their own removal with a re-encoded vote', async () => {
@@ -225,13 +224,13 @@ test('F39: one signature per operator and only of current signers', async () => 
     })
   }
   // op3 is the last one
-  await until('op3', () => wrapOf(msgHash).operators.includes('op3'))
-  assert.equal(wrapOf(msgHash).signatures.length, 3)
+  await until('op3', () => signaturesOf(msgHash).operators.includes('op3'))
+  assert.equal(signaturesOf(msgHash).size, 3)
   // op2 is removed from the contract
   eth.signers = eth.signers.filter(([name]) => name !== 'op2')
   addedChainServices.ETHHIVE.start()
-  await until('the prune', () => wrapOf(msgHash).signatures.length === 2, 8000)
-  assert.deepEqual(wrapOf(msgHash).operators, ['op1', 'op3'])
+  await until('the prune', () => signaturesOf(msgHash).size === 2, 8000)
+  assert.deepEqual(signaturesOf(msgHash).operators, ['op1', 'op3'])
 })
 
 test('F40: a request is answered only when there are signatures', async () => {

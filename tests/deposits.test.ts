@@ -38,7 +38,7 @@ test('F1: no deposit can stop the node or the deposits after it', async () => {
   hiveService.start()
 
   const amounts = () =>
-    pendingWraps.getWrapsByUsername('alice').map((w) => w.data.amount)
+    [...pendingWraps.getAllPendingWraps().values()].map((w) => w.data.amount)
   await until('the valid deposits', () => amounts().length === 3)
   await wait(200)
   assert.deepEqual(amounts().sort(), [12345, 16001, 16100])

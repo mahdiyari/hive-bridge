@@ -1,102 +1,94 @@
 import { logger } from '../utils/logger'
 import { config } from '@/core/config'
-import { getAccount, getPublicActiveKeys } from '@/utils/hive.utils'
+import { Account, getPublicActiveKeys, getTreasury } from '@/utils/hive.utils'
 
-const TREASURY = config.hive.treasury
 const operatorTimeout = config.network.operators.timeout
 export let hiveMultisigThreshold = 1
 
 class Operator {
-  username: string
-  lastSeen: number = 0
   /** Timestamp inside the last heartbeat */
   lastHeartbeat = 0
-  // The operator must have one active key on their account
-  publicKey: string
-  private dateAdded = Date.now()
+  private readonly dateAdded = Date.now()
 
-  constructor(username: string, publicKey: string) {
-    this.username = username
-    this.publicKey = publicKey
-  }
-  updateLastSeen() {
-    this.lastSeen = Date.now()
-  }
+  constructor(public publicKey: string) {}
+
   status() {
-    if (this.lastSeen === 0 && Date.now() - this.dateAdded > operatorTimeout) {
-      return 'NOT_CONNECTED'
-    } else if (this.lastSeen === 0) {
-      return 'WAITING'
-    } else if (Date.now() - this.lastSeen > operatorTimeout) {
+    if (Date.now() - (this.lastHeartbeat || this.dateAdded) > operatorTimeout) {
       return 'NOT_CONNECTED'
     }
-    return 'CONNECTED'
+    return this.lastHeartbeat ? 'CONNECTED' : 'WAITING'
   }
 }
 
+/** By username */
 export const operators: Map<string, Operator> = new Map()
 
 export const getHiveSigners = () =>
-  [...operators.values()].map(({ username, publicKey }): [string, string] => [
+  [...operators].map(([username, { publicKey }]): [string, string] => [
     username,
     publicKey,
   ])
 
 /**
- * Update the operators list from the treasury account's active authority
- * Fetches the current operators and their public keys from the Hive blockchain
+ * One key or account which can sign alone makes the other operators useless.
+ * Even posting: it can update the account, which makes the open proposals outdated
  */
+const checkAuthorities = (account: Account) => {
+  const unsafe = (['owner', 'active', 'posting'] as const).filter((name) => {
+    const { key_auths, account_auths, weight_threshold } = account[name]
+    return [...key_auths, ...account_auths].some(
+      ([, weight]) => weight >= weight_threshold
+    )
+  })
+  if (unsafe.length === 0) {
+    return
+  }
+  const message = `One signer is enough for the ${unsafe} authority of ${account.name}`
+  if (!config.eth.testing) {
+    throw new Error(`${message}, not safe to run`)
+  }
+  if (operators.size === 0) {
+    logger.warning(`${message}, don't use real funds`)
+  }
+}
+
+/** Throws if one key can't be read, so we never use a part of the operators */
+const readKeys = async (usernames: string[]) => {
+  const keys: Map<string, string> = new Map()
+  for (const username of usernames) {
+    const pubKeys = await getPublicActiveKeys(username)
+    if (!pubKeys?.length) {
+      logger.warning(`No public keys found for operator: ${username}`)
+      continue
+    }
+    if (pubKeys.length > 1) {
+      logger.warning(
+        `Operator ${username} must have only one active key, using ${pubKeys[0]}`
+      )
+    }
+    keys.set(username, pubKeys[0])
+  }
+  return keys
+}
+
+/** Update the operators and their keys from the active authority of the treasury */
 const updateOperators = async () => {
   try {
-    const res = await getAccount(TREASURY)
-    if (!res?.active) {
-      logger.error('Failed to fetch treasury account data')
-      return
-    }
-    // One key or account which can sign alone makes the other operators useless.
-    // Even posting: it can update the account, which makes the open proposals outdated
-    const unsafe = (['owner', 'active', 'posting'] as const).filter((name) => {
-      const { key_auths, account_auths, weight_threshold } = res[name]
-      return [...key_auths, ...account_auths].some(
-        ([, weight]) => weight >= weight_threshold
-      )
-    })
-    if (unsafe.length > 0) {
-      const message = `One signer is enough for the ${unsafe} authority of ${TREASURY}`
-      if (!config.eth.testing) {
-        throw new Error(`${message}, not safe to run`)
-      }
-      if (operators.size === 0) {
-        logger.warning(`${message}, don't use real funds`)
-      }
-    }
-    const newThreshold = Number(res.active.weight_threshold)
-    // Read everything first, so an error can't leave us with a part of the operators
-    const newOps: Map<string, string> = new Map()
-    for (const [username] of res.active.account_auths) {
-      const pubKeys = await getPublicActiveKeys(username)
-      if (!pubKeys || pubKeys.length === 0) {
-        logger.warning(`No public keys found for operator: ${username}`)
-        continue
-      }
-      if (pubKeys.length > 1) {
-        logger.warning(
-          `Operator ${username} must have only one active key, using ${pubKeys[0]}`
-        )
-      }
-      newOps.set(username, pubKeys[0])
-    }
+    const treasury = await getTreasury()
+    checkAuthorities(treasury)
+    const { account_auths, weight_threshold } = treasury.active
+    const keys = await readKeys(account_auths.map(([name]) => name))
     for (const username of operators.keys()) {
-      if (!newOps.has(username)) {
+      if (!keys.has(username)) {
         logger.info(`Operator removed from the treasury account: ${username}`)
         operators.delete(username)
       }
     }
-    for (const [username, publicKey] of newOps) {
+    for (const [username, publicKey] of keys) {
       const op = operators.get(username)
       if (!op) {
         logger.info(`Operator added to the treasury account: ${username}`)
-        operators.set(username, new Operator(username, publicKey))
+        operators.set(username, new Operator(publicKey))
       } else if (op.publicKey !== publicKey) {
         logger.warning(
           `Operator ${username} changed their active key! Must update the contracts.`
@@ -104,9 +96,9 @@ const updateOperators = async () => {
         op.publicKey = publicKey
       }
     }
-    if (newThreshold !== hiveMultisigThreshold) {
-      logger.info(`hiveMultisigThreshold=${newThreshold}`)
-      hiveMultisigThreshold = newThreshold
+    if (weight_threshold !== hiveMultisigThreshold) {
+      logger.info(`hiveMultisigThreshold=${weight_threshold}`)
+      hiveMultisigThreshold = weight_threshold
     }
   } catch (error) {
     logger.error('Error updating operators:', error)
@@ -115,6 +107,4 @@ const updateOperators = async () => {
 
 // Update operators list periodically
 updateOperators()
-setInterval(() => {
-  updateOperators()
-}, config.network.operators.updateInterval)
+setInterval(updateOperators, config.network.operators.updateInterval)

@@ -5,6 +5,7 @@ import {
   buildAccountUpdate,
   changeHiveNode,
   getAccount,
+  getTreasury,
   isHiveUsername,
 } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
@@ -97,10 +98,7 @@ export class Proposal {
 
   /** The transaction replaces all the signers, not only the one of this proposal */
   private async buildTransaction() {
-    const account = await getAccount(treasury)
-    if (!account) {
-      throw new Error('Failed to fetch treasury account data')
-    }
+    const account = await getTreasury()
     // Every operator must start from the same signers
     if (this.isOutdated(account.last_account_update)) {
       throw new InvalidProposal('already executed or the signers have changed')
@@ -186,22 +184,20 @@ export class Proposal {
     )
   }
 
+  get requiredVotes() {
+    return this.chain === 'HIVE'
+      ? hiveMultisigThreshold
+      : addedChainServices[this.chain].multisigThreshold
+  }
+
   hasEnoughVotes(): boolean {
-    const threshold =
-      this.chain === 'HIVE'
-        ? hiveMultisigThreshold
-        : addedChainServices[this.chain].multisigThreshold
-    return this.signatures.size >= threshold
+    return this.signatures.size >= this.requiredVotes
   }
 
   /** Executed or can't be executed anymore - throws on RPC errors */
   async isDone(): Promise<boolean> {
     if (this.chain === 'HIVE') {
-      const account = await getAccount(treasury)
-      if (!account) {
-        throw new Error('Failed to fetch treasury account data')
-      }
-      return this.isOutdated(account.last_account_update)
+      return this.isOutdated((await getTreasury()).last_account_update)
     }
     const nonce = await addedChainServices[this.chain].getNonce(this.method)
     return nonce > this.nonce

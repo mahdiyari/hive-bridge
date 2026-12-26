@@ -51,14 +51,11 @@ test('an operator sends heartbeats only with the key which counts', async () => 
     verifyHiveSignature(signature, digestOf(heartbeat.data), op1.publicKey)
   )
   assert.equal(op1.status(), 'CONNECTED')
-  // Peers can send our own heartbeat back to us
-  op1.lastSeen = 0
-  await receive(heartbeat)
-  assert.equal(op1.lastSeen, 0)
-  op1.publicKey = publicKeyOf('a new key')
   other.sent.length = 0
+  // Peers can send our own heartbeat back to us
+  await receive(heartbeat)
+  op1.publicKey = publicKeyOf('a new key')
   beat()
-  assert.equal(op1.lastSeen, 0)
   assert.deepEqual(other.sent, [])
 })
 
@@ -86,6 +83,8 @@ test('a heartbeat counts once, and only if it is new and signed by the operator'
   assert.equal(other.sent.length, 1)
   assert.equal(sender.sent.length, 0)
   // One lost heartbeat is not a reason to report the operator
-  op2.lastSeen -= 45_000
+  op2.lastHeartbeat -= 45_000
   assert.equal(op2.status(), 'CONNECTED')
+  op2.lastHeartbeat -= 10_000
+  assert.equal(op2.status(), 'NOT_CONNECTED')
 })

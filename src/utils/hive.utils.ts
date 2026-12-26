@@ -236,33 +236,35 @@ interface Authority {
   weight_threshold: number
 }
 
-// Can return undefined if account doesn't exist
-export const getAccount = async (username: string) => {
-  const result = await callMajority('condenser_api.get_accounts', [[username]])
-  return result[0] as
-    | {
-        owner: Authority
-        active: Authority
-        posting: Authority
-        memo_key: string
-        name: string
-        last_account_update: string
-      }
-    | undefined
+export interface Account {
+  owner: Authority
+  active: Authority
+  posting: Authority
+  memo_key: string
+  name: string
+  last_account_update: string
 }
 
-export const getPublicActiveKeys = async (username: string) => {
-  const res = await getAccount(username)
-  if (!res) {
-    return undefined
-  }
-  const active = res.active.key_auths
-  const pubKeys: string[] = []
-  for (let i = 0; i < active.length; i++) {
-    pubKeys.push(active[i][0])
-  }
-  return pubKeys
+/** Returns undefined if the account doesn't exist */
+export const getAccount = async (
+  username: string
+): Promise<Account | undefined> => {
+  const result = await callMajority('condenser_api.get_accounts', [[username]])
+  return result[0]
 }
+
+export const getTreasury = async () => {
+  const { treasury } = config.hive
+  const account = await getAccount(treasury)
+  if (!account) {
+    throw new Error(`The Hive nodes don't know the treasury ${treasury}`)
+  }
+  return account
+}
+
+/** Returns undefined if the account doesn't exist */
+export const getPublicActiveKeys = async (username: string) =>
+  (await getAccount(username))?.active.key_auths.map(([key]) => key)
 
 export const buildAccountUpdate = async (
   treasury: string,

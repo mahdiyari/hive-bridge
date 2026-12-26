@@ -20,7 +20,7 @@ const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 const status = async () => (await fetch(`${url}/status`)).json() as any
 
 test('F42: not healthy when the chains are not read', async () => {
-  operators.get('op1')!.updateLastSeen()
+  operators.get('op1')!.lastHeartbeat = Date.now()
   assert.equal((await status()).bridge_health, 'UNKNOWN')
   const { hiveService } = await import('@/blockchain/hive/HiveService')
   await hiveService.refresh()
@@ -76,5 +76,8 @@ test('F43: the lists of a user have pages, the newest first', async () => {
     assert.deepEqual(await get(`${user}?limit=2`), ['3', 'hash3', 'hash2'])
     assert.deepEqual(await get(`${user}?limit=2&offset=2`), ['3', 'hash1'])
     assert.deepEqual(await get(`${user}?sort=asc&limit=1`), ['3', 'hash1'])
+  }
+  for (const other of ['/bob', '/0x' + '22'.repeat(20)]) {
+    assert.deepEqual(await get(other), ['0'])
   }
 })

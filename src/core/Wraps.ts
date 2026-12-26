@@ -1,5 +1,5 @@
 import { ethers } from 'ethers'
-import { sleep, timeUntil } from '@/utils/time.utils'
+import { sleep } from '@/utils/time.utils'
 import { config } from '@/core/config'
 import { ChainName, ChainService } from '../types/chain.types'
 import { messageList } from '../network/messageList'
@@ -14,10 +14,6 @@ const ACTIVE_KEY = config.hive.operator.activeKey
 class Wraps {
   private readonly pendingWraps: Map<string, Wrap> = new Map()
 
-  // Keep msgHash for usernames and addresses for retrieving their pending wraps
-  private readonly pendingWrapsByAddress: Map<string, string[]> = new Map()
-  private readonly pendingWrapsByUsername: Map<string, string[]> = new Map()
-
   private readonly cutoff = config.general.wrapCutoff
 
   constructor() {
@@ -30,7 +26,7 @@ class Wraps {
       for (const [msgHash, wrap] of this.pendingWraps) {
         const now = Date.now()
         if (wrap.timestamp < now - this.cutoff) {
-          this.removePendingWrap(msgHash)
+          this.pendingWraps.delete(msgHash)
           continue
         }
         // The contract rejects signatures of removed signers
@@ -59,7 +55,7 @@ class Wraps {
             wrap.data.opInTrx
           )
           if (minted) {
-            this.removePendingWrap(msgHash)
+            this.pendingWraps.delete(msgHash)
           }
           await sleep(50)
         }
@@ -106,16 +102,6 @@ class Wraps {
         timestamp
       )
       this.pendingWraps.set(msgHash, wrap)
-      if (this.pendingWrapsByAddress.has(address)) {
-        this.pendingWrapsByAddress.get(address)?.push(msgHash)
-      } else {
-        this.pendingWrapsByAddress.set(address, [msgHash])
-      }
-      if (this.pendingWrapsByUsername.has(username)) {
-        this.pendingWrapsByUsername.get(username)?.push(msgHash)
-      } else {
-        this.pendingWrapsByUsername.set(username, [msgHash])
-      }
       // Get the signatures which were shared before we knew this wrap
       messageList.REQUEST_WRAP_SIGNATURES(msgHash)
     }
@@ -164,77 +150,8 @@ class Wraps {
     return this.pendingWraps.get(msgHash)
   }
 
-  public getWrapsByUsername(username: string) {
-    const msgHashes = this.pendingWrapsByUsername.get(username)
-    if (msgHashes) {
-      return this.getWrapsByHashes(msgHashes)
-    }
-    return []
-  }
-
-  public getWrapsByAddress(address: string) {
-    const msgHashes = this.pendingWrapsByAddress.get(address)
-    if (msgHashes) {
-      return this.getWrapsByHashes(msgHashes)
-    }
-    return []
-  }
-
-  public getWrapsByHashes(msgHashes: string[]) {
-    const wraps: {
-      msgHash: Wrap['msgHash']
-      data: Wrap['data']
-      operators: string[]
-      signatures: string[]
-      timestamp: Wrap['timestamp']
-      expiration: string
-    }[] = []
-    msgHashes?.forEach((hash) => {
-      const wrap = this.pendingWraps.get(hash)
-      if (!wrap) {
-        return
-      }
-      wraps.push({
-        msgHash: wrap.msgHash,
-        data: wrap.data,
-        operators: wrap.signatures.operators,
-        signatures: wrap.signatures.list,
-        timestamp: wrap.timestamp,
-        expiration: timeUntil(wrap.timestamp + this.cutoff),
-      })
-    })
-    return wraps
-  }
-
   public getAllPendingWraps() {
     return this.pendingWraps
-  }
-
-  public removePendingWrap(msgHash: string) {
-    const wrap = this.pendingWraps.get(msgHash)
-    if (wrap) {
-      const wrapsByUsername =
-        this.pendingWrapsByUsername.get(wrap.data.username) || []
-      const wrapsByAddress =
-        this.pendingWrapsByAddress.get(wrap.data.address) || []
-      if (wrapsByUsername?.length === 1) {
-        this.pendingWrapsByUsername.delete(wrap.data.username)
-      } else {
-        const temp: string[] = []
-        delete wrapsByUsername[wrapsByUsername.indexOf(msgHash)]
-        wrapsByUsername.forEach((v) => temp.push(v))
-        this.pendingWrapsByUsername.set(wrap.data.username, temp)
-      }
-      if (wrapsByAddress?.length === 1) {
-        this.pendingWrapsByAddress.delete(wrap.data.address)
-      } else {
-        const temp: string[] = []
-        delete wrapsByAddress[wrapsByAddress.indexOf(msgHash)]
-        wrapsByAddress.forEach((v) => temp.push(v))
-        this.pendingWrapsByAddress.set(wrap.data.address, temp)
-      }
-      this.pendingWraps.delete(msgHash)
-    }
   }
 }
 

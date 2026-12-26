@@ -182,17 +182,14 @@ test('a new signer of the contract signs the wraps which are already pending', a
   hive.transfer('alice', '16.001 HIVE', `ETH:${user}`)
   // Nothing else reads the history while no payout is pending
   await hiveService.refresh()
-  const [wrap] = await until('the wrap', () => {
-    const wraps = pendingWraps.getWrapsByUsername('alice')
-    return wraps.length > 0 && wraps
-  })
-  assert.deepEqual(wrap.operators, [])
+  const wraps = pendingWraps.getAllPendingWraps()
+  const wrap = await until('the wrap', () => [...wraps.values()][0])
+  assert.equal(wrap.signatures.size, 0)
   const key = new ethers.SigningKey(keyOf('op1').key)
   // Known only after a poll
   eth.signers = [['op1', ethers.computeAddress(key)]]
-  const signed = () => pendingWraps.getWrapsByUsername('alice')[0].signatures
-  await until('our signature', () => signed().length === 1)
-  assert.equal(signed()[0], key.sign(wrap.msgHash).serialized)
+  await until('our signature', () => wrap.signatures.size === 1)
+  assert.equal(wrap.signatures.list[0], key.sign(wrap.msgHash).serialized)
 })
 
 test('F15: a burn from before the known history is not retried forever', async () => {

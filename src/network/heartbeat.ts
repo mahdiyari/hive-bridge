@@ -43,7 +43,6 @@ export const startHeartbeat = () => {
     })
     // Peers can send it back to us
     operator.lastHeartbeat = data.timestamp
-    operator.updateLastSeen()
   }, config.network.p2p.heartbeatInterval)
 }
 
@@ -63,6 +62,5 @@ export const validateHeartbeat = (
     return 'invalid'
   }
   operator.lastHeartbeat = msg.timestamp
-  operator.updateLastSeen()
   return 'added'
 }

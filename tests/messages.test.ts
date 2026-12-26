@@ -68,7 +68,7 @@ test('F2: malformed messages do not stop the node', async (t) => {
     peers: ['%', '', 'bad host', '1.2.3.4:99999'],
   })
   assert.equal(proposal.signatures.size, 0)
-  assert.equal(pendingWraps.getWrapsByHashes([msgHash])[0].signatures.length, 0)
+  assert.equal(pendingWraps.getWrapByHash(msgHash)!.signatures.size, 0)
   t.mock.method(pendingWraps, 'addSignature', async () => {
     throw new Error('RPC is down')
   })
