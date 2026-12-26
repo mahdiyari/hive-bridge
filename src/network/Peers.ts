@@ -1,12 +1,14 @@
 import { WebSocket } from 'ws'
 import { logger } from '@/utils/logger'
-import { checkPeerStatus } from '@/utils/p2p.utils'
+import { checkPeerStatus, isPrivateIP } from '@/utils/p2p.utils'
 import { isIPv6 } from 'net'
 
 /** A connection after the handshake */
 export class Peer {
   /** Accessible from the internet */
   public isPublic = false
+  /** Answered the last ping */
+  public alive = true
   constructor(
     public readonly id: string,
     public readonly ws: WebSocket,
@@ -15,9 +17,12 @@ export class Peer {
     /** Listed in PEERS - never removed to make room for others */
     public readonly known: boolean
   ) {
-    checkPeerStatus(this.address).then((res) => {
-      this.isPublic = res
-    })
+    // Docker can show its gateway as the address of every peer, which leads to ourselves
+    if (!isPrivateIP(ip)) {
+      checkPeerStatus(this.address).then((res) => {
+        this.isPublic = res
+      })
+    }
   }
 
   get address() {

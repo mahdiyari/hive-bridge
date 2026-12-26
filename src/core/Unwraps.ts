@@ -10,6 +10,7 @@ import { config } from '@/core/config'
 import { messageList } from '@/network/messageList'
 import { changeHiveNode } from '@/utils/hive.utils'
 import { verifyHiveSignature } from '@/utils/signature.utils'
+import { sleep } from '@/utils/time.utils'
 import { SignatureResult } from './Signatures'
 import { Burn, getAttempt, Unwrap } from './Unwrap'
 
@@ -66,6 +67,8 @@ class Unwraps {
     unwrap.signatures.prune(getHiveSigners())
     if (unwrap.signatures.size < hiveMultisigThreshold) {
       messageList.REQUEST_HIVE_SIGNATURES(key)
+      // Peers drop more than 100 messages per second
+      await sleep(20)
       return
     }
     unwrap.trx.transaction!.signatures = unwrap.signatures.list

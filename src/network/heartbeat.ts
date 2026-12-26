@@ -23,7 +23,13 @@ export const startHeartbeat = () => {
     return
   }
   const key = PrivateKey.from(activeKey)
+  const publicKey = key.createPublic().toString()
   setInterval(() => {
+    const operator = operators.get(username)
+    // The others reject the heartbeat of another key
+    if (operator?.publicKey !== publicKey) {
+      return
+    }
     const data = {
       operator: username,
       peerId: p2pNetwork.myId,
@@ -35,7 +41,9 @@ export const startHeartbeat = () => {
       data: { ...data, signature },
       private: false,
     })
-    operators.get(username)?.updateLastSeen()
+    // Peers can send it back to us
+    operator.lastHeartbeat = data.timestamp
+    operator.updateLastSeen()
   }, config.network.p2p.heartbeatInterval)
 }
 

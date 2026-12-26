@@ -1,5 +1,3 @@
-import { config } from '@/core/config'
-import { FullMessage } from '@/network/zodSchemas'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import axios from 'axios'
@@ -47,10 +45,6 @@ const canonicalJsonStringify = (value: unknown): string => {
 
   return JSON.stringify(normalize(value))
 }
-
-/** True if the clocks differ too much or the message was on the way for too long */
-export const isStale = (message: FullMessage) =>
-  Math.abs(Date.now() - message.timestamp) > config.network.message.maxAgeMs
 
 /** Return first 16 hex of sha256 hash of a message */
 export const messageHash = (message: object) =>

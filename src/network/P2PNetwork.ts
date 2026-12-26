@@ -8,18 +8,16 @@ import { Peer, peers } from './Peers'
 import {
   isPrivateIP,
   isSameNetwork,
-  isStale,
   messageHash,
   normalizeIP,
 } from '@/utils/p2p.utils'
 import { logger } from '@/utils/logger'
-import { messageParser } from './messageParser'
 import { generateSelfSignedCert } from '@/utils/ssl.utils'
 import { IncomingMessage } from 'node:http'
 import { isIP } from 'node:net'
 import { sleep } from '@/utils/time.utils'
 import semver from 'semver'
-import { FullMessage, Message } from './zodSchemas'
+import { FullMessage, FullMessageSchema, Message } from './zodSchemas'
 
 const cfg = config.network.p2p
 
@@ -34,8 +32,6 @@ class P2PNetwork {
   private readonly messageCount: Map<WebSocket, number> = new Map()
   private readonly port = config.general.port
   public readonly myId = randomUUID()
-  /** Timestamps of the seen messages by hash */
-  private readonly seen: Map<string, number> = new Map()
   private handler?: MessageHandler
 
   /** Start the P2P network - it shares the port with the app */
@@ -51,17 +47,15 @@ class P2PNetwork {
           this.messageCount.delete(ws)
         }
       }
-      // Older ones are rejected without looking here
-      for (const [hash, timestamp] of this.seen) {
-        if (Date.now() - timestamp > config.network.message.maxAgeMs) {
-          this.seen.delete(hash)
-        }
-      }
     }, 1_000)
 
-    setInterval(() => {
-      this.checkPeers()
-    }, cfg.peerCheckInterval)
+    setInterval(() => this.pingPeers(), cfg.pingInterval)
+    // Two nodes which dial each other at the same instant drop both links. With the same
+    // interval they would do it again every time
+    setInterval(
+      () => this.checkPeers(),
+      cfg.peerCheckInterval * (0.5 + Math.random())
+    )
   }
 
   /** Set the handler of the messages which are not about the network itself */
@@ -72,7 +66,7 @@ class P2PNetwork {
   /** Send the message to all peers except the one which sent it to us */
   public sendMessage(message: Message | FullMessage, sender?: Peer) {
     // Encode once, otherwise peers get different hashes of the same message
-    const encodedMsg = this.encode(message)
+    const encodedMsg = encode(message)
     for (const peer of peers.getAllPeers()) {
       if (peer !== sender) {
         this.send(peer.ws, encodedMsg)
@@ -81,21 +75,7 @@ class P2PNetwork {
   }
 
   public wsSend = (ws: WebSocket, msg: Message) => {
-    this.send(ws, this.encode(msg))
-  }
-
-  /** Add timestamp and hash to the message unless it is a repeat */
-  private encode(msg: Message | FullMessage) {
-    let fullMessage: FullMessage
-    if ('hash' in msg) {
-      fullMessage = msg
-    } else {
-      const timestamp = Date.now()
-      const hash = messageHash({ ...msg, timestamp })
-      fullMessage = { ...msg, timestamp, hash }
-    }
-    this.seen.set(fullMessage.hash, fullMessage.timestamp)
-    return JSON.stringify(fullMessage)
+    this.send(ws, encode(msg))
   }
 
   private send(ws: WebSocket, encodedMsg: string) {
@@ -218,9 +198,7 @@ class P2PNetwork {
     let peer: Peer | undefined
     const handshakeTimer = setTimeout(() => {
       if (known && port) {
-        logger.warning(
-          `Known peer ${ip}:${port} doesn't answer. If it is online, check the clock of this system`
-        )
+        logger.warning(`Known peer ${ip}:${port} doesn't answer`)
       }
       ws.terminate()
     }, cfg.handshakeTimeout)
@@ -232,16 +210,19 @@ class P2PNetwork {
         peers.removePeer(peer)
       }
     })
+    ws.on('pong', () => {
+      if (peer) {
+        peer.alive = true
+      }
+    })
     ws.on('message', (data) => {
       if (this.isRateLimited(ws)) {
         return logger.debug('Rate limit exceeded for peer:', peer?.id)
       }
       try {
-        const message = messageParser(data.toString())
-        if (isStale(message)) {
-          // Could have been fresh when an honest peer repeated it so only drop it
-          logger.debug('Dropped an old message from', ip)
-        } else if (peer) {
+        // Zod drops the unknown keys, also the dangerous ones like __proto__
+        const message = FullMessageSchema.parse(JSON.parse(data.toString()))
+        if (peer) {
           this.handleMessage(message, peer)
         } else {
           peer = this.finishHandshake(message, ws, ip, known, port)
@@ -249,8 +230,11 @@ class P2PNetwork {
         }
       } catch (e) {
         logger.debug(e)
-        // close() would keep reading its messages until the other side agrees
-        ws.terminate()
+        // Later a newer version can send what we don't know, so only drop the message
+        if (!peer) {
+          // close() would keep reading its messages until the other side agrees
+          ws.terminate()
+        }
       }
     })
   }
@@ -279,6 +263,15 @@ class P2PNetwork {
     if (!peer) {
       throw new Error(`Already connected to ${peerId}`)
     }
+    // Signatures don't depend on the clock, but the heartbeats and beta.2 do
+    const offset = Math.abs(Date.now() - message.timestamp)
+    if (known && offset > config.network.message.maxAgeMs) {
+      logger.warning(
+        `The clock of this system or of ${ip} is wrong by ${
+          offset / 1000
+        } seconds`
+      )
+    }
     if (message.type === 'HELLO') {
       const data = { peerId: this.myId, remoteId: peerId, version }
       this.wsSend(ws, { type: 'HELLO_ACK', data, private: true })
@@ -288,10 +281,6 @@ class P2PNetwork {
 
   /** Handle a message after the handshake - never rejects */
   private async handleMessage(message: FullMessage, sender: Peer) {
-    if (this.seen.has(message.hash)) {
-      return
-    }
-    this.seen.set(message.hash, message.timestamp)
     try {
       if (message.type === 'PEER_LIST') {
         await this.connectToDiscovered(message.data.peers)
@@ -333,6 +322,19 @@ class P2PNetwork {
     return peers
       .getAllPeers()
       .some((peer) => peer.ip === ip && peer.port === port)
+  }
+
+  /** A dead link looks open for up to 15 minutes, and until then its peer can't return */
+  private pingPeers() {
+    for (const peer of peers.getAllPeers()) {
+      if (peer.alive) {
+        peer.alive = false
+        peer.ws.ping()
+      } else {
+        logger.debug('No answer to the last ping from', peer.id)
+        peer.ws.terminate()
+      }
+    }
   }
 
   private checkPeers() {
@@ -396,6 +398,15 @@ class P2PNetwork {
       this.wsSend(receiver.ws, { type: 'PEER_LIST', data, private: true })
     }
   }
+}
+
+/**
+ * beta.2 disconnects on a wrong hash, so always make it from what we send. A repeated
+ * message keeps its timestamp, so it has one hash everywhere and beta.2 repeats it once
+ */
+const encode = (message: Message | FullMessage) => {
+  const full = { timestamp: Date.now(), ...message }
+  return JSON.stringify({ ...full, hash: messageHash(full) })
 }
 
 /** Peers which share their address with others */

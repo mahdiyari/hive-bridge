@@ -21,7 +21,7 @@ export const messageList = {
     { operators, list, size }: Signatures,
     ws?: WebSocket
   ) => {
-    // Peers disconnect on empty lists
+    // beta.2 disconnects on an empty list
     if (size > 0) {
       const data = { trxHash, operators, signatures: list }
       send({ type: 'HIVE_SIGNATURES', data, private: !!ws }, ws)

@@ -5,8 +5,8 @@ const username = z.string().min(3).max(16)
 const hiveSignature = z.string().length(130)
 
 /**
- * All the messages of the P2P network. Older versions reject a message with a missing or
- * unknown field, so a change here needs a new minimum version
+ * All the messages of the P2P network. beta.2 disconnects on a missing or unknown field,
+ * type or value, so a change here needs a newer minimum version
  */
 const MessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -90,13 +90,10 @@ const MessageSchema = z.discriminatedUnion('type', [
   }),
 ])
 
-// Full message schema (with timestamp and hash)
+// beta.2 also checks a hash, but the TLS connection already protects the message
 export const FullMessageSchema = z.intersection(
   MessageSchema,
-  z.object({
-    timestamp: z.number().int(),
-    hash: z.string().regex(/^[a-fA-F0-9]{16}$/),
-  })
+  z.object({ timestamp: z.number().int() })
 )
 
 export type Message = z.infer<typeof MessageSchema>

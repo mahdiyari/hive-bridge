@@ -98,7 +98,8 @@ export const config = {
       maxPeers: 18,
       messageRateLimit: 100, // per second
       handshakeTimeout: 5_000, // 5 seconds
-      peerCheckInterval: 60_000, // 1 minute
+      peerCheckInterval: 60_000, // 1 minute on average
+      pingInterval: 30_000, // 30 seconds, a busy node can need several to answer
       peerDiscoverySleepMs: 500,
       maxMessageSize: 1024 * 10, // 10 KB
       maxBufferedBytes: 1024 * 1024, // 1 MB
@@ -106,7 +107,7 @@ export const config = {
       maxPerNetwork: 3, // Incoming connections
     },
     operators: {
-      timeout: 30_000, // 30 seconds
+      timeout: 50_000, // 50 seconds, so one heartbeat can be lost
       updateInterval: 60_000, // 1 minute
     },
     message: {

@@ -96,19 +96,24 @@ const addSignatures = async (
     return
   }
   let added = false
-  for (let i = 0; i < operators.length; i++) {
-    const result = await add(operators[i], signatures[i])
+  let allValid = true
+  // A check is slow, so only one per operator
+  const entries = new Map(operators.map((name, i) => [name, signatures[i]]))
+  for (const [operator, signature] of entries) {
+    const result = await add(operator, signature)
     if (result === 'invalid') {
+      // Honest peers can have the signature of an old key, so go on with the others
       p2pNetwork.penalize(sender)
-      return
+      allValid = false
     }
     added ||= result === 'added'
   }
-  // Older versions disconnect from us when a message gets older than the limit on
-  // the way, so stop repeating it earlier
+  // beta.2 disconnects when the timestamp is more than maxAgeMs away from its clock
   const isFresh =
-    Date.now() - message.timestamp < config.network.message.maxAgeMs / 2
-  if (added && isFresh && !message.private) {
+    Math.abs(Date.now() - message.timestamp) <
+    config.network.message.maxAgeMs / 2
+  // Peers would penalize us for the invalid ones
+  if (added && allValid && isFresh && !message.private) {
     p2pNetwork.sendMessage(message, sender)
   }
 }

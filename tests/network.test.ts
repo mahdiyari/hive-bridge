@@ -82,6 +82,7 @@ const fakeConnection = (remoteAddress: string) => {
     bufferedAmount: 0,
     sent: [],
     send: (m: string) => ws.sent.push(m),
+    ping: () => ws.emit('pong'),
   })
   ws.close = ws.terminate = () => {
     if (ws.readyState === 1) {
