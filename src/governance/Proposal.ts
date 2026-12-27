@@ -11,14 +11,8 @@ import {
 import { logger } from '@/utils/logger'
 import { Transaction } from 'hive-tx'
 import { getChainMessageHash } from './msgHash'
-import {
-  getHiveSigners,
-  hiveMultisigThreshold,
-  operators,
-} from '@/network/Operators'
+import { getHiveSigners, hiveMultisigThreshold } from '@/network/Operators'
 import { SignatureResult, Signatures } from '@/core/Signatures'
-import { verifyChainSignature } from '@/core/verifyChainSignature'
-import { verifyHiveSignature } from '@/utils/signature.utils'
 import { messageList } from '@/network/messageList'
 
 const treasury = config.hive.treasury
@@ -143,38 +137,22 @@ export class Proposal {
 
   /** Verify the vote and add it - throws on RPC errors */
   async vote(operator: string, signature: string): Promise<SignatureResult> {
-    if (this.signatures.has(operator)) {
+    const { chain, msgHash, trx, signatures } = this
+    if (chain !== 'HIVE') {
+      const service = addedChainServices[chain]
+      return msgHash
+        ? signatures.addForChain(service, msgHash, operator, signature)
+        : 'ignored'
+    }
+    if (!trx) {
       return 'ignored'
     }
-    if (this.chain !== 'HIVE') {
-      if (!this.msgHash) {
-        return 'ignored'
-      }
-      return verifyChainSignature(
-        addedChainServices[this.chain],
-        this.msgHash,
-        signature,
-        operator,
-        this.signatures
-      )
-    }
-    const signer = operators.get(operator)?.publicKey
-    if (!this.trx || !signer) {
-      return 'ignored'
-    }
-    const valid = verifyHiveSignature(
-      signature,
-      this.trx.digest().digest,
-      signer
-    )
-    if (!valid) {
-      return 'invalid'
-    }
-    this.signatures.set(operator, { signer, signature: valid })
-    if (this.hasEnoughVotes()) {
+    const { digest } = trx.digest()
+    const result = signatures.addForHive(digest, operator, signature)
+    if (result === 'added' && this.hasEnoughVotes()) {
       this.broadcastOnHive()
     }
-    return 'added'
+    return result
   }
 
   isExpired(): boolean {

@@ -180,7 +180,8 @@ test('F5: nothing is kept for unknown items', async () => {
   assert.ok(timers() - before < 20, `${timers() - before} timers left behind`)
 })
 
-test('F39: one signature per operator and only of current signers', async () => {
+test('F39: one signature per operator and only of current signers', async (t) => {
+  const recover = t.mock.method(addedChainServices.ETHHIVE, 'recoverSignature')
   const wrap = await addWrap('f39')
   const { msgHash, signatures } = wrap
   const flood = Array.from({ length: 20 }, () => {
@@ -212,6 +213,8 @@ test('F39: one signature per operator and only of current signers', async () => 
   // op3 is the last one
   await until('op3', () => signatures.operators.includes('op3'))
   assert.deepEqual(signatures.operators, ['op1', 'op2', 'op3'])
+  // Checks are slow, so only the first one of op1
+  assert.equal(recover.mock.callCount(), 4)
   // op2 is removed from the contract
   eth.signers = eth.signers.filter(([name]) => name !== 'op2')
   await until('the prune', () => signatures.size === 2, 8000)

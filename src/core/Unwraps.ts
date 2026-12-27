@@ -1,15 +1,10 @@
 import { PrivateKey } from 'hive-tx'
 import { hiveService } from '@/blockchain/hive/HiveService'
-import {
-  getHiveSigners,
-  hiveMultisigThreshold,
-  operators,
-} from '@/network/Operators'
+import { getHiveSigners, hiveMultisigThreshold } from '@/network/Operators'
 import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { messageList } from '@/network/messageList'
 import { broadcast } from '@/utils/hive.utils'
-import { verifyHiveSignature } from '@/utils/signature.utils'
 import { sleep } from '@/utils/time.utils'
 import { SignatureResult } from './Signatures'
 import { Burn, getAttempt, Unwrap } from './Unwrap'
@@ -131,17 +126,10 @@ class Unwraps {
     signature: string
   ): SignatureResult {
     const unwrap = this.unwraps.get(key)
-    const signer = operators.get(operator)?.publicKey
-    // Recovering a key is slow so do every other check first
-    if (!unwrap || !signer || unwrap.signatures.has(operator)) {
+    if (!unwrap) {
       return 'ignored'
     }
-    const valid = verifyHiveSignature(signature, unwrap.digest, signer)
-    if (!valid) {
-      return 'invalid'
-    }
-    unwrap.signatures.set(operator, { signer, signature: valid })
-    return 'added'
+    return unwrap.signatures.addForHive(unwrap.digest, operator, signature)
   }
 
   public getAllUnwraps() {

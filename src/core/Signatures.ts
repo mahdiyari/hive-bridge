@@ -1,3 +1,7 @@
+import { operators } from '@/network/Operators'
+import { ChainService } from '@/types/chain.types'
+import { verifyHiveSignature } from '@/utils/signature.utils'
+
 /** Verified signatures by operator username */
 export class Signatures extends Map<
   string,
@@ -21,6 +25,54 @@ export class Signatures extends Map<
       [...this.values()].map((s) => [s.signer, s.signature])
     )
     return [...byKey.values()]
+  }
+
+  /** Add the signature of a Hive transaction */
+  addForHive(
+    digest: Uint8Array,
+    operator: string,
+    signature: string
+  ): SignatureResult {
+    const signer = operators.get(operator)?.publicKey
+    // Recovering a key is slow so do every other check first
+    if (!signer || this.has(operator)) {
+      return 'ignored'
+    }
+    const valid = verifyHiveSignature(signature, digest, signer)
+    if (!valid) {
+      return 'invalid'
+    }
+    this.set(operator, { signer, signature: valid })
+    return 'added'
+  }
+
+  /**
+   * Add the signature of a message for a contract - throws on RPC errors.
+   * The Hive key of an operator can differ from the signer in the contract
+   */
+  async addForChain(
+    chain: ChainService,
+    msgHash: string,
+    operator: string,
+    signature: string
+  ): Promise<SignatureResult> {
+    const signers = await chain.getSigners()
+    // Recovering an address is slow so do every other check first
+    if (
+      this.has(operator) ||
+      !signers.some(([username]) => username === operator)
+    ) {
+      return 'ignored'
+    }
+    const recovered = chain.recoverSignature(msgHash, signature)
+    if (
+      !recovered ||
+      !signers.some(([u, a]) => u === operator && a === recovered.signer)
+    ) {
+      return 'invalid'
+    }
+    this.set(operator, recovered)
+    return 'added'
   }
 
   /** Drop the signatures of removed operators and replaced keys */

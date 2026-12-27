@@ -1,8 +1,7 @@
 import { ethers } from 'ethers'
 import { ChainService } from '@/types/chain.types'
 import { TransferBody } from '@/types/hive.types'
-import { SignatureResult, Signatures } from './Signatures'
-import { verifyChainSignature } from './verifyChainSignature'
+import { Signatures } from './Signatures'
 
 /** A deposit on Hive which the user can claim on another chain */
 export class Wrap {
@@ -37,19 +36,8 @@ export class Wrap {
   }
 
   /** Verify the signature and add it - throws on RPC errors */
-  async addSignature(
-    operator: string,
-    signature: string
-  ): Promise<SignatureResult> {
-    if (this.signatures.has(operator)) {
-      return 'ignored'
-    }
-    return verifyChainSignature(
-      this.chain,
-      this.msgHash,
-      signature,
-      operator,
-      this.signatures
-    )
+  addSignature(operator: string, signature: string) {
+    const { chain, msgHash } = this
+    return this.signatures.addForChain(chain, msgHash, operator, signature)
   }
 }
