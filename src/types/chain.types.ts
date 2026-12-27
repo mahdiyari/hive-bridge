@@ -48,6 +48,8 @@ export interface ChainService {
   logIndexFromBlock: number
   /** Infinity until it is known */
   multisigThreshold: number
+  /** As of the last poll, isPaused() asks now */
+  paused?: boolean
   name: ChainName
   symbol: 'HIVE' | 'HBD'
 }

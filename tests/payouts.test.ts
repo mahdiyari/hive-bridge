@@ -232,6 +232,21 @@ test('a new signer of the contract signs the wraps which are already pending', a
   assert.equal(wrap.signatures.list[0], key.sign(wrap.msgHash).serialized)
 })
 
+test('a burn is not signed while the contract is paused', async () => {
+  const warning = mock.method(logger, 'warning')
+  eth.views.paused = true
+  await until('the pause', () => addedChainServices.ETHHIVE.paused)
+  burn(29, 'alice')
+  eth.finalized += 1
+  const isHeld = ({ arguments: [label, error] }: { arguments: any[] }) =>
+    label.includes(txHash(29)) && error.message.includes('paused')
+  await until('two tries', () => warning.mock.calls.filter(isHeld).length > 1)
+  assert.equal(pendingUnwraps.getAllUnwraps().size + payouts().length, 0)
+  eth.views.paused = false
+  await until('the payout', () => payouts().length === 1)
+  warning.mock.restore()
+})
+
 test('F15: a burn from before the known history is not retried forever', async () => {
   const warning = mock.method(logger, 'warning')
   const detail = {

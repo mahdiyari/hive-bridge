@@ -47,6 +47,8 @@ export class EthereumService implements ChainService {
   private signers?: [username: string, address: string][]
   /** Nothing has enough signatures until it is known */
   multisigThreshold = Infinity
+  paused?: boolean
+  private isKeyWarned = false
   readonly logIndexFromBlock = config.eth.testing
     ? config.eth.sepolia.logIndexFromBlock
     : config.eth.mainnet.logIndexFromBlock
@@ -86,16 +88,46 @@ export class EthereumService implements ChainService {
     setTimeout(() => this.poll(), this.POLLING_INTERVAL)
   }
 
-  /** What the operators can change in the contract */
+  /**
+   * What the operators can change in the contract. Read it before the events, because
+   * the burns of a paused contract must wait
+   */
   private async readState() {
-    const [threshold] = await Promise.all([
+    const [threshold, paused, signers] = await Promise.all([
       this.read('multisigThreshold').then(Number),
+      this.isPaused(),
       this.readSigners(),
     ])
     if (threshold !== this.multisigThreshold) {
       logger.info(`w${this.symbol} needs ${threshold} signatures now`)
     }
     this.multisigThreshold = threshold
+    // Nothing to say about a contract which was never paused
+    if (paused !== (this.paused ?? false)) {
+      logger.warning(
+        `The contract of w${this.symbol} is ${paused ? '' : 'not '}paused now`
+      )
+    }
+    this.paused = paused
+    this.checkOurKey(signers)
+  }
+
+  /** Nothing else tells the operator that their signatures don't count */
+  private checkOurKey(signers: [username: string, address: string][]) {
+    const { username, activeKey } = config.hive.operator
+    if (!activeKey) {
+      return
+    }
+    const publicKey = PrivateKey.from(activeKey).createPublic().toString()
+    const address = this.toAddress(publicKey)
+    const isSigner = signers.some(([u, a]) => u === username && a === address)
+    // Once is enough, the state is read every minute
+    if (!isSigner && !this.isKeyWarned) {
+      logger.warning(
+        `${username} with the address ${address} is not a signer of the w${this.symbol} contract, so our signatures don't count there. The operators can change it with proposals`
+      )
+    }
+    this.isKeyWarned = !isSigner
   }
 
   /** Read the events of all the new blocks */
@@ -224,6 +256,7 @@ export class EthereumService implements ChainService {
     return signers
   }
 
+  /** Asks now, because a vote can come right after a pause or a restart */
   isPaused(): Promise<boolean> {
     return this.read('paused')
   }

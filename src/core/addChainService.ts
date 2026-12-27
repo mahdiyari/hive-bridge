@@ -93,6 +93,16 @@ export const addChainService = (
       logger.warning(`Unwrap ${id} is too old to know if it was paid`)
       return
     }
+    // The operators pause the contract when something is wrong. New burns are impossible
+    // then, and the ones from just before the pause wait here until it ends. Payouts
+    // which we already signed go on, and so do deposits, because the contract itself
+    // refuses their claims
+    if (chainService.paused) {
+      const error = new Error('payouts wait until the contract is not paused')
+      // Many burns can wait, and the log needs one line for each
+      delete error.stack
+      throw error
+    }
     // Validate account
     const targetUsername = res.username.toLowerCase()
     const account = isHiveUsername(targetUsername)

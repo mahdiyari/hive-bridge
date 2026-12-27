@@ -94,6 +94,7 @@ const getChainDetails = () =>
     symbol: chainService.symbol,
     contract: chainService.contractAddress,
     multisig_threshold: chainService.multisigThreshold,
+    paused: chainService.paused,
   }))
 
 /** The default one logs a stack trace for every bad URL, which can fill the disk */

@@ -253,4 +253,9 @@ test('F28: a signature which is useless now is not made', async () => {
   await until('the pause signed by us', () => signedByUs(pause))
   await wait(300)
   assert.ok(!signedByUs(unpause))
+  // The service never polled, like right after a restart. It must not stop the vote
+  eth.views.paused = true
+  const block = send('op1', 'ETHHIVE:start:unpause:null:0')
+  await until('the unpause', () => signedByUs(`ETHHIVE:unpause:null:${block}`))
+  eth.views.paused = false
 })

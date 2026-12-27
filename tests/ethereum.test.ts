@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { AddressInfo } from 'node:net'
 import { afterEach, mock, test } from 'node:test'
+import { ethers } from 'ethers'
 import { wrappedHive } from '@/blockchain/ethereum/contract'
 import { config } from '@/core/config'
 import {
   badGateway,
   EthMock,
   HiveMock,
+  keyOf,
   serve,
   speedUp,
   startMocks,
@@ -289,8 +291,9 @@ test('a start reads 7 days and says where it begins', async () => {
   burn(start)
   burn(start + 1)
   const { service, seen } = await follow(good, good, good)
-  // Nobody knows it yet
+  // Nobody knows them yet
   assert.equal(service.multisigThreshold, Infinity)
+  assert.equal(service.paused, undefined)
   await service.poll()
   assert.deepEqual(seen, [`in ${start + 1}`])
   const lines = info.mock.calls.map(({ arguments: args }) => args.join(' '))
@@ -319,9 +322,9 @@ test('an outage costs few requests, names the nodes and skips no burn', async ()
   burn(12_000)
   eth.finalized += 3000
   for (let i = 0; i < 10; i++) await service.poll()
-  // The two values of the contract, in every poll. The third node is not always asked
+  // The three values of the contract, in every poll. The third node is not always asked
   // until the end, because two errors decide
-  assert.ok(requests <= 60, `${requests} requests`)
+  assert.ok(requests <= 90, `${requests} requests`)
   assert.equal(service.lastPolledAt, readAt)
   assert.match(warnings()[0], /HIVE.*(127\.0\.0\.1:\d+: quota used up.*){2}/)
   assert.doesNotMatch(warnings().join(), /secret/)
@@ -335,8 +338,8 @@ test('an outage costs few requests, names the nodes and skips no burn', async ()
   }
   requests = 0
   for (let i = 0; i < 10; i++) await service.poll()
-  // The three other calls, and up to 12 ranges down to one block with its receipts
-  assert.ok(requests / 3 <= 10 * (3 + 12 + 1), `${requests / 3} requests`)
+  // The four other calls, and up to 12 ranges down to one block with its receipts
+  assert.ok(requests / 3 <= 10 * (4 + 12 + 1), `${requests / 3} requests`)
   assert.deepEqual(seen, [])
   eth.handler = real
   await service.poll()
@@ -363,6 +366,44 @@ test('blocks which are not finalized anymore are reported', async () => {
   assert.deepEqual([seen, late.seen], [['in 9990'], ['in 9990']])
   assert.equal(await late.service.hasMinted('abc', 0), false)
   eth.finalizedTime = finalizedTime
+})
+
+test('a pause is known before the first burn is handed over', async () => {
+  eth.views.paused = true
+  burn(9900)
+  const { service } = await follow(good, good, good)
+  const states: unknown[] = []
+  service.onUnwrap(() => void states.push(service.paused))
+  await service.poll()
+  assert.deepEqual(states, [true])
+  eth.views.paused = false
+  await service.poll()
+  assert.equal(service.paused, false)
+  assert.match(warnings()[0], /wHIVE is paused now/)
+  assert.match(warnings()[1], /wHIVE is not paused now/)
+})
+
+test('an operator whose key does not count is told once', async () => {
+  const { service } = await follow(good, good, good)
+  const addressOf = (name: string) =>
+    ethers.computeAddress(new ethers.SigningKey(keyOf(name).key))
+  const { operator } = config.hive
+  operator.username = 'op1'
+  operator.activeKey = keyOf('op1').toString()
+  eth.signers = [['op1', addressOf('op1')]]
+  await service.poll()
+  assert.deepEqual(warnings(), [])
+  // The address of another operator is not ours, and neither is an old one
+  eth.signers = [
+    ['op1', addressOf('old')],
+    ['op2', addressOf('op1')],
+  ]
+  await service.poll()
+  await service.poll()
+  assert.equal(warnings().length, 1)
+  assert.match(warnings()[0], new RegExp(`^op1 .*${addressOf('op1')} is not`))
+  operator.username = operator.activeKey = undefined
+  eth.signers = []
 })
 
 test('the claims are read together with the burns', async () => {

@@ -188,7 +188,10 @@ test('the fields which others read are still there', async () => {
       root,
       'version server_time uptime_ms chains chain_details multisig_threshold operators bridge_health last_polls stats config',
     ],
-    [root.chain_details[0], 'key chain symbol contract multisig_threshold'],
+    [
+      root.chain_details[0],
+      'key chain symbol contract multisig_threshold paused',
+    ],
     [root.operators[0], 'username status'],
     [
       root.stats,
