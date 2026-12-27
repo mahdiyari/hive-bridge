@@ -5,8 +5,8 @@ const username = z.string().min(3).max(16)
 const hiveSignature = z.string().length(130)
 
 /**
- * All the messages of the P2P network. beta.2 disconnects on a missing or unknown field,
- * type or value, so a change here needs a newer minimum version
+ * All the messages of the P2P network. A node ignores the types and fields which it doesn't
+ * know. Any other change here needs a newer minimum version
  */
 const MessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -30,8 +30,6 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('WRAP_SIGNATURES'),
     data: z.object({
-      // Nothing reads it, but beta.2 disconnects from who repeats another value
-      chainName: z.literal('ETH'),
       msgHash: z.string(),
       operators: z.array(z.string()).min(1).max(50),
       signatures: z.array(z.string()).min(1).max(50),
@@ -41,8 +39,8 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('HIVE_SIGNATURES'),
     data: z.object({
-      // The key of the unwrap - can have more than the hash
-      trxHash: z.string(),
+      /** Of getAttempt() */
+      key: z.string(),
       operators: z.array(username).min(1).max(50),
       signatures: z.array(hiveSignature).min(1).max(50),
     }),
@@ -71,7 +69,7 @@ const MessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('REQUEST_HIVE_SIGNATURES'),
-    data: z.object({ trxHash: z.string() }),
+    data: z.object({ key: z.string() }),
     private: z.literal(true),
   }),
   z.object({
@@ -90,7 +88,6 @@ const MessageSchema = z.discriminatedUnion('type', [
   }),
 ])
 
-// beta.2 also checks a hash, but the TLS connection already protects the message
 export const FullMessageSchema = z.intersection(
   MessageSchema,
   z.object({ timestamp: z.number().int() })

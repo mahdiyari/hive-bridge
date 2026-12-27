@@ -8,7 +8,6 @@ import { Peer, peers } from './Peers'
 import {
   isPrivateIP,
   isSameNetwork,
-  messageHash,
   normalizeIP,
 } from '@/utils/p2p.utils'
 import { logger } from '@/utils/logger'
@@ -65,7 +64,6 @@ class P2PNetwork {
 
   /** Send the message to all peers except the one which sent it to us */
   public sendMessage(message: Message | FullMessage, sender?: Peer) {
-    // Encode once, otherwise peers get different hashes of the same message
     const encodedMsg = encode(message)
     for (const peer of peers.getAllPeers()) {
       if (peer !== sender) {
@@ -263,7 +261,7 @@ class P2PNetwork {
     if (!peer) {
       throw new Error(`Already connected to ${peerId}`)
     }
-    // Signatures don't depend on the clock, but the heartbeats and beta.2 do
+    // Signatures don't depend on the clock, but the heartbeats do
     const offset = Math.abs(Date.now() - message.timestamp)
     if (known && offset > config.network.message.maxAgeMs) {
       logger.warning(
@@ -400,21 +398,16 @@ class P2PNetwork {
   }
 }
 
-/**
- * beta.2 disconnects on a wrong hash, so always make it from what we send. A repeated
- * message keeps its timestamp, so it has one hash everywhere and beta.2 repeats it once
- */
-const encode = (message: Message | FullMessage) => {
-  const full = { timestamp: Date.now(), ...message }
-  return JSON.stringify({ ...full, hash: messageHash(full) })
-}
+/** A repeated message keeps its timestamp */
+const encode = (message: Message | FullMessage) =>
+  JSON.stringify({ timestamp: Date.now(), ...message })
 
 /** Peers which share their address with others */
 const getPublicPeers = () => peers.getAllPeers().filter((p) => p.isPublic)
 
 /** Reject older versions after a breaking change */
 const checkVersion = (version: string) => {
-  if (!semver.gte(version, '1.0.0-beta.2')) {
+  if (!semver.gte(version, '1.0.0-beta.3')) {
     throw new Error(`Version ${version} is too old`)
   }
 }

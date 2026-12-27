@@ -53,12 +53,12 @@ test('F17: a re-encoded Hive signature does not block the payout', async () => {
     const signature = keyOf(name).sign(digest).customToString()
     // The attacker is first
     receive('HIVE_SIGNATURES', {
-      trxHash: txHash('f17'),
+      key: txHash('f17'),
       operators: [name],
       signatures: [highS(signature)],
     })
     receive('HIVE_SIGNATURES', {
-      trxHash: txHash('f17'),
+      key: txHash('f17'),
       operators: [name],
       signatures: [signature],
     })
@@ -85,7 +85,6 @@ test('F17: only signatures the contract accepts are stored and served', async ()
     const signature = ethKey(names[i]).sign(msgHash)
     expected.push(signature.serialized)
     receive('WRAP_SIGNATURES', {
-      chainName: 'ETH',
       msgHash,
       operators: [names[i]],
       signatures: [form(signature)],
@@ -138,12 +137,11 @@ test('F4: signatures of unknown operators cost no CPU', async () => {
   for (let i = 0; i < 20; i++) {
     const unknown = Array.from({ length: 20 }, (_, j) => `evil${j}`)
     receive('HIVE_SIGNATURES', {
-      trxHash: txHash('f4'),
+      key: txHash('f4'),
       operators: unknown,
       signatures: unknown.map(() => hiveSignature),
     })
     receive('WRAP_SIGNATURES', {
-      chainName: 'ETH',
       msgHash,
       operators: unknown,
       signatures: unknown.map(() => ethSignature),
@@ -161,12 +159,11 @@ test('F5: nothing is kept for unknown items', async () => {
   for (let i = 0; i < 20; i++) {
     const operators = Array(20).fill('op1')
     receive('HIVE_SIGNATURES', {
-      trxHash: `unknown${i}`,
+      key: `unknown${i}`,
       operators,
       signatures: Array(20).fill('00'.repeat(65)),
     })
     receive('WRAP_SIGNATURES', {
-      chainName: 'ETH',
       msgHash: `unknown${i}`,
       operators,
       signatures: Array(20).fill('0x'),
@@ -194,7 +191,6 @@ test('F39: one signature per operator and only of current signers', async (t) =>
   assert.equal(new Set(flood).size, 20)
   for (const signature of flood) {
     receive('WRAP_SIGNATURES', {
-      chainName: 'ETH',
       msgHash,
       operators: ['op1'],
       signatures: [signature],
@@ -204,7 +200,6 @@ test('F39: one signature per operator and only of current signers', async (t) =>
   assert.equal(await wrap.addSignature('op4', flood[0]), 'invalid')
   for (const name of ['op2', 'op3']) {
     receive('WRAP_SIGNATURES', {
-      chainName: 'ETH',
       msgHash,
       operators: [name],
       signatures: [ethKey(name).sign(msgHash).serialized],

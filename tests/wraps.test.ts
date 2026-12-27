@@ -117,7 +117,7 @@ test('a deposit is signed with its exact content, and only our signature is shar
   assert.deepEqual(signatures.list, [ours])
   const message = {
     type: 'WRAP_SIGNATURES',
-    data: { chainName: 'ETH', msgHash, operators: ['op1'], signatures: [ours] },
+    data: { msgHash, operators: ['op1'], signatures: [ours] },
     // Otherwise the peers don't repeat it
     private: false,
   }

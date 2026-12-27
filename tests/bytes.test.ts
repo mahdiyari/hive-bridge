@@ -10,7 +10,7 @@ await startMocks(new HiveMock(['op1'], 1), new EthMock())
 const { buildAccountUpdate, buildPayout } = await import('@/utils/hive.utils')
 const { addedChainServices } = await import('@/blockchain')
 
-test('F35: the bytes of an unwrap are the same as in 1.0.0-beta.2', async () => {
+test('F35: the bytes of an unwrap are the same in every version', async () => {
   const memo = 'ETH:0x' + 'ab'.repeat(32)
   const trx = await buildPayout(
     { to: 'alice', amount: '16.001 HIVE', memo },
@@ -19,7 +19,7 @@ test('F35: the bytes of an unwrap are the same as in 1.0.0-beta.2', async () => 
   assert.equal(trx.digest().txId, '591727b69d2cc161c0e0461c9275cc4bc843d616')
 })
 
-test('F35: the bytes of a signer change are the same as in 1.0.0-beta.2', async () => {
+test('F35: the bytes of a signer change are the same in every version', async () => {
   const active = {
     weight_threshold: 2,
     account_auths: ['a-b', 'a.bc', 'abc', 'bridge2', 'bridge5', 'z1'].map(
@@ -36,7 +36,7 @@ test('F35: the bytes of a signer change are the same as in 1.0.0-beta.2', async 
   assert.equal(trx.digest().txId, '7540b85141985e556b7085b9835afeb797b8c708')
 })
 
-test('the hashes are the same as in 1.0.0-beta.2 and in the contract', () => {
+test('the hashes are the same as in the contract', () => {
   const { ETHHIVE, ETHHBD } = addedChainServices
   const address = '0x' + '11'.repeat(20)
   const trxId = 'ab'.repeat(20)

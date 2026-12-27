@@ -34,9 +34,8 @@ const { peers } = await import('@/network/Peers')
 const { operators } = await import('@/network/Operators')
 const { pendingUnwraps } = await import('@/core/Unwraps')
 const { messageList } = await import('@/network/messageList')
-const { FullMessageSchema } = await import('@/network/zodSchemas')
 const { logger } = await import('@/utils/logger')
-const { checkPeerStatus, messageHash } = await import('@/utils/p2p.utils')
+const { checkPeerStatus } = await import('@/utils/p2p.utils')
 const { generateSelfSignedCert } = await import('@/utils/ssl.utils')
 const network = p2pNetwork as any
 
@@ -53,13 +52,8 @@ timers.restore()
 await until('operators', () => operators.size === 2)
 await until('the server', () => checkPeerStatus(`127.0.0.1:${PORT}`))
 
-const encode = (message: any, timestamp = Date.now()) => {
-  const full = { ...message, timestamp }
-  return JSON.stringify({
-    ...full,
-    hash: messageHash(full),
-  })
-}
+const encode = (message: any, timestamp = Date.now()) =>
+  JSON.stringify({ ...message, timestamp })
 const clients: WebSocket[] = []
 /** Connect to the node over a real socket */
 const connect = async (options: ClientOptions = {}) => {
@@ -76,7 +70,7 @@ const connect = async (options: ClientOptions = {}) => {
   ws.send(
     encode({
       type: 'HELLO',
-      data: { peerId, port: 7777, version: '1.0.0-beta.2' },
+      data: { peerId, port: 7777, version: '1.0.0-beta.3' },
       private: true,
     })
   )
@@ -117,7 +111,7 @@ const fakeConnection = (
   {
     type = 'HELLO',
     peerId = randomUUID() as string,
-    version = '1.0.0-beta.2',
+    version = '1.0.0-beta.3',
     clock = 0,
   } = {}
 ) => {
@@ -146,7 +140,7 @@ const pendingPayout = async (name: string) => {
   const message = (signed: [string, string][], isPrivate = false) => ({
     type: 'HIVE_SIGNATURES',
     data: {
-      trxHash,
+      key: trxHash,
       operators: signed.map(([operator]) => operator),
       signatures: signed.map(([, signature]) => signature),
     },
@@ -246,7 +240,7 @@ test('the handshake refuses everyone who should not be a peer', () => {
   for (const wrong of [
     { type: 'NEW_TYPE' },
     { type: 'REQUEST_PEERS' },
-    { version: '1.0.0-beta.1' },
+    { version: '1.0.0-beta.2' },
     { version: 'x' },
     { peerId: network.myId },
   ]) {
@@ -289,15 +283,13 @@ test('the node dials a peer and checks who answers', async (t) => {
     dial()
     const [ws] = await once(wss, 'connection')
     const [raw] = await once(ws, 'message')
-    const { hash, ...hello } = JSON.parse(raw.toString())
+    const hello = JSON.parse(raw.toString())
     assert.equal(hello.type, 'HELLO')
     assert.equal(hello.data.port, PORT)
-    // beta.2 disconnects on a wrong one
-    assert.equal(hash, messageHash(hello))
     const data = {
       peerId: randomUUID(),
       remoteId: remoteId ?? hello.data.peerId,
-      version: '1.0.0-beta.2',
+      version: '1.0.0-beta.3',
     }
     ws.send(encode({ type: 'HELLO_ACK', data, private: true }))
     return ws
@@ -416,11 +408,9 @@ test('peers ask for addresses and get the public ones of the others', async (t) 
   assert.equal(request.type, 'REQUEST_PEERS')
 })
 
-test('signatures count with any clock, but only recent and public ones are repeated', async () => {
+test('signatures count with any clock, and new public ones are repeated once', async () => {
   const [sender, other] = [await connect(), await connect()]
   for (const [name, seconds, isPrivate] of [
-    ['recent', -1, false],
-    // beta.2 closes the link of who sends these
     ['past', -60, false],
     ['future', 60, false],
     ['private', 0, true],
@@ -429,17 +419,12 @@ test('signatures count with any clock, but only recent and public ones are repea
     const signed = message([['op1', sign('op1')]], isPrivate)
     const timestamp = Date.now() + seconds * 1000
     other.messages.length = 0
-    // Only new ones are repeated, otherwise the peers repeat it to each other forever
+    // Otherwise the peers repeat it to each other forever
     sender.ws.send(encode(signed, timestamp))
     sender.ws.send(encode(signed, timestamp))
     await settle(sender, other)
     assert.deepEqual(signedBy(), ['op1'], name)
-    // With another timestamp beta.2 would repeat it once for every sender
-    assert.deepEqual(
-      signaturesIn(other.messages).map((m) => m.timestamp),
-      name === 'recent' ? [timestamp] : [],
-      name
-    )
+    assert.equal(signaturesIn(other.messages).length, isPrivate ? 0 : 1, name)
   }
   assert.deepEqual(signaturesIn(sender.messages), [])
 })
@@ -453,21 +438,8 @@ test('what a newer version adds is ignored without closing the link', async () =
   await settle(sender, other)
   assert.ok(isOpen(sender))
   assert.deepEqual(signedBy(), ['op1'])
-  // beta.2 closes the link of who sends an unknown field or a wrong hash
-  const [{ hash, timestamp, ...repeated }] = signaturesIn(other.messages)
+  const [{ timestamp, ...repeated }] = signaturesIn(other.messages)
   assert.deepEqual(repeated, known)
-  assert.equal(hash, messageHash({ ...known, timestamp }))
-})
-
-test('a chain which beta.2 does not know is refused', () => {
-  const isValid = (chainName: string) =>
-    FullMessageSchema.safeParse({
-      type: 'WRAP_SIGNATURES',
-      data: { chainName, msgHash: 'x', operators: ['x'], signatures: ['x'] },
-      private: false,
-      timestamp: 1,
-    }).success
-  assert.deepEqual(['ETH', 'X'].map(isValid), [true, false])
 })
 
 test('a message which is too big closes the link', async () => {
@@ -484,12 +456,12 @@ test('a request is answered only to who asked', async () => {
   asking.ws.send(
     encode({
       type: 'REQUEST_HIVE_SIGNATURES',
-      data: { trxHash },
+      data: { key: trxHash },
       private: true,
     })
   )
   await settle(asking, other)
-  const [{ hash, timestamp, ...answer }] = signaturesIn(asking.messages)
+  const [{ timestamp, ...answer }] = signaturesIn(asking.messages)
   assert.deepEqual(answer, message([['op1', signature]], true))
   assert.deepEqual(signaturesIn(other.messages), [])
 })
@@ -512,20 +484,6 @@ test('F5: a peer which does not read is removed', () => {
   ws.bufferedAmount = 2 * 1024 * 1024
   p2pNetwork.sendMessage({ type: 'REQUEST_PEERS', private: true })
   assert.equal(ws.readyState, 3)
-})
-
-test('F41: a message has the same hash for all peers', () => {
-  const connections = Array.from({ length: 18 }, (_, i) =>
-    fakeConnection(`203.0.113.${i}`)
-  )
-  for (let i = 0; i < 100; i++) {
-    connections.forEach(({ ws }) => (ws.sent.length = 0))
-    p2pNetwork.sendMessage({ type: 'REQUEST_PEERS', private: true })
-    assert.equal(
-      new Set(connections.map(({ ws }) => JSON.parse(ws.sent[0]).hash)).size,
-      1
-    )
-  }
 })
 
 test('F10: peer lists cannot cause a flood of connections', async () => {

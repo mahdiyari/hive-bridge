@@ -48,7 +48,6 @@ test('F2: malformed messages do not stop the node', async (t) => {
       'ff'.repeat(65),
     ]) {
       await receive('WRAP_SIGNATURES', {
-        chainName: 'ETH',
         msgHash,
         operators: [operator],
         signatures: [signature],
@@ -69,7 +68,6 @@ test('F2: malformed messages do not stop the node', async (t) => {
     throw new Error('RPC is down')
   })
   await receive('WRAP_SIGNATURES', {
-    chainName: 'ETH',
     msgHash,
     operators: ['op1'],
     signatures: ['0x'],

@@ -37,7 +37,7 @@ const [sender, other] = [link('sender'), link('other')]
 const receive = (message: any) =>
   (p2pNetwork as any).handleMessage(message, sender.peer)
 
-// beta.2 has the keys in this order too
+// All versions must have the keys in this order
 const digestOf = ({ operator, peerId, timestamp }: any) =>
   sha256String(
     `{"operator":"${operator}","peerId":"${peerId}","timestamp":${timestamp}}`

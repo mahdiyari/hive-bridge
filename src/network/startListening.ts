@@ -5,7 +5,6 @@ import { SignatureResult } from '../core/Signatures'
 import { Peer } from './Peers'
 import { validateHeartbeat } from './heartbeat'
 import { messageList } from './messageList'
-import { config } from '@/core/config'
 import { proposals } from '@/governance/Governance'
 import { FullMessage } from './zodSchemas'
 
@@ -27,7 +26,7 @@ export const startListening = () => {
       )
     } else if (type === 'HIVE_SIGNATURES') {
       // Received a Hive signature from peers for pendingUnwraps
-      const { trxHash: key, operators, signatures } = message.data
+      const { key, operators, signatures } = message.data
       const unwrap = pendingUnwraps.getUnwrap(key)
       if (unwrap) {
         await addSignatures(
@@ -39,7 +38,7 @@ export const startListening = () => {
         )
       }
     } else if (type === 'REQUEST_HIVE_SIGNATURES') {
-      const { trxHash: key } = message.data
+      const { key } = message.data
       const unwrap = pendingUnwraps.getUnwrap(key)
       if (unwrap) {
         messageList.HIVE_SIGNATURES(key, unwrap.signatures, sender.ws)
@@ -97,7 +96,7 @@ const addSignatures = async (
     signature: string
   ) => SignatureResult | Promise<SignatureResult>
 ) => {
-  // Checks are slow, and no version lists an operator twice
+  // Checks are slow, and an honest node lists every operator once
   if (
     operators.length !== signatures.length ||
     new Set(operators).size !== operators.length
@@ -113,13 +112,9 @@ const addSignatures = async (
     }
     allAdded &&= result === 'added'
   }
-  // beta.2 disconnects when the timestamp is more than maxAgeMs away from its clock
-  const isFresh =
-    Math.abs(Date.now() - message.timestamp) <
-    config.network.message.maxAgeMs / 2
   // Peers would penalize us for an invalid one, and the ones we already had are not
   // checked. Who misses a signature because of that asks for it
-  if (allAdded && isFresh && !message.private) {
+  if (allAdded && !message.private) {
     p2pNetwork.sendMessage(message, sender)
   }
 }

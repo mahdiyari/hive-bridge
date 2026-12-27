@@ -1,5 +1,5 @@
 import { sha256 } from '@noble/hashes/sha2.js'
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import { utf8ToBytes } from '@noble/hashes/utils.js'
 import axios from 'axios'
 import { Agent } from 'https'
 import { BlockList, isIPv6 } from 'net'
@@ -24,31 +24,6 @@ export const checkPeerStatus = async (
     return false
   }
 }
-
-/** Deterministic JSON serialization for hashing (object keys sorted recursively) */
-const canonicalJsonStringify = (value: unknown): string => {
-  const normalize = (input: unknown): unknown => {
-    if (Array.isArray(input)) {
-      return input.map(normalize)
-    }
-    if (input && typeof input === 'object') {
-      const obj = input as Record<string, unknown>
-      const sortedKeys = Object.keys(obj).sort()
-      const normalized: Record<string, unknown> = {}
-      for (const key of sortedKeys) {
-        normalized[key] = normalize(obj[key])
-      }
-      return normalized
-    }
-    return input
-  }
-
-  return JSON.stringify(normalize(value))
-}
-
-/** Return first 16 hex of sha256 hash of a message */
-export const messageHash = (message: object) =>
-  bytesToHex(sha256String(canonicalJsonStringify(message))).substring(0, 16)
 
 export const sha256String = (data: string) => sha256(utf8ToBytes(data))
 
