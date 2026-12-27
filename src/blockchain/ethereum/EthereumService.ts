@@ -32,6 +32,8 @@ export class EthereumService implements ChainService {
   private readonly MAX_RANGE = 1000 // Blocks per request, some nodes reject more
   /** The newest finalized block is normally 13 to 20 minutes old */
   private readonly MAX_FINALITY_AGE = 40 * 60_000
+  /** In a long read. Between two reads the state is always asked again */
+  private readonly MAX_STATE_AGE = 60_000
   // Burns before this are ignored when the node starts - each block is ~12s
   private readonly historyDepth = config.general.wrapCutoff / 12_000
   private readonly network = config.eth.testing
@@ -49,6 +51,7 @@ export class EthereumService implements ChainService {
   /** Nothing has enough signatures until it is known */
   multisigThreshold = Infinity
   paused?: boolean
+  private stateReadAt = 0
   private isKeyWarned = false
   readonly logIndexFromBlock = this.network.logIndexFromBlock
   readonly name: ChainName = 'ETH'
@@ -110,6 +113,7 @@ export class EthereumService implements ChainService {
       )
     }
     this.paused = paused
+    this.stateReadAt = Date.now()
     this.checkOurKey(signers)
   }
 
@@ -143,6 +147,11 @@ export class EthereumService implements ChainService {
     while (this.lastPolledBlock < number) {
       const from = this.lastPolledBlock + 1
       await this.readRange(from, Math.min(number, from + this.MAX_RANGE - 1))
+      // Bad nodes can make this take hours, and a pause must not wait for the end. Here
+      // and not in readRange(), where an error would throw away the splits
+      if (Date.now() - this.stateReadAt > this.MAX_STATE_AGE) {
+        await this.readState()
+      }
     }
     this.firstRead.resolve()
     // The nodes can agree and still be far behind, so this is not up to date
@@ -236,8 +245,9 @@ export class EthereumService implements ChainService {
 
   /**
    * True once the claim of a deposit is final, about 15 minutes after it. The first read
-   * goes back as far as a deposit can be claimed. Before the end of it "no" would be a
-   * guess, and then the node signs all the old deposits again after every start
+   * goes back 7 days, and older deposits are not offered anymore. Before the end of it
+   * "no" would be a guess, and then the node signs all the old deposits again after
+   * every start
    */
   async hasMinted(trxId: string, opInTrx: number) {
     await this.firstRead.promise
@@ -322,7 +332,7 @@ export class EthereumService implements ChainService {
     return ethers.computeAddress(hexPubKey)
   }
 
-  /** Hash wrap;address;amount;trx_id;op_in_trx;contract */
+  /** Hash wrap;address;amount;trx_id;op_in_trx;contract;chain_id */
   hashWrapMsg(address: string, amount: number, trxId: string, opInTrx: number) {
     // https://github.com/mahdiyari/hive-bridge-eth/blob/0294e02ef8f621ab48e8d7ecf7ac3d88254dd5ed/contracts/WrappedHive.sol#L283
     return this.hasher(
@@ -335,7 +345,7 @@ export class EthereumService implements ChainService {
   }
 
   hashUpdateMultisigThresholdMsg(newThreshold: number, nonce: number) {
-    // updateMultisigThreshold;{newThreshold};{nonceUpdateThreshold};{contract}
+    // updateMultisigThreshold;{newThreshold};{nonceUpdateThreshold};{contract};{chainId}
     return this.hasher(
       ['string', 'updateMultisigThreshold'],
       ['uint8', newThreshold],
@@ -343,7 +353,7 @@ export class EthereumService implements ChainService {
     )
   }
   hashAddSignerMsg(username: string, address: string, nonce: number) {
-    // addSigner;{addr};{username};{nonceAddSigner};{contract}
+    // addSigner;{addr};{username};{nonceAddSigner};{contract};{chainId}
     return this.hasher(
       ['string', 'addSigner'],
       ['address', address],
@@ -352,7 +362,7 @@ export class EthereumService implements ChainService {
     )
   }
   hashRemoveSignerMsg(address: string, nonce: number) {
-    // removeSigner;{addr};{nonceRemoveSigner};{contract}
+    // removeSigner;{addr};{nonceRemoveSigner};{contract};{chainId}
     return this.hasher(
       ['string', 'removeSigner'],
       ['address', address],
@@ -360,11 +370,11 @@ export class EthereumService implements ChainService {
     )
   }
   hashPauseMsg(nonce: number) {
-    // pause;{noncePause};{contract}
+    // pause;{noncePause};{contract};{chainId}
     return this.hasher(['string', 'pause'], ['uint256', nonce])
   }
   hashUnPauseMsg(nonce: number) {
-    // unpause;{nonceUnpause};{contract}
+    // unpause;{nonceUnpause};{contract};{chainId}
     return this.hasher(['string', 'unpause'], ['uint256', nonce])
   }
 

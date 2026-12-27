@@ -17,7 +17,7 @@ export const wrappedHive = new ethers.Interface([
 
 const EVENTS = ['Unwrap', 'Wrap'].map((e) => wrappedHive.getEvent(e)!.topicHash)
 
-/** A full block of burns has up to 40 MB and needs some seconds */
+/** For a single block. Full of burns it has up to 40 MB and needs some seconds */
 const BIG_ANSWER = { timeout: 15_000, maxContentLength: 100_000_000 }
 
 /** The events of a contract in some blocks as one node shows them, which can be wrong */
@@ -28,7 +28,9 @@ export const getContractLogs = async (
   to: number,
   signal: AbortSignal
 ) => {
-  const options = { ...BIG_ANSWER, signal }
+  // A bigger range is split after an error. With a silent node every split waits for the
+  // time limit, and with the long one a first read could take hours
+  const options = from === to ? { ...BIG_ANSWER, signal } : { signal }
   const [fromBlock, toBlock] = [from, to].map(ethers.toQuantity)
   const filter = { address, topics: [EVENTS], fromBlock, toBlock }
   const logs: any[] = await callNode(

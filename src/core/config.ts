@@ -68,10 +68,11 @@ export const config = {
   },
   eth: {
     testing: true,
-    // Nodes must have the events of the last 8 days, and a blockTimestamp in each of them
-    // (Geth 1.16, Nethermind 1.35, Besu 25.11, Erigon 3.2.2 or newer). Without that they
-    // don't count. If they allow less than 1000 blocks per request then the start needs
-    // more requests
+    // Nodes must:
+    // - have the events of the last 8 days
+    // - allow at least 1,000 blocks per request. With less a start can take hours
+    // - have a blockTimestamp in the events (Geth 1.16, Nethermind 1.35, Besu 25.11,
+    //   Erigon 3.2.2 or newer)
     // Testing on sepolia
     sepolia: {
       chainId: 11155111,
@@ -82,7 +83,8 @@ export const config = {
       // Burns from this block have the log index in their Hive memo. All operators
       // must upgrade before it, so set it to about two weeks after the release
       logIndexFromBlock: 12_506_000,
-      // The majority must agree
+      // The majority must agree. The one of pocket sometimes refuses requests or old
+      // blocks, but the other free ones refuse much more or allow only 100 blocks
       nodes: ethNodes ?? [
         'https://sepolia.gateway.tenderly.co',
         'https://eth-sepolia-testnet.api.pocket.network',
