@@ -40,12 +40,12 @@ test('F35: the bytes of a signer change are the same as in 1.0.0-beta.2', async 
   assert.equal(trx.digest().txId, '7540b85141985e556b7085b9835afeb797b8c708')
 })
 
-test('the hashes are the same as in 1.0.0-beta.2 and in the contract', async () => {
+test('the hashes are the same as in 1.0.0-beta.2 and in the contract', () => {
   const { ETHHIVE, ETHHBD } = addedChainServices
   const address = '0x' + '11'.repeat(20)
   const trxId = 'ab'.repeat(20)
   assert.deepEqual(
-    await Promise.all([
+    [
       ETHHIVE.hashWrapMsg(address, 16001, trxId, 3),
       ETHHBD.hashWrapMsg(address, 16001, trxId, 3),
       ETHHBD.hashAddSignerMsg('alice', address, 7),
@@ -53,7 +53,7 @@ test('the hashes are the same as in 1.0.0-beta.2 and in the contract', async () 
       ETHHBD.hashUpdateMultisigThresholdMsg(3, 7),
       ETHHBD.hashPauseMsg(7),
       ETHHBD.hashUnPauseMsg(7),
-    ]),
+    ],
     [
       '0x9afac8189c2b6c354b5bc39254f160061065157167b4b25fae28ec2df221c689',
       '0xbc1200a69d748b51cfe5fdc79ee32069f9e375f2c4f9caba69d29bd865edb419',

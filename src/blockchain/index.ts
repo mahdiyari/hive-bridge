@@ -1,25 +1,12 @@
-import { isAddress } from 'ethers'
 import { config } from '@/core/config'
 import { EthereumService } from './ethereum/EthereumService'
 
-const contracts = config.eth.testing
-  ? config.eth.sepolia.contract
-  : config.eth.mainnet.contract
-const HIVE_ETH_CONTRACT = contracts.hive
-const HBD_ETH_CONTRACT = contracts.hbd
-
-if (!isAddress(HIVE_ETH_CONTRACT)) {
-  throw new Error('Missing contract address for wHIVE')
-}
-if (!isAddress(HBD_ETH_CONTRACT)) {
-  throw new Error('Missing contract address for wHBD')
-}
-
-const erc20HIVE = new EthereumService(HIVE_ETH_CONTRACT, 'HIVE')
-const erc20HBD = new EthereumService(HBD_ETH_CONTRACT, 'HBD')
+const { hive, hbd } = (
+  config.eth.testing ? config.eth.sepolia : config.eth.mainnet
+).contract
 
 // Add all chain services here (except HiveService)
 export const addedChainServices = {
-  ETHHIVE: erc20HIVE,
-  ETHHBD: erc20HBD,
+  ETHHIVE: new EthereumService(hive, 'HIVE'),
+  ETHHBD: new EthereumService(hbd, 'HBD'),
 }

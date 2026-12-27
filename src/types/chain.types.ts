@@ -18,18 +18,11 @@ export interface ChainService {
   signMsgHash(msgHash: string): Promise<string>
   isAddress(address: string): boolean
   toAddress(publicKey: string): string
-  hashUpdateMultisigThresholdMsg(
-    newThreshold: number,
-    nonce: number
-  ): Promise<string>
-  hashAddSignerMsg(
-    username: string,
-    address: string,
-    nonce: number
-  ): Promise<string>
-  hashRemoveSignerMsg(address: string, nonce: number): Promise<string>
-  hashPauseMsg(nonce: number): Promise<string>
-  hashUnPauseMsg(nonce: number): Promise<string>
+  hashUpdateMultisigThresholdMsg(newThreshold: number, nonce: number): string
+  hashAddSignerMsg(username: string, address: string, nonce: number): string
+  hashRemoveSignerMsg(address: string, nonce: number): string
+  hashPauseMsg(nonce: number): string
+  hashUnPauseMsg(nonce: number): string
   /** Returns undefined for a badly formatted signature */
   recoverSignature(
     msgHash: string,

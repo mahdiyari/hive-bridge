@@ -230,7 +230,7 @@ test('F29: votes and removals use the signers of the contract', async () => {
     'ETHHIVE:start:update-threshold:4:0'
   )}`
   await until('the threshold signed by us', () => signedByUs(all))
-  const msgHash = await service.hashRemoveSignerMsg(old[1], 0)
+  const msgHash = service.hashRemoveSignerMsg(old[1], 0)
   assert.equal((get(exact) as any).msgHash, msgHash)
   // The Hive key of op3 is not the signer in the contract
   const sign = (name: string) =>

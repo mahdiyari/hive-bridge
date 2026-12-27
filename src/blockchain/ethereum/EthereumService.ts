@@ -34,9 +34,10 @@ export class EthereumService implements ChainService {
   private readonly MAX_FINALITY_AGE = 40 * 60_000
   // Burns before this are ignored when the node starts - each block is ~12s
   private readonly historyDepth = config.general.wrapCutoff / 12_000
-  private readonly nodes = config.eth.testing
-    ? config.eth.sepolia.nodes
-    : config.eth.mainnet.nodes
+  private readonly network = config.eth.testing
+    ? config.eth.sepolia
+    : config.eth.mainnet
+  private readonly nodes = this.network.nodes
   private readonly event = new EventTarget()
   /** The events are read until here - 0 before the first read */
   private lastPolledBlock = 0
@@ -49,10 +50,7 @@ export class EthereumService implements ChainService {
   multisigThreshold = Infinity
   paused?: boolean
   private isKeyWarned = false
-  readonly logIndexFromBlock = config.eth.testing
-    ? config.eth.sepolia.logIndexFromBlock
-    : config.eth.mainnet.logIndexFromBlock
-  readonly chainId = config.eth.testing ? 0xaa36a7 : 0x1
+  readonly logIndexFromBlock = this.network.logIndexFromBlock
   readonly name: ChainName = 'ETH'
 
   /** Takes either wHIVE or wHBD contract address - Both contracts should be identical */
@@ -60,6 +58,9 @@ export class EthereumService implements ChainService {
     readonly contractAddress: string,
     readonly symbol: 'HIVE' | 'HBD'
   ) {
+    if (!ethers.isAddress(contractAddress)) {
+      throw new Error(`Missing contract address for w${symbol}`)
+    }
     if (!config.eth.testing && this.nodes.length < 3) {
       throw new Error('At least 3 Ethereum nodes are required')
     }
@@ -333,7 +334,7 @@ export class EthereumService implements ChainService {
     )
   }
 
-  async hashUpdateMultisigThresholdMsg(newThreshold: number, nonce: number) {
+  hashUpdateMultisigThresholdMsg(newThreshold: number, nonce: number) {
     // updateMultisigThreshold;{newThreshold};{nonceUpdateThreshold};{contract}
     return this.hasher(
       ['string', 'updateMultisigThreshold'],
@@ -341,7 +342,7 @@ export class EthereumService implements ChainService {
       ['uint256', nonce]
     )
   }
-  async hashAddSignerMsg(username: string, address: string, nonce: number) {
+  hashAddSignerMsg(username: string, address: string, nonce: number) {
     // addSigner;{addr};{username};{nonceAddSigner};{contract}
     return this.hasher(
       ['string', 'addSigner'],
@@ -350,7 +351,7 @@ export class EthereumService implements ChainService {
       ['uint256', nonce]
     )
   }
-  async hashRemoveSignerMsg(address: string, nonce: number) {
+  hashRemoveSignerMsg(address: string, nonce: number) {
     // removeSigner;{addr};{nonceRemoveSigner};{contract}
     return this.hasher(
       ['string', 'removeSigner'],
@@ -358,36 +359,29 @@ export class EthereumService implements ChainService {
       ['uint256', nonce]
     )
   }
-  async hashPauseMsg(nonce: number) {
+  hashPauseMsg(nonce: number) {
     // pause;{noncePause};{contract}
     return this.hasher(['string', 'pause'], ['uint256', nonce])
   }
-  async hashUnPauseMsg(nonce: number) {
+  hashUnPauseMsg(nonce: number) {
     // unpause;{nonceUnpause};{contract}
     return this.hasher(['string', 'unpause'], ['uint256', nonce])
   }
 
   /**
-   * Keccak256 hash the inputs with added ; delimiter in between
-   * - e.g. hasher(['address', '0x123'], ['uint256', 67])
-   * - Includes contract address and chain id
+   * Keccak256 hash of the values with a ; between them, like in the contract.
+   * The last two are always the contract address and the chain id
    */
-  private hasher(...typeValuePairs: [string, string | number][]) {
-    const types: string[] = []
-    const values: Array<string | number> = []
-    typeValuePairs.forEach(([type, value]) => {
-      types.push(type)
-      values.push(value)
-      types.push('string')
-      values.push(';')
-    })
-    // Contract address and chain id are common
-    types.push('address')
-    values.push(this.contractAddress)
-    types.push('string')
-    values.push(';')
-    types.push('uint256')
-    values.push(this.chainId)
-    return ethers.keccak256(ethers.solidityPacked(types, values))
+  private hasher(...values: [type: string, value: string | number][]) {
+    const parts: typeof values = [
+      ...values,
+      ['address', this.contractAddress],
+      ['uint256', this.network.chainId],
+    ]
+    return ethers.solidityPackedKeccak256(
+      // No ; after the last one
+      parts.flatMap(([type]) => [type, 'string']).slice(0, -1),
+      parts.flatMap(([, value]) => [value, ';']).slice(0, -1)
+    )
   }
 }

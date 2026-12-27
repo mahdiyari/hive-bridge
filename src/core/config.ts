@@ -74,6 +74,7 @@ export const config = {
     // more requests
     // Testing on sepolia
     sepolia: {
+      chainId: 11155111,
       contract: {
         hive: '0xc27F641264023eEBfE100F43A6BDA1B5546d8cd2',
         hbd: '0x88A8BFef536594416dE82A75e6E9be7c27dF39d8',
@@ -89,6 +90,7 @@ export const config = {
       ],
     },
     mainnet: {
+      chainId: 1,
       contract: {
         hive: '0x0000',
         hbd: '0x0000',
