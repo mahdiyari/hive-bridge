@@ -44,9 +44,10 @@ const sendWraps = (
   res: Response,
   matches: (data: Wrap['data']) => boolean
 ) => {
-  const wraps = [...pendingWraps.getAllPendingWraps().values()].filter(
-    ({ data }) => matches(data)
-  )
+  const wraps = [...pendingWraps.getAllPendingWraps().values()]
+    .filter(({ data }) => matches(data))
+    // The two contracts are read separately, so they are not in order
+    .sort((a, b) => a.timestamp - b.timestamp)
   res.json(
     paginate(req, res, wraps).map((wrap) => ({
       msgHash: wrap.msgHash,

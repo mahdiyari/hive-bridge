@@ -116,7 +116,9 @@ test('a bad request is answered with JSON and only our own errors are logged', a
 
 test('the lists of wraps have pages, the newest first', async () => {
   const address = '0x' + 'ab'.repeat(20)
-  for (const i of [1, 2, 3]) {
+  // The other contract can be read first
+  const now = Date.now()
+  for (const i of [2, 1, 3]) {
     await pendingWraps.addNewWrap(
       'ETH',
       'HIVE',
@@ -127,7 +129,7 @@ test('the lists of wraps have pages, the newest first', async () => {
       0,
       'alice',
       ethers.id(`hash${i}`),
-      Date.now()
+      now + i
     )
   }
   const page = async (path: string) => {

@@ -34,7 +34,9 @@ export class HiveService {
     (node) => new NodeHistory(node)
   )
   private readonly majority = majority(config.hive.nodes)
-  private readonly genesisBlock = config.hive.genesis
+  private readonly genesisBlock = (
+    config.eth.testing ? config.eth.sepolia : config.eth.mainnet
+  ).contract.genesis
   /** The nodes know all the payouts after this time */
   // One more day because the payout of a burn can't be older than the burn, but
   // the age of a burn is only estimated from its block number
@@ -49,6 +51,10 @@ export class HiveService {
   constructor() {
     if (!config.eth.testing && this.nodes.length < 3) {
       throw new Error('At least 3 Hive nodes are required')
+    }
+    // Otherwise it would drop every deposit without a word
+    if (this.genesisBlock === Infinity) {
+      throw new Error('Missing genesis beside the contract addresses')
     }
   }
 
