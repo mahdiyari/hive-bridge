@@ -44,6 +44,7 @@ export class EthereumService implements ChainService {
   /** The events are read until here - 0 before the first read */
   private lastPolledBlock = 0
   lastPolledAt = 0
+  claimsSince = Infinity
   /** trx_id:op_in_trx of the claimed deposits. Only the operators can add one */
   private readonly minted: Set<string> = new Set()
   private readonly firstRead = Promise.withResolvers<void>()
@@ -141,6 +142,8 @@ export class EthereumService implements ChainService {
     const { number, time } = await this.getFinalizedBlock()
     if (!this.lastPolledBlock) {
       this.lastPolledBlock = Math.max(0, number - this.historyDepth)
+      // The block above is at least this old, because blocks are never less than 12s apart
+      this.claimsSince = time - config.general.wrapCutoff
       logger.info(
         `Reading the claims and burns of w${this.symbol} after block ${this.lastPolledBlock}, about 7 days ago. See the README about older deposits and burns which are still open`
       )

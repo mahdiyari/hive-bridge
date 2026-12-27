@@ -31,8 +31,9 @@ const deposit = (amount: string, agoMs = 0) => {
   return hive.history.at(-1)![1]
 }
 // The mock needs the oldest ones first
-const tooOld = deposit('20.000 HIVE', 7.01 * DAY)
-const old = deposit('21.000 HIVE', 6.99 * DAY)
+const tooOld = deposit('20.000 HIVE', 7.02 * DAY)
+// The claims are known until 7 days before the newest finalized block
+const old = deposit('21.000 HIVE', 7.005 * DAY)
 // The contract of HBD was replaced
 const claimedBefore = deposit('20.000 HBD', 6 * DAY)
 const firstOfNew = deposit('21.000 HBD', 5 * DAY)
@@ -43,8 +44,10 @@ await startMocks(hive, eth, 'op1')
 const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
 const { addChainService } = await import('@/core/addChainService')
+const { Wrap } = await import('@/core/Wrap')
 const { pendingWraps } = await import('@/core/Wraps')
 const { messageList } = await import('@/network/messageList')
+const { p2pNetwork } = await import('@/network/P2PNetwork')
 const { ETHHIVE, ETHHBD } = addedChainServices
 /** The first read of the contract waits until this */
 const read = Promise.withResolvers<void>()
@@ -53,7 +56,12 @@ eth.handler = async (method, params) => {
   if (method === 'eth_getLogs') await read.promise
   return answer(method, params)
 }
-const share = mock.method(messageList, 'WRAP_SIGNATURES')
+const send = mock.method(p2pNetwork, 'sendMessage')
+/** What we sent to all peers about the signatures of a wrap */
+const shared = (msgHash: string) =>
+  send.mock.calls
+    .map(({ arguments: [message] }) => message)
+    .filter((m) => m.type === 'WRAP_SIGNATURES' && m.data.msgHash === msgHash)
 const ask = mock.method(messageList, 'REQUEST_WRAP_SIGNATURES')
 addChainService(hiveService, ETHHIVE)
 addChainService(hiveService, ETHHBD)
@@ -107,11 +115,13 @@ test('a deposit is signed with its exact content, and only our signature is shar
   assert.equal(msgHash, ETHHIVE.hashWrapMsg(ADDRESS, 16_002, item.trx_id, 3))
   const ours = keys[0].sign(msgHash).serialized
   assert.deepEqual(signatures.list, [ours])
-  const shared = share.mock.calls
-    .map(({ arguments: args }) => args)
-    .filter(([hash]) => hash === msgHash)
-    .map(([, { operators, list }, ws]) => [operators, list, ws])
-  assert.deepEqual(shared, [[['op1'], [ours], undefined]])
+  const message = {
+    type: 'WRAP_SIGNATURES',
+    data: { chainName: 'ETH', msgHash, operators: ['op1'], signatures: [ours] },
+    // Otherwise the peers don't repeat it
+    private: false,
+  }
+  assert.deepEqual(shared(msgHash), [message])
 })
 
 test('we ask for signatures until there are enough, also after an error', async () => {
@@ -131,6 +141,7 @@ test('we ask for signatures until there are enough, also after an error', async 
 })
 
 test('a deposit which fails in every round does not hold up the others', async (t) => {
+  const other = deposit('25.000 HIVE')
   const bad = deposit('24.000 HIVE')
   const badHash = ETHHIVE.hashWrapMsg(ADDRESS, 24_000, bad.trx_id, 0)
   const real = ETHHIVE.signMsgHash.bind(ETHHIVE)
@@ -139,7 +150,11 @@ test('a deposit which fails in every round does not hold up the others', async (
     return real(hash)
   })
   await until('the error', () => sign.mock.callCount() > 0)
-  await signed(deposit('25.000 HIVE'))
+  const { signatures } = await signed(other)
+  // Not a new one anymore, so it comes after the bad one, which is newer
+  await wait(500)
+  signatures.clear()
+  await signed(other)
   assert.equal(find(bad)!.signatures.size, 0)
   sign.mock.restore()
   await signed(bad)
@@ -169,6 +184,43 @@ test('many deposits at once neither block the node nor flood the peers', async (
   sign.mock.restore()
 })
 
+test('a new deposit does not wait behind old ones without enough signatures', async (t) => {
+  const create = (trxId: string) =>
+    new Wrap(ETHHIVE, ADDRESS, 10_000, {
+      ...{ from: 'alice', to: 'bridge4', memo: '', amount: '10.000 HIVE' },
+      ...{ blockNum: 1, trxInBlock: 0, opInTrx: 0, timestamp: Date.now() },
+      trxId,
+    })
+  const wraps = ['a', 'b', 'c'].map(create)
+  const hashes = wraps.map(({ msgHash }) => msgHash)
+  // The test above left 100 which wait
+  const old = [...pendingWraps.getAllPendingWraps().values()]
+    .filter(({ signatures }) => signatures.size < 2)
+    .map(({ msgHash }) => msgHash)
+    // The newest first
+    .reverse()
+  // So a round takes much longer than the time until the second request
+  const hasMinted = ETHHIVE.hasMinted.bind(ETHHIVE)
+  t.mock.method(ETHHIVE, 'hasMinted', async (id: string, op: number) => {
+    await wait(10)
+    return hasMinted(id, op)
+  })
+  const asked: string[] = []
+  const add = () => wraps.forEach((wrap) => pendingWraps.addWrap(wrap))
+  ask.mock.mockImplementation((hash) => {
+    // They come at the start of a round
+    if (hash === old[0] && asked.length === 0) add()
+    if (hash === old[0] || asked.length > 0) asked.push(hash)
+  })
+  const count = () => asked.filter((hash) => hashes.includes(hash)).length
+  await until('the second requests', () => count() === 6)
+  ask.mock.restore()
+  // The newest first, because the others can be thousands
+  assert.deepEqual(asked.slice(1, 4), hashes.toReversed())
+  // Again before the end of the round, because the peers can find them after us
+  assert.ok(!asked.includes(old.at(-1)!))
+})
+
 test('deposits are also signed while the contract is paused', async () => {
   // The contract refuses the claims by itself, and after the pause users can claim at once
   eth.views.paused = true
@@ -180,12 +232,7 @@ test('deposits are also signed while the contract is paused', async () => {
 test('a new key signs again, and nothing is shared before the contract knows it', async () => {
   const wrap = find(old)!
   const { msgHash, signatures } = wrap
-  const shared = () =>
-    share.mock.calls
-      .map(({ arguments: args }) => args)
-      .filter(([hash]) => hash === msgHash)
-      .map(([, { list }]) => list)
-  const [before] = shared()
+  const [before] = shared(msgHash)
   // The contract still has another key of our operator
   const other = ethers.computeAddress(keyFor('other'))
   eth.signers = [
@@ -196,17 +243,25 @@ test('a new key signs again, and nothing is shared before the contract knows it'
   await wrap.addSignature('op2', keys[1].sign(msgHash).serialized)
   await wait(500)
   assert.deepEqual(signatures.operators, ['op2'])
-  assert.deepEqual(shared(), [before])
+  assert.deepEqual(shared(msgHash), [before])
   eth.signers = signers
   await until('our signature', () => signatures.has('op1'))
   // Not the one of op2, because peers which have it would not repeat the message
-  assert.deepEqual(shared(), [before, before])
+  assert.deepEqual(shared(msgHash), [before, before])
 })
 
 test('a deposit is offered until it is claimed, but not if the claims from its time are unknown', async () => {
   assert.ok(find(old))
   assert.equal(find(tooOld), undefined)
-  travel(30 * DAY)
+  // Hive is down for a month, and the clock doesn't matter because all the claims are known
+  const real = hive.handler
+  hive.handler = () => {
+    throw new Error('down')
+  }
   await wait(300)
+  const late = deposit('26.000 HIVE')
+  travel(30 * DAY)
+  hive.handler = real
+  await signed(late)
   assert.ok(find(old))
 })

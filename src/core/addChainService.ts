@@ -114,8 +114,7 @@ const addDeposit = async (chain: ChainService, transfer: TransferBody) => {
   // The signers are known after this too. If the signatures of peers had to wait for them,
   // then all of those would be verified at once and block the node
   const isClaimed = await chain.hasMinted(trxId, opInTrx)
-  const isTooOld = Date.now() - timestamp > config.general.wrapCutoff
-  if (!isClaimed && !isTooOld) {
+  if (!isClaimed && timestamp >= chain.claimsSince) {
     pendingWraps.addWrap(new Wrap(chain, address, amount, transfer))
   }
 }
