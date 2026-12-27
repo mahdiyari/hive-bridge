@@ -11,6 +11,7 @@ import {
   EthMock,
   HiveMock,
   keyOf,
+  noCredits,
   serve,
   speedUp,
   startMocks,
@@ -463,6 +464,38 @@ test('the biggest burn is first, also when it is the last one', async () => {
   const id = `${txHash(2000)}:2000`
   await until('the big one', () => signed.includes(id))
   assert.ok(signed.length < 150, `after ${signed.length} others`)
+})
+
+test('the biggest burn gets the first resource credits of the treasury', async () => {
+  const warning = mock.method(logger, 'warning')
+  let credits = 0
+  const tried: string[] = []
+  hive.handler = (method, params) => {
+    if (method.endsWith('broadcast_transaction')) {
+      const { amount } = params[0].operations[0][1]
+      tried.push(amount)
+      if (credits-- < 1) {
+        throw new Error(noCredits(tried.length))
+      }
+    }
+    return real(method, params)
+  }
+  burn(33, 'alice', { amount: 1n })
+  burn(34, 'alice', { amount: 5000n })
+  burn(35, 'alice', { amount: 2n })
+  eth.finalized += 1
+  await until('many rounds', () => tried.length > 60)
+  // The first round can have only a part of them
+  assert.deepEqual(new Set(tried.slice(-30)), new Set(['5.000 HIVE']))
+  const big = pending().find(({ amount }) => amount === '5.000 HIVE')!
+  assert.match(big.status, /^Account: bridge4 has \d+ RC, needs/)
+  const lines = warning.mock.calls.filter((c) => inspect(c).includes(big.id))
+  assert.equal(lines.length, 1)
+  credits = 1
+  await until('the first payout', () => payouts().length === 1)
+  assert.deepEqual(memos(), [`ETH:${txHash(34)}:34`])
+  credits = Infinity
+  await until('the others', () => payouts().length === 3)
 })
 
 test('a payout which Hive refuses does not hold back the smaller ones', async () => {

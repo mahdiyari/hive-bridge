@@ -8,6 +8,7 @@ import {
   EthMock,
   HiveMock,
   keyOf,
+  noCredits,
   serve,
   startMocks,
   until,
@@ -17,7 +18,7 @@ const hive = new HiveMock(['op1', 'op2'], 2, ['alice'])
 await startMocks(hive, new EthMock())
 
 const { HiveService } = await import('@/blockchain/hive/HiveService')
-const { broadcast, buildPayout, getAccount } = await import(
+const { broadcast, buildPayout, getAccount, NoCreditsError } = await import(
   '@/utils/hive.utils'
 )
 const { callNode } = await import('@/utils/rpc.utils')
@@ -142,6 +143,30 @@ test('a broadcast needs one good node, and a second time is not an error', async
     assert.doesNotMatch(inspect(e, { depth: 9 }), /secret/)
     return true
   })
+})
+
+test('only more than half of the asked nodes can tell that the credits are used up', async () => {
+  const refuse = (message: string) =>
+    serve(() => {
+      throw new Error(message)
+    })
+  const empty = await refuse(noCredits(12))
+  // The other form of hived, when many use the chain
+  const busy = await refuse(
+    'Account: bridge4 has 147700999 RC, needs 147700524 RC with 14770052 flood prevention surcharge. Please wait to transact, power up HIVE or ask your witnesses to increase block size to deal with increased traffic.'
+  )
+  const poor = await refuse('Account does not have sufficient funds')
+  const trx = await buildPayout(payout, Date.now() - 600_000)
+  const errorOf = async (...nodes: string[]) => {
+    config.hive.nodes = nodes
+    return broadcast(trx).catch((e) => e)
+  }
+  const error = await errorOf(empty, busy, poor)
+  assert.ok(error instanceof NoCreditsError)
+  // Only one, because the others can change in every round
+  assert.match(error.message, /^Account: bridge4 has [^:]*$/)
+  assert.ok((await errorOf(empty)) instanceof NoCreditsError)
+  assert.ok(!((await errorOf(empty, poor, poor)) instanceof NoCreditsError))
 })
 
 test('F16: a repeated or missing node in .env does not weaken the majority', async () => {

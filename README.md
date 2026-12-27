@@ -41,6 +41,10 @@ npm run start
 
 Stopped nodes forget burns and deposits older than 7 days.
 
+### Resource credits of the treasury:
+
+Every payout costs the treasury about 150 million RC. Without Hive Power it has enough for about 33 payouts, and after that for one every 3.6 hours. Anyone can use them up with tiny burns, and then all payouts wait. So give the treasury Hive Power or delegate RC to it: 1,000 HP are enough for about 10,000 payouts at once and 2,000 per day.
+
 ### Burns older than 7 days:
 
 A running node pays a burn however old it is. A node which starts only reads the last 7 days, so after a restart in a long pause it doesn't know the last burns before the pause. To pay them:

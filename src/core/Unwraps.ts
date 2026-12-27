@@ -9,6 +9,7 @@ import {
   buildPayout,
   getAccount,
   isHiveUsername,
+  NoCreditsError,
 } from '@/utils/hive.utils'
 import { sleep } from '@/utils/time.utils'
 import { Burn, getAttempt, Unwrap } from './Unwrap'
@@ -55,7 +56,11 @@ class Unwraps {
       if (performance.now() > start + this.MAX_ROUND) {
         break
       }
-      await this.process(burn)
+      // A smaller payout would take the next resource credits of the treasury, so try only
+      // this one until Hive accepts it
+      if (!(await this.process(burn))) {
+        break
+      }
     }
     setTimeout(() => this.processAll(), this.INTERVAL)
   }
@@ -73,7 +78,10 @@ class Unwraps {
     }
   }
 
-  /** Do the next step for a burn, and rest longer after every one - never rejects */
+  /**
+   * Do the next step for a burn, and rest longer after every one - never rejects.
+   * Returns false without a rest if the treasury has no resource credits left
+   */
   private async process(burn: Burn) {
     const before = burn.status
     try {
@@ -86,10 +94,14 @@ class Unwraps {
       if (kindOf(burn.status) !== kindOf(before)) {
         logger.warning(`Unwrap ${burn.id} is not paid yet: ${burn.status}`)
       }
+      if (e instanceof NoCreditsError) {
+        return false
+      }
     }
     const { MIN_DELAY, MAX_DELAY } = this
     burn.delay = Math.min(Math.max(burn.delay * 2, MIN_DELAY), MAX_DELAY)
     burn.restsUntil = performance.now() + burn.delay
+    return true
   }
 
   /** Returns or throws why the burn is not paid yet */

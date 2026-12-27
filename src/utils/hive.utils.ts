@@ -1,5 +1,5 @@
 import { Transaction } from 'hive-tx'
-import { config } from '@/core/config'
+import { config, majority } from '@/core/config'
 import { logger } from '@/utils/logger'
 import { askMajority, callNode, nodeName } from '@/utils/rpc.utils'
 
@@ -25,6 +25,9 @@ export const callMajority = <T>(
     pick(await callNode(node, method, params, { signal }))
   )
 
+/** The sender doesn't have the resource credits for a transaction */
+export class NoCreditsError extends Error {}
+
 /** Send to three nodes, because one can accept it and never share it - throws if all fail */
 export const broadcast = async ({ transaction }: Transaction) => {
   const nodes = config.hive.nodes.toSorted(() => Math.random() - 0.5)
@@ -40,8 +43,13 @@ export const broadcast = async ({ transaction }: Transaction) => {
     )
   await Promise.any(nodes.slice(0, 3).map(send)).catch(({ errors }) => {
     // Without the nodes, because the next time it asks others about the same problem
-    const messages = new Set(errors.map((e: Error) => e.message))
-    throw new Error([...messages].sort().join(', '))
+    const messages: string[] = errors.map((e: Error) => e.message)
+    // Hive has only this text for it. One bad node alone must not hold up other payouts
+    const refusals = messages.filter((m) => m.includes(' RC, needs '))
+    if (refusals.length >= majority(messages)) {
+      throw new NoCreditsError(refusals[0])
+    }
+    throw new Error([...new Set(messages)].sort().join(', '))
   })
 }
 

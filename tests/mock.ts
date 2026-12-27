@@ -195,6 +195,10 @@ const encodeBurn = (amount: bigint, username: string | null) => {
   }
 }
 
+/** What hived answers without enough resource credits, from its rc_utility.cpp */
+export const noCredits = (credits: number) =>
+  `Account: bridge4 has ${credits} RC, needs 147700524 RC. Please wait to transact or power up HIVE.`
+
 // ---- Hive: block n has the timestamp 3n seconds
 const HALF_N = ethers.N / 2n
 const isoTime = (ms: number) => new Date(ms).toISOString().slice(0, -5)
