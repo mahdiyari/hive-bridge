@@ -2,8 +2,8 @@ import { addedChainServices } from '@/blockchain'
 import { config } from '@/core/config'
 import { ChainSymbolKey, Method, ProposalKey } from '@/types/governance.types'
 import {
+  broadcast,
   buildAccountUpdate,
-  changeHiveNode,
   getAccount,
   getTreasury,
   isHiveUsername,
@@ -223,9 +223,7 @@ export class Proposal {
         return
       }
       this.trx.transaction.signatures = this.signatures.onePerKey
-      // One node can accept it and never share it, so use another one every time
-      changeHiveNode()
-      await this.trx.broadcast()
+      await broadcast(this.trx)
     } catch (e) {
       logger.warning(`Failed to broadcast ${this.proposalKey} (will retry):`, e)
     }

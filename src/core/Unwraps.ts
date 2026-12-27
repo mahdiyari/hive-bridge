@@ -8,7 +8,7 @@ import {
 import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { messageList } from '@/network/messageList'
-import { changeHiveNode } from '@/utils/hive.utils'
+import { broadcast } from '@/utils/hive.utils'
 import { verifyHiveSignature } from '@/utils/signature.utils'
 import { sleep } from '@/utils/time.utils'
 import { SignatureResult } from './Signatures'
@@ -29,8 +29,6 @@ class Unwraps {
   private async processAll() {
     try {
       if (this.unwraps.size > 0) {
-        // Broadcast to another node every time, one can accept and never share it
-        changeHiveNode()
         await hiveService.refresh()
       }
       for (const [key, unwrap] of this.unwraps) {
@@ -72,8 +70,7 @@ class Unwraps {
       return
     }
     unwrap.trx.transaction!.signatures = unwrap.signatures.onePerKey
-    // hive-tx ignores the error when it is already broadcasted
-    await unwrap.trx.broadcast()
+    await broadcast(unwrap.trx)
   }
 
   /**

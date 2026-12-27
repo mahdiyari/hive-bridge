@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { ethers } from 'ethers'
-import { config as hiveTxConfig } from 'hive-tx'
+import { config } from '@/core/config'
 import {
   badGateway,
   EthMock,
@@ -178,15 +178,15 @@ test('F26: a threshold which opens or locks the treasury is never signed', async
 })
 
 test('F27: a node which accepts but never shares a broadcast is left', async () => {
-  const nodes = [...hiveTxConfig.nodes]
+  const nodes = [...config.hive.nodes]
   const silent = await serve((method, params) =>
     method.endsWith('broadcast_transaction') ? {} : real(method, params)
   )
-  hiveTxConfig.nodes = [silent, silent, nodes[0]]
+  config.hive.nodes = [silent, silent, nodes[0]]
   // The threshold is 3 now
   await execute('remove-signer:eve', ['op2', 'op3'])
   assert.ok(!signers().includes('eve'))
-  hiveTxConfig.nodes = nodes
+  config.hive.nodes = nodes
 })
 
 test('F29: votes and removals use the signers of the contract', async () => {

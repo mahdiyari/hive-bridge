@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
 import { ethers } from 'ethers'
-import { config as hiveTxConfig } from 'hive-tx'
 import {
   badGateway,
   Burn,
@@ -215,15 +214,15 @@ test('F15: a burn from before the known history is not retried forever', async (
 
 test('F23: a payout is broadcasted until it is in a block', async () => {
   // One node accepts everything and never shares it
-  const nodes = [...hiveTxConfig.nodes]
+  const nodes = [...config.hive.nodes]
   const silent = await serve((method, params) =>
     method.endsWith('broadcast_transaction') ? {} : real(method, params)
   )
-  hiveTxConfig.nodes = [silent, silent, nodes[0]]
+  config.hive.nodes = [silent, silent, nodes[0]]
   burn(30, 'alice')
   eth.finalized += 32
   await until('the payout', () => payouts().length === 1)
-  hiveTxConfig.nodes = nodes
+  config.hive.nodes = nodes
 })
 
 test('F13: no burn is skipped after a long outage', async () => {

@@ -306,15 +306,13 @@ export class HiveMock {
             throw new Error('Assert Exception:in_len <= sizeof(data)')
         }
         return params[0].map((n: string) => this.accounts[n]).filter(Boolean)
-      case 'get_block_header':
-      case 'get_block': {
-        if (params[0] > this.headBlock)
-          return method.endsWith('header') ? {} : null
-        const id = (n: number) =>
-          n.toString(16).padStart(8, '0') + sha(`hive-block-${n}`).slice(0, 32)
+      case 'get_block_header': {
+        if (params[0] > this.headBlock) return null
+        const previous = params[0] - 1
         return {
-          block_id: id(params[0]),
-          previous: id(params[0] - 1),
+          previous:
+            previous.toString(16).padStart(8, '0') +
+            sha(`hive-block-${previous}`).slice(0, 32),
           timestamp: isoTime(params[0] * 3000),
         }
       }

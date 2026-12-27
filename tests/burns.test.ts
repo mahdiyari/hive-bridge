@@ -43,12 +43,12 @@ test('F3, F12: bad burns and RPC errors neither stop polling nor lose other burn
   const real = hive.handler
   const failures: Record<string, number> = {
     get_accounts: 6,
-    get_block: 3,
+    get_block_header: 3,
   }
   hive.handler = (method, params) => {
     const name = method.split('.')[1]
     if (failures[name]-- > 0)
-      throw name === 'get_block' ? new Error('Internal Error') : badGateway
+      throw name === 'get_block_header' ? new Error('Internal Error') : badGateway
     return real(method, params)
   }
   addChainService(new HiveService(), addedChainServices.ETHHIVE)

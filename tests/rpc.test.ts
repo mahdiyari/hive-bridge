@@ -4,12 +4,12 @@ import http from 'node:http'
 import { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { inspect } from 'node:util'
-import { callRPC, config as hiveTxConfig } from 'hive-tx'
 import { config } from '@/core/config'
 import {
   badGateway,
   EthMock,
   HiveMock,
+  keyOf,
   serve,
   startMocks,
   txHash,
@@ -26,7 +26,7 @@ const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { EthereumService } = await import(
   '@/blockchain/ethereum/EthereumService'
 )
-const { buildHiveTransfer, callNode, getAccount } = await import(
+const { broadcast, buildHiveTransfer, callNode, getAccount } = await import(
   '@/utils/hive.utils'
 )
 
@@ -41,23 +41,6 @@ const withEthNodes = (nodes: string[]) => {
 }
 const honestEth = () => serve((m, p) => eth.handler(m, p))
 const honestHive = () => serve((m, p) => hive.handler(m, p))
-
-test('F35: failover works after any number of errors', async () => {
-  let up = 0
-  const nodes = await Promise.all(
-    [0, 1].map((i) =>
-      serve(() => {
-        if (up !== i) throw badGateway
-        return i
-      })
-    )
-  )
-  hiveTxConfig.nodes = nodes
-  for (let i = 0; i < 30; i++) {
-    up = i % 2
-    assert.equal(await callRPC('test', []), up)
-  }
-})
 
 test('F16, N3: two colluding Ethereum nodes cannot forge a burn', async () => {
   const forged = {
@@ -190,7 +173,6 @@ test('F16: two colluding Hive nodes cannot forge a deposit or an account', async
     ...[1, 2].map(() => serve((m, p) => fake.handler(m, p))),
     ...[1, 2, 3, 4, 5].map(honestHive),
   ])
-  hiveTxConfig.nodes = config.hive.nodes
   hive.transfer('alice', '1.000 HIVE', 'hello')
   let forged = 0
   for (let i = 0; i < 30; i++) {
@@ -248,14 +230,9 @@ test('F15: a node which is behind neither changes nor stops the payouts', async 
     const trx = await buildHiveTransfer('bridge4', 'a', '1.000 HIVE', 'x', time)
     assert.equal(trx.transaction!.ref_block_num, (time / 3000) & 0xffff)
   }
-  // callRPC can be at any position of the list
   for (let position = 0; position <= healthy.length; position++) {
     const nodes = healthy.toSpliced(position, 0, staleNode)
     config.hive.nodes = nodes
-    hiveTxConfig.nodes = nodes
-    // As many as the nodes, which could bring us back to the same node
-    await Promise.allSettled(nodes.map(build))
-    // The retry always works
     await build()
   }
   assert.ok(calls > 0)
@@ -298,6 +275,38 @@ test('an account is only missing if the nodes know the treasury', async () => {
   assert.equal(await getAccount('nobody'), undefined)
   isEmpty = true
   await assert.rejects(getAccount('alice'), /don't know the treasury/)
+})
+
+test('a broadcast needs one good node, and a second time is not an error', async () => {
+  const good = await honestHive()
+  config.hive.nodes = [good]
+  hive.accounts.bridge4.active.weight_threshold = 1
+  const time = Date.now() - 600_000
+  const trx = await buildHiveTransfer('bridge4', 'a', '1.000 HIVE', 'x', time)
+  trx.transaction!.signatures = [
+    keyOf('op1').sign(trx.digest().digest).customToString(),
+  ]
+  let calls = 0
+  const silent = await serve(() => (calls++, {}))
+  const down = await serve(() => {
+    throw new Error('out of order')
+  })
+  config.hive.nodes = [silent, silent, silent, silent]
+  await broadcast(trx)
+  await until('three nodes', () => calls === 3)
+  config.hive.nodes = [down, good, down]
+  await broadcast(trx)
+  assert.equal(hive.payouts.length, 1)
+  await broadcast(trx)
+  assert.equal(hive.payouts.length, 1)
+  assert.equal(calls, 3)
+  // The errors of all of them, because one can be the reason
+  config.hive.nodes = [down, down, down].map((node) => `${node}/secret-key`)
+  await assert.rejects(broadcast(trx), (e) => {
+    assert.match((e as Error).message, /(127.*out of order.*){3}/)
+    assert.doesNotMatch(inspect(e, { depth: 9 }), /secret/)
+    return true
+  })
 })
 
 test('F16: a repeated or missing node in .env does not weaken the majority', async () => {
