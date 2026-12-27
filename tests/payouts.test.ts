@@ -233,18 +233,27 @@ test('a new signer of the contract signs the wraps which are already pending', a
 })
 
 test('a burn is not signed while the contract is paused', async () => {
-  const warning = mock.method(logger, 'warning')
+  const logs = [
+    mock.method(logger, 'info'),
+    mock.method(logger, 'warning'),
+  ]
+  const lines = () =>
+    logs
+      .flatMap(({ mock }) => mock.calls.map((call) => inspect(call.arguments)))
+      .filter((line) => line.includes(txHash(29)))
   eth.views.paused = true
   await until('the pause', () => addedChainServices.ETHHIVE.paused)
   burn(29, 'alice')
   eth.finalized += 1
-  const isHeld = ({ arguments: [label, error] }: { arguments: any[] }) =>
-    label.includes(txHash(29)) && error.message.includes('paused')
-  await until('two tries', () => warning.mock.calls.filter(isHeld).length > 1)
+  await until('the burn', () => lines().length > 0)
+  // More than a minute for the node, enough for several retries
+  await wait(1500)
   assert.equal(pendingUnwraps.getAllUnwraps().size + payouts().length, 0)
+  // Thousands can wait, so each one is in the log only once
+  assert.equal(lines().length, 1)
   eth.views.paused = false
   await until('the payout', () => payouts().length === 1)
-  warning.mock.restore()
+  logs.forEach(({ mock }) => mock.restore())
 })
 
 test('F15: a burn from before the known history is not retried forever', async () => {

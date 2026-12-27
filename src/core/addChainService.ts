@@ -5,6 +5,7 @@ import { pendingWraps } from '@/core/Wraps'
 import { ChainService } from '@/types/chain.types'
 import { getAccount, isHiveUsername } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
+import { sleep } from '@/utils/time.utils'
 
 /**
  * Handle the wraps and unwraps of a chain.
@@ -98,10 +99,11 @@ export const addChainService = (
     // which we already signed go on, and so do deposits, because the contract itself
     // refuses their claims
     if (chainService.paused) {
-      const error = new Error('payouts wait until the contract is not paused')
-      // Many burns can wait, and the log needs one line for each
-      delete error.stack
-      throw error
+      logger.info(`Unwrap ${id} waits until the contract is not paused`)
+    }
+    // Not an error, because retries of thousands of burns would fill the log
+    while (chainService.paused) {
+      await sleep(10_000)
     }
     // Validate account
     const targetUsername = res.username.toLowerCase()
