@@ -29,6 +29,8 @@ test('F1: no deposit can stop the node or the deposits after it', async () => {
   for (const memo of ['ETH', 'ETH:', ':', '', 'ETH:0x123', `BTC:${ADDRESS}`]) {
     hive.transfer('alice', '20.000 HIVE', memo)
   }
+  // Not a deposit of wHIVE
+  hive.transfer('alice', '33.000 HBD', `ETH:${ADDRESS}`)
   // Below the minimum
   hive.transfer('alice', '9.999 HIVE', `ETH:${ADDRESS}`)
   hive.transfer('alice', '12.345 HIVE', `ETH:${ADDRESS}`)

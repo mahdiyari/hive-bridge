@@ -85,9 +85,10 @@ test('F16, N3: two colluding Ethereum nodes cannot forge a burn', async () => {
   // Still sees the real ones
   eth.burns = [{ ...forged, block: eth.finalized + 5, username: 'alice' }]
   eth.finalized += 32
-  await wait(260)
-  await service.getUnwrapEvents()
-  await wait(50)
+  await until('the real one', async () => {
+    await service.getUnwrapEvents().catch(() => {})
+    return seen.length > 0
+  })
   assert.deepEqual(seen, ['alice'])
 })
 

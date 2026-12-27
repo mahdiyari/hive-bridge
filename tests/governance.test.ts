@@ -179,6 +179,17 @@ test('F26: a threshold which opens or locks the treasury is never signed', async
   assert.deepEqual(crashes, [])
 })
 
+test('a memo older than a day is ignored', async () => {
+  const change = 'HIVE:start:update-threshold:2:0'
+  const old = send('op1', change, 24 * 60 * MINUTE + 5 * MINUTE)
+  const block = send('op1', change)
+  // It reads the last 8 days
+  restart()
+  const key = 'HIVE:update-threshold:2'
+  await until('the new one signed by us', () => signedByUs(`${key}:${block}`))
+  assert.equal(get(`${key}:${old}`), undefined)
+})
+
 test('F27: a node which accepts but never shares a broadcast is left', async () => {
   const nodes = [...config.hive.nodes]
   const silent = await serve((method, params) =>
