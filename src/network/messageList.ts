@@ -1,6 +1,5 @@
 import { WebSocket } from 'ws'
 import { Signatures } from '@/core/Signatures'
-import { Wrap } from '@/core/Wrap'
 import { ProposalKey } from '@/types/governance.types'
 import { p2pNetwork } from './P2PNetwork'
 import { Message } from './zodSchemas'
@@ -33,11 +32,13 @@ export const messageList = {
     send({ type: 'REQUEST_WRAP_SIGNATURES', data: { msgHash }, private: true }),
 
   /** Share the signatures of a wrap with one or all peers */
-  WRAP_SIGNATURES: (wrap: Wrap, ws?: WebSocket) => {
-    const { operators, list, size } = wrap.signatures
+  WRAP_SIGNATURES: (
+    msgHash: string,
+    { operators, list, size }: Signatures,
+    ws?: WebSocket
+  ) => {
     if (size > 0) {
-      const { chainName } = wrap.data
-      const { msgHash } = wrap
+      const chainName = 'ETH' as const
       const data = { chainName, msgHash, operators, signatures: list }
       send({ type: 'WRAP_SIGNATURES', data, private: !!ws }, ws)
     }

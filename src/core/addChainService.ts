@@ -1,8 +1,10 @@
 import { HiveService } from '@/blockchain/hive/HiveService'
 import { config } from '@/core/config'
 import { pendingUnwraps } from '@/core/Unwraps'
+import { Wrap } from '@/core/Wrap'
 import { pendingWraps } from '@/core/Wraps'
 import { ChainService } from '@/types/chain.types'
+import { TransferBody } from '@/types/hive.types'
 import { getAccount, isHiveUsername } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
 import { sleep } from '@/utils/time.utils'
@@ -16,62 +18,7 @@ export const addChainService = (
   hiveService: HiveService,
   chainService: ChainService
 ) => {
-  const contractSymbol = chainService.symbol
-  // Handle wraps
-  hiveService.onTransfer(async (detail) => {
-    const [value, symbol] = detail.amount.split(' ')
-    if (symbol !== contractSymbol) {
-      return
-    }
-    const { trxId, opInTrx } = detail
-    logger.debug(
-      `Detected Hive transfer ${detail.from}:${detail.amount}:${
-        detail.memo
-      }@${new Date(detail.timestamp).toISOString()}`
-    )
-    // Convert decimal into integer - 16.001 * 1000 = 16001.000000000002
-    const amount = Math.round(Number(value) * 1000)
-    const ignore = (reason: string) => {
-      if (!detail.memo.startsWith('governance:')) {
-        logger.warning(
-          `Ignored deposit ${trxId}:${opInTrx} of ${detail.amount} from ${detail.from}: ${reason}`
-        )
-      }
-    }
-    // Do not process amounts lower than minimum
-    if (amount < config.general.minimumWrapAmount * 1000) {
-      return ignore('lower than minimum')
-    }
-    // Memo must start with chain name e.g. 'ETH:0x123...'
-    const [chainName, address = ''] = detail.memo
-      .split(':')
-      .map((part) => part.trim())
-    if (chainName.toLowerCase() !== chainService.name.toLowerCase()) {
-      return ignore('memo without a chain name')
-    }
-    // Validate the provided address
-    if (!chainService.isAddress(address)) {
-      return ignore(`invalid address ${JSON.stringify(address)}`)
-    }
-    const hasMinted = await chainService.hasMinted(trxId, opInTrx)
-    if (hasMinted) {
-      return
-    }
-    const msgHash = chainService.hashWrapMsg(address, amount, trxId, opInTrx)
-    logger.debug(`Add to pendingWraps ${address}:${amount}:${trxId}`)
-    await pendingWraps.addNewWrap(
-      chainService.name,
-      contractSymbol,
-      chainService,
-      address,
-      amount,
-      trxId,
-      opInTrx,
-      detail.from,
-      msgHash,
-      detail.timestamp
-    )
-  })
+  hiveService.onTransfer((transfer) => addDeposit(chainService, transfer))
 
   // Handle unwraps
   chainService.onUnwrap(async (res) => {
@@ -134,4 +81,34 @@ export const addChainService = (
 
   // Start the service after adding listeners
   chainService.start()
+}
+
+/** Every transfer to the treasury comes here, once for each contract */
+const addDeposit = async (chain: ChainService, transfer: TransferBody) => {
+  const { trxId, opInTrx, from, memo } = transfer
+  const [value, symbol] = transfer.amount.split(' ')
+  if (symbol !== chain.symbol || memo.startsWith('governance:')) {
+    return
+  }
+  const deposit = `deposit ${trxId}:${opInTrx} of ${transfer.amount} from ${from}`
+  logger.debug(`Detected ${deposit}: ${memo}`)
+  const ignore = (reason: string) =>
+    logger.warning(`Ignored ${deposit}: ${reason}`)
+  // Convert decimal into integer - 16.001 * 1000 = 16001.000000000002
+  const amount = Math.round(Number(value) * 1000)
+  if (amount < config.general.minimumWrapAmount * 1000) {
+    return ignore('lower than minimum')
+  }
+  // Memo must start with chain name e.g. 'ETH:0x123...'
+  const [chainName, address = ''] = memo.split(':').map((part) => part.trim())
+  if (chainName.toLowerCase() !== chain.name.toLowerCase()) {
+    return ignore('memo without a chain name')
+  }
+  if (!chain.isAddress(address)) {
+    return ignore(`invalid address ${JSON.stringify(address)}`)
+  }
+  if (await chain.hasMinted(trxId, opInTrx)) {
+    return
+  }
+  await pendingWraps.addWrap(new Wrap(chain, address, amount, transfer))
 }

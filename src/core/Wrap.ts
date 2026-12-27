@@ -1,46 +1,55 @@
-import { ChainName, ChainService } from '@/types/chain.types'
-import { Signatures } from './Signatures'
+import { ethers } from 'ethers'
+import { ChainService } from '@/types/chain.types'
+import { TransferBody } from '@/types/hive.types'
+import { SignatureResult, Signatures } from './Signatures'
+import { verifyChainSignature } from './verifyChainSignature'
 
+/** A deposit on Hive which the user can claim on another chain */
 export class Wrap {
-  public data: {
-    chainName: ChainName
-    symbol: 'HIVE' | 'HBD'
-    address: string
-    amount: number
-    trxId: string
-    opInTrx: number
-    contract: string
-    username: string
-  }
-  public chainInstance: ChainService
-  public signatures = new Signatures()
-  public timestamp: number
-  public msgHash: string
+  /** What the user needs for the claim, besides the signatures */
+  readonly data
+  /** The operators sign this */
+  readonly msgHash: string
+  /** Time of the deposit in ms */
+  readonly timestamp: number
+  readonly signatures = new Signatures()
 
+  /** @param amount Without decimals i.e. "1.123 HIVE" => 1123 */
   constructor(
-    chainName: ChainName,
-    symbol: 'HIVE' | 'HBD',
-    chainInstance: ChainService,
+    readonly chain: ChainService,
     address: string,
     amount: number,
-    trxId: string,
-    opInTrx: number,
-    username: string,
-    msgHash: string,
-    timestamp: number
+    { trxId, opInTrx, from, timestamp }: TransferBody
   ) {
     this.data = {
-      chainName,
-      symbol,
-      address,
+      chainName: chain.name,
+      symbol: chain.symbol,
+      // Make sure the address is checksumed
+      address: ethers.getAddress(address),
       amount,
       trxId,
       opInTrx,
-      contract: chainInstance.contractAddress,
-      username,
+      contract: chain.contractAddress,
+      username: from,
     }
-    this.chainInstance = chainInstance
-    this.msgHash = msgHash
+    this.msgHash = chain.hashWrapMsg(address, amount, trxId, opInTrx)
     this.timestamp = timestamp
+  }
+
+  /** Verify the signature and add it - throws on RPC errors */
+  async addSignature(
+    operator: string,
+    signature: string
+  ): Promise<SignatureResult> {
+    if (this.signatures.has(operator)) {
+      return 'ignored'
+    }
+    return verifyChainSignature(
+      this.chain,
+      this.msgHash,
+      signature,
+      operator,
+      this.signatures
+    )
   }
 }

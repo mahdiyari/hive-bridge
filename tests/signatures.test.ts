@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { ethers } from 'ethers'
 import {
   addPayout,
+  addWrap,
   EthMock,
   highS,
   HiveMock,
@@ -33,6 +34,7 @@ const { addedChainServices } = await import('@/blockchain')
 const { proposals } = await import('@/governance/Governance')
 const { Proposal } = await import('@/governance/Proposal')
 await until('operators', () => operators.size === names.length)
+addedChainServices.ETHHIVE.start()
 
 /** Messages sent to the peer */
 const sent: any[] = []
@@ -44,25 +46,6 @@ const receive = (type: string, data: any) =>
     peer
   )
 
-const addWrap = async (id: string) => {
-  const msgHash = ethers.id(id)
-  await pendingWraps.addNewWrap(
-    'ETH',
-    'HIVE',
-    addedChainServices.ETHHIVE,
-    '0x' + '11'.repeat(20),
-    10_000,
-    id,
-    0,
-    'alice',
-    msgHash,
-    Date.now()
-  )
-  return msgHash
-}
-/** The collected signatures of a wrap */
-const signaturesOf = (msgHash: string) =>
-  pendingWraps.getWrapByHash(msgHash)!.signatures
 test('F17: a re-encoded Hive signature does not block the payout', async () => {
   const trx = await addPayout(pendingUnwraps, txHash('f17'), 'alice')
   const { digest } = trx.digest()
@@ -84,7 +67,7 @@ test('F17: a re-encoded Hive signature does not block the payout', async () => {
 })
 
 test('F17: only signatures the contract accepts are stored and served', async () => {
-  const msgHash = await addWrap('f17')
+  const { msgHash, signatures } = await addWrap('f17')
   const forms: ((s: ethers.Signature) => string)[] = [
     (s) => s.serialized,
     (s) => ethers.concat([s.r, s.s, s.v === 27 ? '0x00' : '0x01']),
@@ -108,8 +91,8 @@ test('F17: only signatures the contract accepts are stored and served', async ()
       signatures: [form(signature)],
     })
   }
-  await until('all', () => signaturesOf(msgHash).size === forms.length)
-  assert.deepEqual(signaturesOf(msgHash).list.sort(), expected.sort())
+  await until('all', () => signatures.size === forms.length)
+  assert.deepEqual(signatures.list.sort(), expected.sort())
 })
 
 test('N2: an operator cannot block their own removal with a re-encoded vote', async () => {
@@ -148,7 +131,7 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
 
 test('F4: signatures of unknown operators cost no CPU', async () => {
   const trx = await addPayout(pendingUnwraps, txHash('f4'), 'alice')
-  const msgHash = await addWrap('f4')
+  const { msgHash } = await addWrap('f4')
   const hiveSignature = keyOf('evil').sign(trx.digest().digest).customToString()
   const ethSignature = ethKey('evil').sign(msgHash).serialized
   const start = process.cpuUsage()
@@ -198,7 +181,8 @@ test('F5: nothing is kept for unknown items', async () => {
 })
 
 test('F39: one signature per operator and only of current signers', async () => {
-  const msgHash = await addWrap('f39')
+  const wrap = await addWrap('f39')
+  const { msgHash, signatures } = wrap
   const flood = Array.from({ length: 20 }, () => {
     // extraEntropy makes different valid signatures of the same message
     const s = keyOf('op1').sign(ethers.getBytes(msgHash)).customToString()
@@ -215,6 +199,8 @@ test('F39: one signature per operator and only of current signers', async () => 
       signatures: [signature],
     })
   }
+  // The contract would count it for op1, so it must not take the place of op4
+  assert.equal(await wrap.addSignature('op4', flood[0]), 'invalid')
   for (const name of ['op2', 'op3']) {
     receive('WRAP_SIGNATURES', {
       chainName: 'ETH',
@@ -224,50 +210,42 @@ test('F39: one signature per operator and only of current signers', async () => 
     })
   }
   // op3 is the last one
-  await until('op3', () => signaturesOf(msgHash).operators.includes('op3'))
-  assert.equal(signaturesOf(msgHash).size, 3)
+  await until('op3', () => signatures.operators.includes('op3'))
+  assert.deepEqual(signatures.operators, ['op1', 'op2', 'op3'])
   // op2 is removed from the contract
   eth.signers = eth.signers.filter(([name]) => name !== 'op2')
-  addedChainServices.ETHHIVE.start()
-  await until('the prune', () => signaturesOf(msgHash).size === 2, 8000)
-  assert.deepEqual(signaturesOf(msgHash).operators, ['op1', 'op3'])
+  await until('the prune', () => signatures.size === 2, 8000)
+  assert.deepEqual(signatures.operators, ['op1', 'op3'])
 })
 
 test('F40: a request is answered only when there are signatures', async () => {
-  const msgHash = await addWrap('f40')
+  const wrap = await addWrap('f40')
+  const { msgHash } = wrap
   const answers = () => sent.filter((m) => m.type === 'WRAP_SIGNATURES')
   sent.length = 0
   await receive('REQUEST_WRAP_SIGNATURES', { msgHash })
   assert.deepEqual(answers(), [])
   const { serialized } = ethKey('op1').sign(msgHash)
-  await pendingWraps.addSignature(msgHash, serialized, 'op1')
+  await wrap.addSignature('op1', serialized)
   await receive('REQUEST_WRAP_SIGNATURES', { msgHash })
   assert.deepEqual(
-    answers().map(({ data }) => data.signatures),
-    [[serialized]]
+    answers().map((message) => [message.private, message.data.signatures]),
+    [[true, [serialized]]]
   )
 })
 
 test('F4: verifying a signature never waits for the RPC', async () => {
-  const msgHash = await addWrap('slow')
+  const wrap = await addWrap('slow')
   // Much later, so nothing remembers a recent reply
   const now = Date.now
   Date.now = () => now() + 3_600_000
   eth.handler = () => new Promise(() => {})
-  const { serialized } = ethKey('op1').sign(msgHash)
+  const { serialized } = ethKey('op1').sign(wrap.msgHash)
   const result = await Promise.race([
-    pendingWraps.addSignature(msgHash, serialized, 'op1'),
+    wrap.addSignature('op1', serialized),
     wait(500),
   ])
   assert.equal(result, 'added')
-  // So a wrap which would have to wait for the signers can't receive signatures
-  ;(addedChainServices.ETHHIVE as any).signers = undefined
-  addWrap('unknown signers')
-  await wait(200)
-  assert.equal(
-    pendingWraps.getWrapByHash(ethers.id('unknown signers')),
-    undefined
-  )
 })
 
 test('two operators with the same key block neither payouts nor treasury changes', async () => {
@@ -278,7 +256,9 @@ test('two operators with the same key block neither payouts nor treasury changes
   const payout = (await addPayout(pendingUnwraps, id, 'alice')).digest()
   for (const [name, key] of Object.entries(keys)) {
     const signature = key.sign(payout.digest).customToString()
-    pendingUnwraps.addSignature(name, id, signature)
+    assert.equal(pendingUnwraps.addSignature(name, id, signature), 'added')
+    // It is not checked again
+    assert.equal(pendingUnwraps.addSignature(name, id, signature), 'ignored')
   }
   await until('the payout', () =>
     hive.payouts.some(([, , memo]) => memo === `ETH:${id}`)

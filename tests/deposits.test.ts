@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import {
   EthMock,
   HiveMock,
@@ -21,8 +21,10 @@ const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
 const { addChainService } = await import('@/core/addChainService')
 const { pendingWraps } = await import('@/core/Wraps')
+const { logger } = await import('@/utils/logger')
 
 test('F1: no deposit can stop the node or the deposits after it', async () => {
+  const warning = mock.method(logger, 'warning')
   // Not a whole number after * 1000
   hive.transfer('alice', '16.001 HIVE', `ETH:${ADDRESS}`)
   hive.transfer('alice', '16.100 HIVE', `eth: ${ADDRESS} `)
@@ -34,7 +36,9 @@ test('F1: no deposit can stop the node or the deposits after it', async () => {
   hive.transfer('alice', '33.000 HBD', `ETH:${ADDRESS}`)
   // Below the minimum
   hive.transfer('alice', '9.999 HIVE', `ETH:${ADDRESS}`)
-  hive.transfer('alice', '12.345 HIVE', `ETH:${ADDRESS}`)
+  // Not a deposit at all
+  hive.transfer('alice', '20.000 HIVE', 'governance:HIVE:vote:pause:null:1')
+  hive.transfer('alice', '10.000 HIVE', `ETH:${ADDRESS}`)
 
   const hiveService = new HiveService()
   addChainService(hiveService, addedChainServices.ETHHIVE)
@@ -44,7 +48,22 @@ test('F1: no deposit can stop the node or the deposits after it', async () => {
     [...pendingWraps.getAllPendingWraps().values()].map((w) => w.data.amount)
   await until('the valid deposits', () => amounts().length === 3)
   await wait(200)
-  assert.deepEqual(amounts().sort(), [12345, 16001, 16100])
+  assert.deepEqual(amounts().sort(), [10000, 16001, 16100])
+  // The operators must pay these back
+  const ignored = warning.mock.calls
+    .map(({ arguments: [message] }) => String(message))
+    .filter((message) => message.startsWith('Ignored deposit'))
+    .map((message) => message.replace(/deposit \w{40}:0 /, ''))
+  warning.mock.restore()
+  assert.deepEqual(ignored, [
+    'Ignored of 20.000 HIVE from alice: invalid address ""',
+    'Ignored of 20.000 HIVE from alice: invalid address ""',
+    'Ignored of 20.000 HIVE from alice: memo without a chain name',
+    'Ignored of 20.000 HIVE from alice: memo without a chain name',
+    'Ignored of 20.000 HIVE from alice: invalid address "0x123"',
+    'Ignored of 20.000 HIVE from alice: memo without a chain name',
+    'Ignored of 9.999 HIVE from alice: lower than minimum',
+  ])
   assert.deepEqual(crashes, [])
 })
 

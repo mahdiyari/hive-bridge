@@ -7,6 +7,7 @@ import express from 'express'
 import { wrappedHive } from '@/blockchain/ethereum/contract'
 import {
   addPayout,
+  addWrap,
   EthMock,
   HiveMock,
   keyOf,
@@ -29,7 +30,6 @@ const { operators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')
 const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { peers } = await import('@/network/Peers')
-const { pendingWraps } = await import('@/core/Wraps')
 const { pendingUnwraps } = await import('@/core/Unwraps')
 const { proposals } = await import('@/governance/Governance')
 const { Proposal } = await import('@/governance/Proposal')
@@ -118,20 +118,7 @@ test('the lists of wraps have pages, the newest first', async () => {
   const address = '0x' + 'ab'.repeat(20)
   // The other contract can be read first
   const now = Date.now()
-  for (const i of [2, 1, 3]) {
-    await pendingWraps.addNewWrap(
-      'ETH',
-      'HIVE',
-      addedChainServices.ETHHIVE,
-      address,
-      10_000,
-      `trx${i}`,
-      0,
-      'alice',
-      ethers.id(`hash${i}`),
-      now + i
-    )
-  }
+  for (const i of [2, 1, 3]) await addWrap(`trx${i}`, now + i)
   const page = async (path: string) => {
     const res = await fetch(`${url}/pending-hive-wraps${path}`)
     const wraps: any = await res.json()
@@ -162,10 +149,9 @@ test('the lists of wraps have pages, the newest first', async () => {
 })
 
 test('a wrap has everything to claim it', async () => {
-  // The newest one of the test above
-  const msgHash = ethers.id('hash3')
-  const signature = ethKey.sign(msgHash).serialized
-  await pendingWraps.addSignature(msgHash, signature, 'op1')
+  const wrap = await addWrap('newest')
+  const signature = ethKey.sign(wrap.msgHash).serialized
+  await wrap.addSignature('op1', signature)
   const [{ data, signatures }] = await get('/pending-hive-wraps/alice')
   assert.deepEqual(signatures, [signature])
   assert.deepEqual(data, {
@@ -173,7 +159,7 @@ test('a wrap has everything to claim it', async () => {
     symbol: 'HIVE',
     address: ethers.getAddress('0x' + 'ab'.repeat(20)),
     amount: 10_000,
-    trxId: 'trx3',
+    trxId: 'newest',
     opInTrx: 0,
     contract: addedChainServices.ETHHIVE.contractAddress,
     username: 'alice',

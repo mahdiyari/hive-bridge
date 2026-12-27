@@ -5,6 +5,7 @@ import { ethers } from 'ethers'
 import { PrivateKey, Signature, Transaction } from 'hive-tx'
 import { wrappedHive } from '@/blockchain/ethereum/contract'
 import { config } from '@/core/config'
+import { TransferBody } from '@/types/hive.types'
 
 /** Local stand-ins for Hive and Ethereum RPC nodes - tests never reach the internet */
 
@@ -422,6 +423,20 @@ export const addPayout = async (
     time: Date.now() - 3_600_000,
   })
   return pendingUnwraps.getUnwrap(id).trx as Transaction
+}
+
+/** Add a pending deposit directly and return it. Its chain must be started */
+export const addWrap = async (trxId: string, timestamp = Date.now()) => {
+  const { Wrap } = await import('@/core/Wrap')
+  const { pendingWraps } = await import('@/core/Wraps')
+  const { addedChainServices } = await import('@/blockchain')
+  const { ETHHIVE } = addedChainServices
+  await ETHHIVE.hasMinted(trxId, 0)
+  const address = '0x' + 'ab'.repeat(20)
+  const deposit = { trxId, opInTrx: 0, from: 'alice', timestamp }
+  const wrap = new Wrap(ETHHIVE, address, 10_000, deposit as TransferBody)
+  await pendingWraps.addWrap(wrap)
+  return wrap
 }
 
 /** The second valid form of a signature (n - s), which hived and the contract reject */

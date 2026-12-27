@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { EthMock, HiveMock, startMocks, until, watchRejections } from './mock'
+import {
+  addWrap,
+  EthMock,
+  HiveMock,
+  startMocks,
+  until,
+  watchRejections,
+} from './mock'
 
 const crashes = watchRejections()
 const hive = new HiveMock(['op1', 'op2'], 2)
@@ -13,8 +20,8 @@ const { p2pNetwork } = await import('@/network/P2PNetwork')
 const { startListening } = await import('@/network/startListening')
 startListening()
 const { operators } = await import('@/network/Operators')
-const { pendingWraps } = await import('@/core/Wraps')
 const { addedChainServices } = await import('@/blockchain')
+addedChainServices.ETHHIVE.start()
 const { proposals } = await import('@/governance/Governance')
 const { Proposal } = await import('@/governance/Proposal')
 
@@ -26,19 +33,8 @@ const receive = (type: string, data: any) =>
 
 test('F2: malformed messages do not stop the node', async (t) => {
   await until('operators', () => operators.size === 2)
-  const msgHash = '0x' + '22'.repeat(32)
-  await pendingWraps.addNewWrap(
-    'ETH',
-    'HIVE',
-    addedChainServices.ETHHIVE,
-    '0x' + '11'.repeat(20),
-    10_000,
-    'aa',
-    0,
-    'alice',
-    msgHash,
-    Date.now()
-  )
+  const wrap = await addWrap('aa')
+  const { msgHash } = wrap
   const proposal = new Proposal('ETHHIVE', 'pause', Date.now(), 5, 'null', 0)
   await (proposal as any).build?.()
   proposals.set(proposal.proposalKey, proposal)
@@ -68,8 +64,8 @@ test('F2: malformed messages do not stop the node', async (t) => {
     peers: ['%', '', 'bad host', '1.2.3.4:99999'],
   })
   assert.equal(proposal.signatures.size, 0)
-  assert.equal(pendingWraps.getWrapByHash(msgHash)!.signatures.size, 0)
-  t.mock.method(pendingWraps, 'addSignature', async () => {
+  assert.equal(wrap.signatures.size, 0)
+  t.mock.method(wrap, 'addSignature', async () => {
     throw new Error('RPC is down')
   })
   await receive('WRAP_SIGNATURES', {

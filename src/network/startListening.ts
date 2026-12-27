@@ -43,21 +43,24 @@ export const startListening = () => {
         messageList.HIVE_SIGNATURES(trxHash, unwrap.signatures, sender.ws)
       }
     } else if (type === 'REQUEST_WRAP_SIGNATURES') {
-      const wrap = pendingWraps.getWrapByHash(message.data.msgHash)
+      const { msgHash } = message.data
+      const wrap = pendingWraps.getWrapByHash(msgHash)
       if (wrap) {
-        messageList.WRAP_SIGNATURES(wrap, sender.ws)
+        messageList.WRAP_SIGNATURES(msgHash, wrap.signatures, sender.ws)
       }
     } else if (type === 'WRAP_SIGNATURES') {
       // Received ETH signatures from peers for pendingWraps
       const { msgHash, operators, signatures } = message.data
-      await addSignatures(
-        message,
-        sender,
-        operators,
-        signatures,
-        (operator, signature) =>
-          pendingWraps.addSignature(msgHash, signature, operator)
-      )
+      const wrap = pendingWraps.getWrapByHash(msgHash)
+      if (wrap) {
+        await addSignatures(
+          message,
+          sender,
+          operators,
+          signatures,
+          (operator, signature) => wrap.addSignature(operator, signature)
+        )
+      }
     } else if (type === 'GOVERNANCE') {
       const { proposalKey, operator, signature } = message.data
       const proposal = proposals.get(proposalKey)
