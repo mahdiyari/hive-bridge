@@ -6,6 +6,7 @@ import { Method } from './governance.types'
 export interface ChainService {
   start(): void
   onUnwrap(cb: unwrapCallback): void
+  /** Waits for the first read, and is still false for some time after the claim */
   hasMinted(trxId: string, opInTrx: number): Promise<boolean>
   /** @argument amount Amount without decimals i.e. "1.123 HIVE" => 1123 */
   hashWrapMsg(

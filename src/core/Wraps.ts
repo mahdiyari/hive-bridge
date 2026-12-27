@@ -24,8 +24,11 @@ class Wraps {
   private async checkPendingWraps() {
     try {
       for (const [msgHash, wrap] of this.pendingWraps) {
-        const now = Date.now()
-        if (wrap.timestamp < now - this.cutoff) {
+        const { trxId, opInTrx } = wrap.data
+        if (
+          wrap.timestamp < Date.now() - this.cutoff ||
+          (await wrap.chainInstance.hasMinted(trxId, opInTrx))
+        ) {
           this.pendingWraps.delete(msgHash)
           continue
         }
@@ -46,17 +49,6 @@ class Wraps {
         // Ask for signatures of the pending wrap if not enough signatures present
         if (wrap.signatures.size < wrap.chainInstance.multisigThreshold) {
           messageList.REQUEST_WRAP_SIGNATURES(msgHash)
-          await sleep(50)
-        }
-        // If older than 10 minutes, check if already minted
-        if (wrap.timestamp < now - 600_000) {
-          // An error must not hold back the wraps after this one
-          const minted = await wrap.chainInstance
-            .hasMinted(wrap.data.trxId, wrap.data.opInTrx)
-            .catch(() => false)
-          if (minted) {
-            this.pendingWraps.delete(msgHash)
-          }
           await sleep(50)
         }
       }

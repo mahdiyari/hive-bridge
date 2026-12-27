@@ -4,7 +4,7 @@ import { callNode } from '@/utils/rpc.utils'
 /** What we use of WrappedHive.sol */
 export const wrappedHive = new ethers.Interface([
   'event Unwrap(address indexed messenger, uint256 amount, string username)',
-  'function hasMinted(string trx_id, uint32 op_in_trx) view returns (bool)',
+  'event Wrap(address indexed recipient, uint256 amount, string trxId, uint32 opInTrx)',
   'function getAllSigners() view returns (tuple(string username, address addr)[])',
   'function multisigThreshold() view returns (uint8)',
   'function paused() view returns (bool)',
@@ -15,7 +15,7 @@ export const wrappedHive = new ethers.Interface([
   'function nonceUnpause() view returns (uint256)',
 ])
 
-const EVENTS = [wrappedHive.getEvent('Unwrap')!.topicHash]
+const EVENTS = ['Unwrap', 'Wrap'].map((e) => wrappedHive.getEvent(e)!.topicHash)
 
 /** A full block of burns has up to 40 MB and needs some seconds */
 const BIG_ANSWER = { timeout: 15_000, maxContentLength: 100_000_000 }

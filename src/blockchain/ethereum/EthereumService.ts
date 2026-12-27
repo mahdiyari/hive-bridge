@@ -41,6 +41,9 @@ export class EthereumService implements ChainService {
   /** The events are read until here - 0 before the first read */
   private lastPolledBlock = 0
   lastPolledAt = 0
+  /** trx_id:op_in_trx of the claimed deposits. Only the operators can add one */
+  private readonly minted: Set<string> = new Set()
+  private readonly firstRead = Promise.withResolvers<void>()
   private signers?: [username: string, address: string][]
   /** Nothing has enough signatures until it is known */
   multisigThreshold = Infinity
@@ -108,6 +111,7 @@ export class EthereumService implements ChainService {
       const from = this.lastPolledBlock + 1
       await this.readRange(from, Math.min(number, from + this.MAX_RANGE - 1))
     }
+    this.firstRead.resolve()
     // The nodes can agree and still be far behind, so this is not up to date
     if (Date.now() - time > this.MAX_FINALITY_AGE) {
       const date = new Date(time).toISOString()
@@ -165,7 +169,11 @@ export class EthereumService implements ChainService {
   }
 
   private handleLog({ topics, data, ...position }: ContractLog) {
-    const { args } = wrappedHive.parseLog({ topics, data })!
+    const { name, args } = wrappedHive.parseLog({ topics, data })!
+    if (name === 'Wrap') {
+      this.minted.add(`${args.trxId}:${args.opInTrx}`)
+      return
+    }
     let detail: UnwrapEvent
     try {
       const { amount, username } = args
@@ -193,9 +201,14 @@ export class EthereumService implements ChainService {
     })
   }
 
-  /** Every pair (trx_id, op_in_trx) can mint once */
-  hasMinted(trxId: string, opInTrx: number): Promise<boolean> {
-    return this.read('hasMinted', [trxId, opInTrx])
+  /**
+   * True once the claim of a deposit is final, about 15 minutes after it. The first read
+   * goes back as far as a deposit can be claimed. Before the end of it "no" would be a
+   * guess, and then the node signs all the old deposits again after every start
+   */
+  async hasMinted(trxId: string, opInTrx: number) {
+    await this.firstRead.promise
+    return this.minted.has(`${trxId}:${opInTrx}`)
   }
 
   /** Signers of the contract as of the last poll - only the first call waits for the RPC */
@@ -220,8 +233,8 @@ export class EthereumService implements ChainService {
   }
 
   /** Call a view function of the contract */
-  private async read(name: string, args: unknown[] = []) {
-    const data = wrappedHive.encodeFunctionData(name, args)
+  private async read(name: string) {
+    const data = wrappedHive.encodeFunctionData(name)
     const call = [{ to: this.contractAddress, data }, 'latest']
     const result = await askMajority(this.nodes, name, (node, signal) =>
       callNode(node, 'eth_call', call, { signal })

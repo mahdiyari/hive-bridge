@@ -73,6 +73,14 @@ export interface Burn {
   contract?: string
 }
 
+/** A claimed deposit */
+interface Claim {
+  block: number
+  trxId: string
+  opInTrx: number
+  contract?: string
+}
+
 export class EthMock {
   finalized = 10_000
   // Burns are an hour old, so there is room for many new blocks
@@ -80,10 +88,10 @@ export class EthMock {
   /** What the nodes say about the finalized block */
   finalizedTime = Math.floor(Date.now() / 1000) - 900
   burns: Burn[] = []
+  claims: Claim[] = []
   /** Answers of the view functions of the contract */
   views: Record<string, any> = {
     multisigThreshold: 2,
-    hasMinted: false,
     paused: false,
   }
   signers: [string, string][] = []
@@ -141,9 +149,18 @@ export class EthMock {
   }
 
   private getLogs(from: number, to: number) {
-    return this.burns
-      .filter(({ block }) => block >= from && block <= to)
-      .map((burn) => this.log(burn))
+    const isInside = ({ block }: Burn | Claim) => block >= from && block <= to
+    const claims = this.claims
+      .filter(isInside)
+      .map(({ trxId, opInTrx, ...at }) => ({
+        // Everything else is like in a burn
+        ...this.log({ ...OTHER, ...at }),
+        ...wrappedHive.encodeEventLog('Wrap', [USER, 1n, trxId, opInTrx]),
+      }))
+    return [
+      ...this.burns.filter(isInside).map((burn) => this.log(burn)),
+      ...claims,
+    ]
   }
 
   log({ block, tx, index, amount, username, contract }: Burn) {

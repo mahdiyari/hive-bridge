@@ -56,6 +56,7 @@ const warnings = () =>
 
 afterEach(() => {
   eth.burns = []
+  eth.claims = []
   Object.assign(eth, { maxLogs: 10_000, maxRange: 1000 })
   warning.mock.resetCalls()
 })
@@ -360,7 +361,32 @@ test('blocks which are not finalized anymore are reported', async () => {
   assert.match(warnings()[0], /newest finalized block 10000 is from 2/)
   // What is final stays final
   assert.deepEqual([seen, late.seen], [['in 9990'], ['in 9990']])
+  assert.equal(await late.service.hasMinted('abc', 0), false)
   eth.finalizedTime = finalizedTime
+})
+
+test('the claims are read together with the burns', async () => {
+  const open = Promise.withResolvers<void>()
+  const asked = Promise.withResolvers<void>()
+  const node: Handler = async (method, params) => {
+    if (method === 'eth_getLogs') {
+      asked.resolve()
+      await open.promise
+    }
+    return good(method, params)
+  }
+  eth.claims = [{ block: 9000, trxId: 'abc', opInTrx: 1 }]
+  const { service } = await follow(node, node, node)
+  const poll = service.poll()
+  let answer: boolean | undefined
+  service.hasMinted('abc', 1).then((minted: boolean) => (answer = minted))
+  await asked.promise
+  // Not "no", because then all the old deposits are signed again after a restart
+  assert.equal(answer, undefined)
+  open.resolve()
+  await poll
+  assert.equal(answer, true)
+  assert.equal(await service.hasMinted('abc', 0), false)
 })
 
 test('we read what the compiled contract writes', () => {
@@ -375,10 +401,19 @@ test('we read what the compiled contract writes', () => {
     data: '0x00000000000000000000000000000000000000000000000000000000000004d200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000005616c696365000000000000000000000000000000000000000000000000000000',
   })!
   assert.deepEqual([...unwrap.args].slice(1), [1234n, 'alice'])
+  const wrap = wrappedHive.parseLog({
+    topics: [
+      '0xa2fc6f13177b6c7539145ecfa5d9ed9725eaa891d3edcd24121bd67db806f9a3',
+      user,
+    ],
+    data: '0x000000000000000000000000000000000000000000000000000000000000c35000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000002861626162616261626162616261626162616261626162616261626162616261626162616261626162000000000000000000000000000000000000000000000000',
+  })!
+  const { amount, trxId, opInTrx } = wrap.args
+  assert.deepEqual([amount, trxId, opInTrx], [50_000n, 'ab'.repeat(20), 3n])
   const selectors: string[] = []
   wrappedHive.forEachFunction(({ selector }) => selectors.push(selector))
   assert.equal(
     selectors.sort().join(),
-    '0x5c975abb,0x7bb48ecf,0x8c75ec80,0xc23e5a19,0xd42f2f35,0xd9c8f9ab,0xe504e260,0xf273811f,0xf7a8db3a'
+    '0x5c975abb,0x7bb48ecf,0x8c75ec80,0xc23e5a19,0xd42f2f35,0xe504e260,0xf273811f,0xf7a8db3a'
   )
 })
