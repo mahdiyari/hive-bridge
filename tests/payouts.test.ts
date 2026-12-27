@@ -27,6 +27,9 @@ await startMocks(hive, eth, 'op1')
 const { config } = await import('@/core/config')
 const { hive: HIVE, hbd: HBD } = config.eth.sepolia.contract
 
+// As for an old deposit, which must not change the limit for burns
+config.general.wrapCutoff = 30 * 24 * HOUR
+
 const { operators } = await import('@/network/Operators')
 const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
@@ -197,7 +200,7 @@ test('a burn is not signed while the contract is paused', async () => {
 test('F15: a burn from before the known history is not retried forever', async () => {
   const warning = mock.method(logger, 'warning')
   const detail = {
-    blockTime: Date.now() / 1000 - 9 * 24 * 3600,
+    blockTime: Date.now() / 1000 - 8.1 * 24 * 3600,
     trx: txHash(24),
     logIndex: 24,
     amount: 1000n,

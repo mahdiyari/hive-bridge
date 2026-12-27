@@ -44,6 +44,9 @@ export const config = {
     // since then, so it offers a deposit until it is claimed, however old it gets.
     // See the README before you change it
     wrapCutoff: 7 * 24 * 60 * 60 * 1000, // 7 days in ms
+    // A node which starts doesn't pay older burns, because someone could have paid them by
+    // hand with another memo. One day more than above, because blocks can be missing there
+    burnCutoff: 8 * 24 * 60 * 60 * 1000, // 8 days in ms
   },
   hive: {
     treasury: 'bridge4',

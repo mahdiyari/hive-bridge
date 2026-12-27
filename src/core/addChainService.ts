@@ -9,6 +9,9 @@ import { getAccount, isHiveUsername } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
 import { sleep } from '@/utils/time.utils'
 
+/** Older burns can be paid already in a way which we don't recognize */
+const burnsSince = Date.now() - config.general.burnCutoff
+
 /**
  * Handle the wraps and unwraps of a chain.
  * The handlers return on items which can never be processed and throw on
@@ -32,7 +35,7 @@ export const addChainService = (
     if (hiveService.isPaid(memo, time)) {
       return
     }
-    if (time < hiveService.payoutsSince) {
+    if (time < Math.max(burnsSince, hiveService.payoutsSince)) {
       logger.warning(`Unwrap ${id} is too old to know if it was paid`)
       return
     }

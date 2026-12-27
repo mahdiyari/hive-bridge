@@ -37,8 +37,16 @@ Anyone can broadcast a payout which is already signed until it expires, even if 
 1. Save `/pending-hive-unwraps` of a node and look up every `trxHash` on Ethereum for the date, recipient and amount (`timestamp` is not the date of the burn). After a restart the nodes don't remember burns older than 7 days, so pay by hand also the ones which will be older by then.
 2. Stop the nodes of all operators and wait 24 hours.
 3. Check that the treasury didn't pay the burn already.
-4. Pay from the treasury account with exactly the memo `ETH:<transaction hash>:<log index>`, not encrypted. With any other sender or memo the nodes pay it again.
-5. Wait 10 minutes after the payment before you start the nodes, because some Hive nodes show it late.
+4. Pay from the treasury account with exactly the memo `ETH:<transaction hash>:<log index>`, not encrypted. Use that memo also if you pay to another account. With any other sender or memo the nodes pay it again.
+5. Wait until a block explorer shows the payment as irreversible, and then 10 more minutes before you start a node. If the payment doesn't appear, wait until its transaction expired before you start a node or pay again.
+
+### Burns older than 7 days:
+
+A running node pays a burn however old it is. A node which starts only reads the last 7 days, so after a restart in a long pause it doesn't know the last burns before the pause. To pay them:
+
+1. Look up all the older burns on Ethereum and all the transfers of the treasury on Hive. The nodes will pay every burn without a transfer with its own memo `ETH:<transaction hash>:<log index>`, so continue only if none of them was paid in another way.
+2. Set `wrapCutoff` and `burnCutoff` in `/src/core/config.ts` to a day more than the age of the oldest one, and restart enough nodes for the threshold of the treasury. Their `ETH_NODES` must have the events of that time.
+3. After the payouts, set them back.
 
 ### Deposits older than 7 days:
 
@@ -46,8 +54,7 @@ A running node offers a deposit until it is claimed, however old it gets. A node
 
 1. Look up on Ethereum with `hasMinted` of the contract if the deposit is claimed.
 2. If not, set `wrapCutoff` in `/src/core/config.ts` to a day more than the age of the deposit and restart enough nodes for the threshold of the contract. Their `ETH_NODES` must have the events of that time.
-3. These nodes also read the burns of that time again. A burn which was paid by hand with a different memo than above will be paid again.
-4. After the claim, set it back.
+3. After the claim, set it back.
 
 ---
 
