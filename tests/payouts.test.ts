@@ -26,7 +26,6 @@ await startMocks(hive, eth, 'op1')
 
 const { config } = await import('@/core/config')
 const { hive: HIVE, hbd: HBD } = config.eth.sepolia.contract
-;(config.eth.sepolia as any).logIndexFromBlock = 9000
 
 const { operators } = await import('@/network/Operators')
 const { hiveService } = await import('@/blockchain/hive/HiveService')
@@ -102,49 +101,23 @@ test('F11: every burn of a transaction is paid once', async () => {
   )
 })
 
-test('F11: burns before the upgrade block keep the old memo', async () => {
-  // The same transaction which 1.0.0-beta.2 builds, so the signatures of old versions fit
-  const service: any = addedChainServices.ETHHIVE
-  service.logIndexFromBlock = eth.finalized + 1000
-  burn(10, 'alice')
-  eth.finalized += 32
-  await until('the payout', () => payouts().length === 1)
-  assert.deepEqual(memos(), [`ETH:${txHash(10)}`])
-  service.logIndexFromBlock = 9000
-})
-
 test('F15: a burn which is paid by any other transaction is not paid again', async () => {
-  // e.g. paid by a release with another expiration
-  for (const id of [txHash(20), `${txHash(20)}:20`]) {
-    await payByOthers(id)
-  }
-  burn(20, 'alice')
-  burn(21, 'alice')
-  eth.finalized += 32
-  await until('the other payout', () =>
-    memos().some((m) => m.includes(txHash(21)))
-  )
-  await wait(1500)
-  assert.equal(memos().filter((m) => m.includes(txHash(20))).length, 2)
-})
-
-test('F15: a burn which is paid by an old node is not paid again', async () => {
   const shared = mock.method(messageList, 'HIVE_SIGNATURES')
   // Before we know the burn, and after we signed it
-  await payByOthers(txHash(22))
+  await payByOthers(`${txHash(22)}:22`)
   op2Online = false
   burn(22, 'alice')
   burn(23, 'alice')
   eth.finalized += 1
   await until('the other burn', () => pendingUnwraps.getAllUnwraps().size === 1)
-  await payByOthers(txHash(23))
+  await payByOthers(`${txHash(23)}:23`)
   await until(
     'nothing pending',
     () => pendingUnwraps.getAllUnwraps().size === 0
   )
   op2Online = true
   await wait(1000)
-  assert.deepEqual(memos(), [22, 23].map((n) => `ETH:${txHash(n)}`))
+  assert.deepEqual(memos(), [22, 23].map((n) => `ETH:${txHash(n)}:${n}`))
   const signed = shared.mock.calls.map(({ arguments: [key] }) => key)
   shared.mock.restore()
   assert.deepEqual(signed, [`${txHash(23)}:23`])
@@ -160,63 +133,31 @@ test('a burn which someone pays while we build the payout is not signed', async 
     return real(method, params)
   }
   const time = Date.now() - 3 * HOUR
-  const burn = { id, trx: id, memo, otherMemo: `${memo}:0`, to: 'alice', time }
+  const burn = { id, trx: id, memo, to: 'alice', time }
   await pendingUnwraps.addUnwrap({ ...burn, amount: '1.000 HIVE' })
   assert.equal(pendingUnwraps.getAllUnwraps().size, 0)
 })
 
-test('a burn is not signed while the nodes disagree about its other memo', async () => {
-  const id = txHash('other')
+test('a burn is not signed while the nodes disagree about its payout', async () => {
+  const id = txHash('undecided')
   const memo = `ETH:${id}`
-  const otherMemo = `${memo}:0`
   const { nodes } = hiveService as any
   const [first, second] = nodes
   // One shows it, one doesn't, and one is not read yet
-  first.payoutMemos.add(otherMemo)
+  first.payoutMemos.add(memo)
   nodes[1] = { payoutMemos: new Set(), knownUntil: 0 }
   const time = Date.now() - 3 * HOUR
-  const burn = { id, trx: id, memo, otherMemo, to: 'alice', time }
+  const burn = { id, trx: id, memo, to: 'alice', time }
   const add = () => pendingUnwraps.addUnwrap({ ...burn, amount: '1.000 HIVE' })
   await assert.rejects(add(), (e) => {
     // One line in the log
-    assert.match(inspect(e), /^\[Error: .*can't tell yet if .*:0 is paid\]$/)
+    assert.match(inspect(e), /^\[Error: .*can't tell yet if .* is paid\]$/)
     return true
   })
   assert.equal(pendingUnwraps.getAllUnwraps().size, 0)
   nodes[1] = second
   await add()
   assert.equal(pendingUnwraps.getAllUnwraps().size, 1)
-})
-
-test('F15: a burn is not paid again when the upgrade block is postponed', async () => {
-  const service: any = addedChainServices.ETHHIVE
-  service.logIndexFromBlock = eth.finalized + 1000
-  await payByOthers(`${txHash(25)}:25`)
-  burn(25, 'alice')
-  burn(26, 'alice')
-  eth.finalized += 1
-  await until('the other burn', () => payouts().length === 2)
-  await wait(1000)
-  service.logIndexFromBlock = 9000
-  assert.deepEqual(memos(), [`ETH:${txHash(25)}:25`, `ETH:${txHash(26)}`])
-})
-
-test('F11: an unpaid burn before the upgrade block is reported', async () => {
-  const service: any = addedChainServices.ETHHIVE
-  service.logIndexFromBlock = eth.finalized + 1000
-  const warning = mock.method(logger, 'warning')
-  // Even their transactions are identical
-  burn(27, 'alice', { tx: txHash(27) })
-  burn(28, 'alice', { tx: txHash(27) })
-  eth.finalized += 1
-  await until('the payout', () => payouts().length === 1)
-  const logs = warning.mock.calls.map(({ arguments: [message] }) => message)
-  warning.mock.restore()
-  service.logIndexFromBlock = 9000
-  assert.ok(
-    logs.includes(`${txHash(27)} has several burns, pay by hand:`),
-    String(logs)
-  )
 })
 
 test('a new signer of the contract signs the wraps which are already pending', async () => {
@@ -259,7 +200,6 @@ test('a burn is not signed while the contract is paused', async () => {
 test('F15: a burn from before the known history is not retried forever', async () => {
   const warning = mock.method(logger, 'warning')
   const detail = {
-    blockNum: 9500,
     blockTime: Date.now() / 1000 - 9 * 24 * 3600,
     trx: txHash(24),
     logIndex: 24,
@@ -358,7 +298,6 @@ test('F14: an expired payout is signed again but never paid twice', async () => 
 test('F12: an old burn is paid even if Hive was down for a day after the start', async () => {
   travel(30 * HOUR)
   const detail = {
-    blockNum: 9500,
     blockTime: Math.floor((startedAt - 7 * 24 * HOUR) / 1000),
     trx: txHash(60),
     logIndex: 60,

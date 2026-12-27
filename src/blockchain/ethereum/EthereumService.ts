@@ -54,7 +54,6 @@ export class EthereumService implements ChainService {
   paused?: boolean
   private stateReadAt = 0
   private isKeyWarned = false
-  readonly logIndexFromBlock = this.network.logIndexFromBlock
   readonly name: ChainName = 'ETH'
 
   /** Takes either wHIVE or wHBD contract address - Both contracts should be identical */

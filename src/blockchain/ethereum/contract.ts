@@ -71,7 +71,6 @@ const toContractLog = (log: any) => {
     throw new Error('its events have no blockTimestamp, update this node')
   }
   return {
-    blockNum: ethers.getNumber(log.blockNumber),
     blockTime: ethers.getNumber(log.blockTimestamp),
     trx: log.transactionHash as string,
     logIndex: ethers.getNumber(log.logIndex),

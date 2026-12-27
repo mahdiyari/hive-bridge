@@ -88,9 +88,6 @@ export const config = {
         hbd: '0x88A8BFef536594416dE82A75e6E9be7c27dF39d8',
         hbdGenesis: 102501800,
       },
-      // Burns from this block have the log index in their Hive memo. All operators
-      // must upgrade before it, so set it to about two weeks after the release
-      logIndexFromBlock: 12_506_000,
       // The majority must agree. The one of pocket sometimes refuses requests or old
       // blocks, but the other free ones refuse much more or allow only 100 blocks
       nodes: ethNodes ?? [
@@ -108,7 +105,6 @@ export const config = {
         hbd: '0x0000',
         hbdGenesis: Infinity,
       },
-      logIndexFromBlock: 0,
       // The majority must agree, so dead nodes in this list make it weaker
       // There are also other free rpc nodes like Infura but require registration
       nodes: ethNodes ?? [

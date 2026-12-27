@@ -44,8 +44,6 @@ export interface ChainService {
   genesis: number
   /** Last time when the events were read until a recent block */
   lastPolledAt: number
-  /** Burns from this block have the log index in their id */
-  logIndexFromBlock: number
   /** Infinity until it is known */
   multisigThreshold: number
   /** As of the last poll, isPaused() asks now */
@@ -57,7 +55,6 @@ export interface ChainService {
 type unwrapCallback = (detail: UnwrapEvent) => void | Promise<void>
 
 export interface UnwrapEvent {
-  blockNum: number
   blockTime: number
   trx: string
   /** Position in the block - unique with trx */

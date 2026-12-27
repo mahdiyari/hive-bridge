@@ -417,7 +417,6 @@ export const addPayout = async (
     id,
     trx: id,
     memo: `ETH:${id}`,
-    otherMemo: `ETH:${id}:0`,
     to,
     amount,
     time: Date.now() - 3_600_000,

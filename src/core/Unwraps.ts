@@ -37,11 +37,6 @@ class Unwraps {
       logger.info('Successful unwrap:', unwrap.trx.transaction?.operations[0])
       return
     }
-    if (hiveService.hasPayout(unwrap.burn.otherMemo)) {
-      this.warnAboutOtherVersion(unwrap.burn)
-      this.unwraps.delete(key)
-      return
-    }
     if (unwrap.isExpired()) {
       if (key !== getAttempt(unwrap.burn).key) {
         logger.warning(`Unwrap ${key} expired before it was paid, trying again`)
@@ -74,16 +69,8 @@ class Unwraps {
     if (hiveService.isPaid(burn.memo, start)) {
       return
     }
-    if (hiveService.isPaid(burn.otherMemo, start)) {
-      this.warnAboutOtherVersion(burn)
-      return
-    }
-    const existing = this.unwraps.get(key)
-    if (existing && existing.burn.otherMemo !== burn.otherMemo) {
-      // Only burns without a log index in their id
-      logger.warning(`${key} has several burns, pay by hand:`, existing.burn)
-    }
-    if (existing?.txId === unwrap.txId) {
+    // The same event can come again after an error
+    if (this.unwraps.has(key)) {
       return
     }
     this.unwraps.set(key, unwrap)
@@ -98,16 +85,6 @@ class Unwraps {
         messageList.HIVE_SIGNATURES(key, unwrap.signatures)
       }
     }
-  }
-
-  /**
-   * Operators with another logIndexFromBlock can pay a burn before us. Without a log
-   * index that memo doesn't tell which burn of the transaction was paid
-   */
-  private warnAboutOtherVersion({ id, otherMemo }: Burn) {
-    logger.warning(
-      `Not paying unwrap ${id}, another version paid it with the memo ${otherMemo}. Check it by hand`
-    )
   }
 
   public getUnwrap(key: string) {

@@ -30,19 +30,6 @@ npm run start
 
 ---
 
-### Upgrading to 1.0.0-beta.3
-
-From the Ethereum block `logIndexFromBlock` in `/src/core/config.ts`, the payout of a burn has another memo.
-Nodes which don't agree on that block can pay the same burn twice, so:
-
-1. Set the threshold of the treasury to more than half of the operators.
-2. Release with a block about two weeks ahead. Operators can upgrade one by one before that block.
-3. One day before the block, check `version` at `GET /` of every operator. Continue only if the operators with the old version are fewer than the threshold, and the upgraded ones are enough to reach it.
-4. Otherwise release a later block with a new version number, before the current block arrives, and check the versions again.
-5. After the block, never install an older version or one with a later block.
-
-A burn which was paid by hand in the last 7 days with a different memo will be paid again.
-
 ### Paying a burn by hand:
 
 Anyone can broadcast a payout which is already signed until it expires, even if all the nodes are stopped. So:
@@ -50,7 +37,7 @@ Anyone can broadcast a payout which is already signed until it expires, even if 
 1. Save `/pending-hive-unwraps` of a node and look up every `trxHash` on Ethereum for the date, recipient and amount (`timestamp` is not the date of the burn). After a restart the nodes don't remember burns older than 7 days, so pay by hand also the ones which will be older by then.
 2. Stop the nodes of all operators and wait 24 hours.
 3. Check that the treasury didn't pay the burn already.
-4. Pay from the treasury account with exactly the memo `ETH:<transaction hash>:<log index>`, not encrypted. For a burn before `logIndexFromBlock` it is `ETH:<transaction hash>`. With any other sender or memo the nodes pay it again.
+4. Pay from the treasury account with exactly the memo `ETH:<transaction hash>:<log index>`, not encrypted. With any other sender or memo the nodes pay it again.
 5. Wait 10 minutes after the payment before you start the nodes, because some Hive nodes show it late.
 
 ### Deposits older than 7 days:

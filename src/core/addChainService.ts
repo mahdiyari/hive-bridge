@@ -23,13 +23,8 @@ export const addChainService = (
   // Handle unwraps
   chainService.onUnwrap(async (res) => {
     const { trx } = res
-    // One transaction can have several burns. The operators must agree on the id, so
-    // the format changes at a block instead of when each of them upgrades
-    const ids = [trx, `${trx}:${res.logIndex}`]
-    if (res.blockNum >= chainService.logIndexFromBlock) {
-      ids.reverse()
-    }
-    const [id, otherId] = ids
+    // One transaction can have several burns
+    const id = `${trx}:${res.logIndex}`
     logger.debug(`Detected Unwrap ${res.amount}:${res.username}:${id}`)
     const memo = `${chainService.name}:${id}`
     const time = res.blockTime * 1000
@@ -72,7 +67,6 @@ export const addChainService = (
       id,
       trx,
       memo,
-      otherMemo: `${chainService.name}:${otherId}`,
       to: targetUsername,
       amount,
       time,
