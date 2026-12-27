@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import http from 'node:http'
 import { AddressInfo } from 'node:net'
 import { test } from 'node:test'
+import { inspect } from 'node:util'
 import { callRPC, config as hiveTxConfig } from 'hive-tx'
 import { config } from '@/core/config'
 import {
@@ -25,7 +26,9 @@ const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { EthereumService } = await import(
   '@/blockchain/ethereum/EthereumService'
 )
-const { buildHiveTransfer, getAccount } = await import('@/utils/hive.utils')
+const { buildHiveTransfer, callNode, getAccount } = await import(
+  '@/utils/hive.utils'
+)
 
 const withEthNodes = (nodes: string[]) => {
   config.eth.sepolia.nodes = nodes
@@ -258,14 +261,60 @@ test('F15: a node which is behind neither changes nor stops the payouts', async 
   assert.ok(calls > 0)
 })
 
+test('accounts are compared by what we use, and errors name the nodes', async () => {
+  const down = await serve(() => {
+    throw badGateway
+  })
+  let balance = 0
+  // Another balance in every answer, and the fields in another order
+  const other = () =>
+    serve((method, params) =>
+      hive.handler(method, params).map((account: any) => ({
+        balance: balance++,
+        ...Object.fromEntries(Object.entries(account).reverse()),
+      }))
+    )
+  const good = await Promise.all([other(), other()])
+  config.hive.nodes = [...good, down]
+  assert.equal((await getAccount('alice'))?.name, 'alice')
+  // Not the URL, which can have an API key
+  config.hive.nodes = [good[0], down, down].map((node) => `${node}/secret-key`)
+  await assert.rejects(getAccount('alice'), (e) => {
+    const text = inspect(e, { depth: 9 })
+    assert.match(text, new RegExp(`${new URL(down).host}: .*502`))
+    assert.doesNotMatch(text, /secret/)
+    return true
+  })
+  await assert.rejects(
+    callNode(`${down}/secret-key`, 'x', []),
+    (e) => !inspect(e, { depth: 9 }).includes('secret')
+  )
+})
+
+test('an account is only missing if the nodes know the treasury', async () => {
+  let isEmpty = false
+  const node = () => serve((m, p) => (isEmpty ? [] : hive.handler(m, p)))
+  config.hive.nodes = await Promise.all([node(), node(), node()])
+  assert.equal(await getAccount('nobody'), undefined)
+  isEmpty = true
+  await assert.rejects(getAccount('alice'), /don't know the treasury/)
+})
+
 test('F16: a repeated or missing node in .env does not weaken the majority', async () => {
   const read = (HIVE_NODES: string) => {
     const code = `import('@/core/config').then(({ config }) => console.log(config.hive.nodes.length))`
     const env = { ...process.env, HIVE_NODES }
     const args = ['--import', 'tsx', '-e', code]
-    return Number(execFileSync(process.execPath, args, { env }))
+    return Number(execFileSync(process.execPath, args, { env, stdio: 'pipe' }))
   }
   assert.equal(read('https://a, https://b,https://a,'), 2)
+  assert.equal(read('https://a, https://A/,http://a/key'), 1)
+  for (const bad of ['a.b/secret-key', 'a.b:443/secret-key']) {
+    assert.throws(
+      () => read(`https://a,${bad}`),
+      ({ stderr }) => /HIVE_NODES/.test(stderr) && !/secret/.test(stderr)
+    )
+  }
   assert.equal(read(''), 7)
   config.eth.testing = false
   config.hive.nodes = config.hive.nodes.slice(0, 2)

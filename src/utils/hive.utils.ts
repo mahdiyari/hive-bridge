@@ -1,20 +1,84 @@
-import {
-  callRPC,
-  callWithQuorum,
-  config as configHiveTx,
-  Transaction,
-} from 'hive-tx'
+import axios from 'axios'
+import { callRPC, config as configHiveTx, Transaction } from 'hive-tx'
 import { hexToBytes } from '@noble/hashes/utils.js'
 import { config, majority } from '@/core/config'
+import { sleep } from '@/utils/time.utils'
 
 // Here and not in HiveService, because Operators calls the nodes as soon as it is imported
 configHiveTx.nodes = config.hive.nodes
-// Every quorum call waits for its slowest node
 configHiveTx.timeout = 5_000
 
-/** Use it for everything that decides what we sign - throws if there is no majority */
-export const callMajority = (method: string, params: any[]) =>
-  callWithQuorum(method, params, majority(config.hive.nodes))
+/** Only the host, because the path of a node can have an API key */
+export const nodeName = (node: string) => new URL(node).host
+
+/** Hive times are UTC without a time zone - throws on a bad one */
+export const hiveTime = (timestamp: string) => {
+  const time = Date.parse(timestamp + 'Z')
+  if (Number.isNaN(time)) {
+    throw new Error('bad time')
+  }
+  return time
+}
+
+/** Ask one node, and once more if it doesn't answer - what it says can be wrong */
+export const callNode = async (node: string, method: string, params: any[]) => {
+  const request = () =>
+    axios.post(
+      node,
+      { jsonrpc: '2.0', id: 1, method, params },
+      { signal: AbortSignal.timeout(5_000), maxContentLength: 20_000_000 }
+    )
+  const { data } = await request()
+    .catch(() => sleep(1_000).then(request))
+    .catch((e) => {
+      // Not the same error, because it has the whole URL
+      throw new Error(axios.isCancel(e) ? 'no answer in 5 seconds' : e.message)
+    })
+  if (data?.result === undefined) {
+    throw new Error(String(data?.error?.message ?? 'bad answer').slice(0, 300))
+  }
+  return data.result
+}
+
+/**
+ * Ask all the nodes and return what the majority says as soon as it is known.
+ * Use it for everything that decides what we sign - throws if there is no majority
+ * @param pick Takes the needed fields from an answer, the nodes can differ in the others
+ */
+export const callMajority = <T>(
+  method: string,
+  params: any[],
+  pick: (result: any) => T
+) =>
+  new Promise<T>((resolve, reject) => {
+    const { nodes } = config.hive
+    const votes: Map<string, number> = new Map()
+    /** Returns what the node said, for the error below */
+    const ask = async (node: string) => {
+      const answer = pick(await callNode(node, method, params))
+      const json = JSON.stringify(answer)
+      const count = (votes.get(json) ?? 0) + 1
+      votes.set(json, count)
+      if (count === majority(nodes)) {
+        resolve(answer)
+      }
+      return json.slice(0, 100)
+    }
+    const asked = nodes.map(
+      async (node) =>
+        `${nodeName(node)}: ${await ask(node).catch((e) => e.message)}`
+    )
+    // Does nothing if there was a majority
+    Promise.all(asked).then((said) =>
+      reject(
+        new Error(
+          `More than half of the Hive nodes must give the same answer to ${method}. ${said.join(
+            ', '
+          )}`
+        )
+      )
+    )
+  })
 
 /** callRPC leaves a node only on network errors, not when the node is stuck in the past */
 export const changeHiveNode = () => {
@@ -61,8 +125,11 @@ const createTransaction = async (
   blockNumber?: number
 ) => {
   const blockNum = blockNumber || (await getBlockNumFromTimestamp(timestamp))
-  const block = await callMajority('condenser_api.get_block', [blockNum])
-  const blockId = block.block_id
+  const blockId = await callMajority(
+    'condenser_api.get_block',
+    [blockNum],
+    (block) => block.block_id as string
+  )
   const refBlockNum = blockNum & 0xffff
   const uintArray = hexToBytes(blockId)
   const refBlockPrefix = Number(
@@ -111,8 +178,8 @@ const searchBlockNum = async (timestamp: number) => {
   }
 
   // One node is enough for the search, the result is checked at the end
-  const getTimestamp = (blockNum: number) =>
-    getBlockTimestamp(blockNum, callRPC)
+  const getTimestamp = async (blockNum: number) =>
+    toBlockTime(await callRPC('condenser_api.get_block_header', [blockNum]))
   // Use last_irreversible_block as reference
   const headBlock = await getLIB()
   let estimatedBlockNum = headBlock
@@ -194,12 +261,13 @@ const searchBlockNum = async (timestamp: number) => {
  */
 export const checkHistoryReached = async (timestamp: number) => {
   const blockNum = await getBlockNumFromTimestamp(timestamp)
-  const virtualOps = await callMajority('condenser_api.get_ops_in_block', [
-    blockNum,
-    true,
-  ])
-  // Every block has at least the reward of its producer
-  if (virtualOps.length === 0) {
+  const isReached = await callMajority(
+    'condenser_api.get_ops_in_block',
+    [blockNum, true],
+    // Every block has at least the reward of its producer
+    (virtualOps) => virtualOps.length > 0
+  )
+  if (!isReached) {
     throw new Error(`The history of Hive nodes is behind block ${blockNum}`)
   }
 }
@@ -210,16 +278,15 @@ const startOfMinute = (timestamp: number) => {
   return date.getTime()
 }
 
-export const getBlockTimestamp = async (
-  blockNum: number,
-  call: typeof callMajority = callMajority
-) => {
-  const res = await call('condenser_api.get_block_header', [blockNum])
-  if (!res?.timestamp) {
-    throw new Error(`Block ${blockNum} not found`)
+const toBlockTime = (header: any) => {
+  if (!header?.timestamp) {
+    throw new Error('block not found')
   }
-  return new Date(res.timestamp + '.000Z').getTime()
+  return hiveTime(header.timestamp)
 }
+
+const getBlockTimestamp = (blockNum: number) =>
+  callMajority('condenser_api.get_block_header', [blockNum], toBlockTime)
 
 const getLIB = async () => {
   const res = await callRPC('condenser_api.get_dynamic_global_properties')
@@ -245,22 +312,42 @@ export interface Account {
   last_account_update: string
 }
 
+const toAuthority = (authority: Authority): Authority => {
+  const { account_auths, key_auths, weight_threshold } = authority
+  return { account_auths, key_auths, weight_threshold }
+}
+
 /** Accounts which don't exist are not in the result */
-export const getAccounts = (usernames: string[]): Promise<Account[]> =>
-  callMajority('condenser_api.get_accounts', [usernames])
+export const getAccounts = (usernames: string[]) =>
+  callMajority(
+    'condenser_api.get_accounts',
+    [usernames],
+    (accounts: Account[]) =>
+      // The balances and votes change all the time, so they are never equal
+      accounts.map(
+        (account): Account => ({
+          name: account.name,
+          owner: toAuthority(account.owner),
+          active: toAuthority(account.active),
+          posting: toAuthority(account.posting),
+          memo_key: account.memo_key,
+          last_account_update: account.last_account_update,
+        })
+      )
+  )
 
 /** Returns undefined if the account doesn't exist */
-export const getAccount = async (username: string) =>
-  (await getAccounts([username])).at(0)
-
-export const getTreasury = async () => {
+export const getAccount = async (username: string) => {
   const { treasury } = config.hive
-  const account = await getAccount(treasury)
-  if (!account) {
+  // The treasury exists, so without it the answer is wrong
+  const accounts = await getAccounts([treasury, username])
+  if (!accounts.some(({ name }) => name === treasury)) {
     throw new Error(`The Hive nodes don't know the treasury ${treasury}`)
   }
-  return account
+  return accounts.find(({ name }) => name === username)
 }
+
+export const getTreasury = async () => (await getAccount(config.hive.treasury))!
 
 /** Returns undefined if the account doesn't exist */
 export const getPublicActiveKeys = async (username: string) =>

@@ -7,10 +7,21 @@ const getEnv = (name: string) => {
   return process.env[name]?.replaceAll('"', '').trim()
 }
 
-const getList = (name: string) => {
-  const list = getEnv(name)?.split(/,\s*/).filter(Boolean)
-  // The same node twice would count as two votes
-  return list?.length ? [...new Set(list)] : undefined
+const getList = (name: string) => [
+  ...new Set(getEnv(name)?.split(/,\s*/).filter(Boolean)),
+]
+
+/** One node per host, because the same one written twice would have two votes */
+const getNodes = (name: string) => {
+  const nodes: Map<string, string> = new Map()
+  for (const node of getList(name)) {
+    // Without https:// the part before a port is read as the protocol
+    if (!/^https?:/i.test(node) || !URL.canParse(node)) {
+      throw new Error(`${name} in .env has a node which is not a http(s):// URL`)
+    }
+    nodes.set(new URL(node).host, node)
+  }
+  return nodes.size ? [...nodes.values()] : undefined
 }
 
 /** More than half of the nodes must agree, so a few bad ones can't lie to us */
@@ -18,15 +29,15 @@ export const majority = (nodes: string[]) => Math.floor(nodes.length / 2) + 1
 
 // Operators should set their own nodes: if everyone asks the same nodes then
 // whoever controls those can fool all the operators at once
-const hiveNodes = getList('HIVE_NODES')
-const ethNodes = getList('ETH_NODES')
+const hiveNodes = getNodes('HIVE_NODES')
+const ethNodes = getNodes('ETH_NODES')
 
 export const config = {
   general: {
     logLevel: getEnv('LOG_LEVEL') || 'info',
     host: getEnv('HOST') || '::',
     port: Number(getEnv('PORT')) || 3018,
-    knownPeers: getList('PEERS') ?? [],
+    knownPeers: getList('PEERS'),
     minimumWrapAmount: 10, // 10 HIVE/HBD
     // Need to remove old pending wraps to prevent excess RAM usage
     // Someone could spam small transfers and increase the size of pendingHiveWraps variable
@@ -44,7 +55,6 @@ export const config = {
       'https://hiveapi.actifit.io',
       'https://api.c0ff33a.uk',
       'https://api.openhive.network',
-      // Nodes must return the fields in the same order, api.deathwing.me doesn't
       'https://api.syncad.com',
     ],
     operator: {

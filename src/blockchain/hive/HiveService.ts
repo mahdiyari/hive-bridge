@@ -133,12 +133,11 @@ export class HiveService {
 
   private async getTransferHistory(start: number, count: number) {
     return <TransferHistory[]>(
-      await callMajority('condenser_api.get_account_history', [
-        this.TREASURY,
-        start,
-        count,
-        4,
-      ])
+      await callMajority(
+        'condenser_api.get_account_history',
+        [this.TREASURY, start, count, 4],
+        (page) => page
+      )
     )
   }
 }
