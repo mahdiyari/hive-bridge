@@ -85,9 +85,13 @@ export class Governance {
     ) {
       return
     }
-    const proposalKey: ProposalKey = `${chain}:${method}:${target}:${
-      action === 'start' ? transfer.blockNum : nonceOrBlockNum
-    }`
+    const blockNum = action === 'start' ? transfer.blockNum : nonceOrBlockNum
+    // Otherwise the pause of an old contract would also be signed for the new one, which
+    // starts with the same nonces
+    if (chain !== 'HIVE' && blockNum < addedChainServices[chain].genesis) {
+      return
+    }
+    const proposalKey: ProposalKey = `${chain}:${method}:${target}:${blockNum}`
     let proposal = proposals.get(proposalKey)
     if (action === 'start' && !proposal) {
       proposal = await this.startProposal(

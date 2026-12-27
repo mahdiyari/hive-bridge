@@ -59,10 +59,11 @@ export class EthereumService implements ChainService {
   /** Takes either wHIVE or wHBD contract address - Both contracts should be identical */
   constructor(
     readonly contractAddress: string,
-    readonly symbol: 'HIVE' | 'HBD'
+    readonly symbol: 'HIVE' | 'HBD',
+    readonly genesis: number
   ) {
-    if (!ethers.isAddress(contractAddress)) {
-      throw new Error(`Missing contract address for w${symbol}`)
+    if (!ethers.isAddress(contractAddress) || genesis === Infinity) {
+      throw new Error(`Missing contract address or genesis for w${symbol}`)
     }
     if (!config.eth.testing && this.nodes.length < 3) {
       throw new Error('At least 3 Ethereum nodes are required')

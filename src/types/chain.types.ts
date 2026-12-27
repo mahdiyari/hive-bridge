@@ -38,6 +38,8 @@ export interface ChainService {
   /** Asks now, because a proposal which was rejected by an old list stays rejected */
   readSigners(): Promise<[username: string, address: string][]>
   contractAddress: string
+  /** The first Hive block for this contract */
+  genesis: number
   /** Last time when the events were read until a recent block */
   lastPolledAt: number
   /** Burns from this block have the log index in their id */

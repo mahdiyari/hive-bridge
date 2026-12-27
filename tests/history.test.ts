@@ -478,29 +478,13 @@ test('only the treasury can pay a burn', async () => {
   assert.equal(service.hasPayout(memo), false)
 })
 
-test('transfers from before the bridge are not deposits', async () => {
+test('transfers which are too old to claim are not deposits', async () => {
   const seen = await start(3)
   // Too old to claim
   deposit(9 * 24 * HOUR)
-  deposit(HOUR)
-  hive.history.at(-1)![1].block = config.eth.sepolia.contract.genesis - 1
   const first = deposit(HOUR / 2)
-  hive.history.at(-1)![1].block = config.eth.sepolia.contract.genesis
   await pollAll()
   assert.deepEqual(seen, [first])
-})
-
-test('mainnet does not start before the first block of the contracts is set', async (t) => {
-  await start(3)
-  const { contract } = config.eth.mainnet
-  t.after(() => {
-    config.eth.testing = true
-    contract.genesis = Infinity
-  })
-  config.eth.testing = false
-  assert.throws(restart, /Missing genesis/)
-  contract.genesis = 1
-  restart()
 })
 
 test('a time in the future is not believed', async () => {

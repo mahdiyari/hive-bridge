@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import { ethers } from 'ethers'
+import { config } from '@/core/config'
 import {
   EthMock,
   HiveMock,
@@ -32,6 +33,10 @@ const deposit = (amount: string, agoMs = 0) => {
 // The mock needs the oldest ones first
 const tooOld = deposit('20.000 HIVE', 7.01 * DAY)
 const old = deposit('21.000 HIVE', 6.99 * DAY)
+// The contract of HBD was replaced
+const claimedBefore = deposit('20.000 HBD', 6 * DAY)
+const firstOfNew = deposit('21.000 HBD', 5 * DAY)
+config.eth.sepolia.contract.hbdGenesis = firstOfNew.block
 speedUp(50)
 await startMocks(hive, eth, 'op1')
 
@@ -40,7 +45,7 @@ const { addedChainServices } = await import('@/blockchain')
 const { addChainService } = await import('@/core/addChainService')
 const { pendingWraps } = await import('@/core/Wraps')
 const { messageList } = await import('@/network/messageList')
-const { ETHHIVE } = addedChainServices
+const { ETHHIVE, ETHHBD } = addedChainServices
 /** The first read of the contract waits until this */
 const read = Promise.withResolvers<void>()
 const answer = eth.handler
@@ -51,6 +56,7 @@ eth.handler = async (method, params) => {
 const share = mock.method(messageList, 'WRAP_SIGNATURES')
 const ask = mock.method(messageList, 'REQUEST_WRAP_SIGNATURES')
 addChainService(hiveService, ETHHIVE)
+addChainService(hiveService, ETHHBD)
 hiveService.start()
 
 const find = ({ trx_id, op_in_trx }: any) =>
@@ -65,11 +71,21 @@ const signed = (item: any) =>
   })
 
 test('nothing is pending before the claims and the signers are known', async () => {
-  await until('the deposits', () => (hiveService as any).accepted.size === 2)
+  await until('the deposits', () => (hiveService as any).accepted.size === 4)
   await wait(200)
   assert.equal(pendingWraps.getAllPendingWraps().size, 0)
   read.resolve()
   await signed(old)
+})
+
+test('a new contract only gets the deposits since its first block, and the other one keeps its own', async () => {
+  const { data } = await signed(firstOfNew)
+  // The user claims on the contract of this token
+  assert.equal(data.symbol, 'HBD')
+  assert.equal(data.contract, ETHHBD.contractAddress)
+  assert.equal(find(claimedBefore), undefined)
+  // Older than the new contract
+  assert.ok(find(old))
 })
 
 test('a deposit is signed with its exact content, and only our signature is shared', async () => {

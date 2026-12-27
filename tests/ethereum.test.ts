@@ -35,7 +35,8 @@ const follow = async (...handlers: Handler[]) => {
   config.eth.sepolia.nodes = await Promise.all(handlers.map(serve))
   const service: any = new EthereumService(
     config.eth.sepolia.contract.hive,
-    'HIVE'
+    'HIVE',
+    1
   )
   const seen: string[] = []
   service.onUnwrap((burn: any) => void seen.push(burn.username))
@@ -176,17 +177,22 @@ test('only a single block may take long, because a range is split', async (t) =>
   assert.deepEqual(limits, [5000, 15_000])
 })
 
-test('mainnet needs three nodes, and every token needs a contract', (t) => {
+test('mainnet needs three nodes, and every token needs a contract and its first block', (t) => {
   const { sepolia, mainnet } = config.eth
-  const create = (address: string) => new EthereumService(address, 'HIVE')
-  assert.throws(() => create('0x0000'), /Missing contract address for wHIVE/)
+  const { hive } = sepolia.contract
+  const create = (address: string, genesis = 1) =>
+    new EthereumService(address, 'HIVE', genesis)
+  assert.throws(() => create('0x0000'), /Missing contract address .* wHIVE/)
+  // Otherwise the node would drop every deposit without a word
+  const { hiveGenesis } = mainnet.contract
+  assert.throws(() => create(hive, hiveGenesis), /Missing .* genesis for wHIVE/)
   const { nodes } = mainnet
   t.after(() => (mainnet.nodes = nodes))
   config.eth.testing = false
   mainnet.nodes = ['http://a', 'http://b']
-  assert.throws(() => create(sepolia.contract.hive), /At least 3 Ethereum/)
+  assert.throws(() => create(hive), /At least 3 Ethereum/)
   mainnet.nodes = ['http://a', 'http://b', 'http://c']
-  create(sepolia.contract.hive)
+  create(hive)
 })
 
 test('without a majority we stop at once and say why', async () => {

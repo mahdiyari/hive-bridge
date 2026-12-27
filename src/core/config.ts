@@ -77,12 +77,16 @@ export const config = {
     sepolia: {
       chainId: 11155111,
       contract: {
+        // Deposits and proposals of a contract from before its genesis are ignored. To
+        // replace a contract, first pause the old one for good. Only then set the new
+        // address, with the newest Hive block as genesis. Otherwise a deposit can be
+        // claimed on both, because the old nodes still sign for the old one. Then settle by
+        // hand what is still open on the old one: its deposits, and the last burns, which
+        // wait for the end of the pause and are not in /pending-hive-unwraps
         hive: '0xc27F641264023eEBfE100F43A6BDA1B5546d8cd2',
+        hiveGenesis: 102501800,
         hbd: '0x88A8BFef536594416dE82A75e6E9be7c27dF39d8',
-        // Older Hive blocks are ignored. A new contract doesn't know what was claimed on
-        // the old one, so set it to the newest Hive block together with every new address.
-        // Otherwise the last deposits can be claimed a second time
-        genesis: 102501800,
+        hbdGenesis: 102501800,
       },
       // Burns from this block have the log index in their Hive memo. All operators
       // must upgrade before it, so set it to about two weeks after the release
@@ -98,10 +102,11 @@ export const config = {
     mainnet: {
       chainId: 1,
       contract: {
+        // The node doesn't start until all of it is set
         hive: '0x0000',
+        hiveGenesis: Infinity,
         hbd: '0x0000',
-        // The node doesn't start until it is set
-        genesis: Infinity,
+        hbdGenesis: Infinity,
       },
       logIndexFromBlock: 0,
       // The majority must agree, so dead nodes in this list make it weaker

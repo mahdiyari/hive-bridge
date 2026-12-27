@@ -87,7 +87,11 @@ export const addChainService = (
 const addDeposit = async (chain: ChainService, transfer: TransferBody) => {
   const { trxId, opInTrx, from, memo, timestamp } = transfer
   const [value, symbol] = transfer.amount.split(' ')
-  if (symbol !== chain.symbol || memo.startsWith('governance:')) {
+  if (
+    symbol !== chain.symbol ||
+    transfer.blockNum < chain.genesis ||
+    memo.startsWith('governance:')
+  ) {
     return
   }
   const deposit = `deposit ${trxId}:${opInTrx} of ${transfer.amount} from ${from}`

@@ -31,6 +31,7 @@ const { operators } = await import('@/network/Operators')
 const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
 const { Governance, proposals } = await import('@/governance/Governance')
+const { logger } = await import('@/utils/logger')
 await until('operators', () => operators.size === 3)
 
 let hiveService = new HiveService()
@@ -239,6 +240,21 @@ test('F29: votes and removals use the signers of the contract', async () => {
   assert.ok(!get(exact)!.signatures.has('op3'))
   await get(exact)!.vote('op3', sign('other-op3'))
   assert.ok(get(exact)!.signatures.has('op3'))
+})
+
+test('a proposal for an old contract is not signed for the new one', async (t) => {
+  const warning = t.mock.method(logger, 'warning')
+  const pause = 'ETHHBD:start:pause:null:0'
+  const old = send('op1', pause, 60_000)
+  // The new contract has the same nonces, and its operators can vote for the old proposal
+  Object.assign(addedChainServices.ETHHBD, { genesis: old + 1 })
+  send('op1', `ETHHBD:vote:pause:null:${old}`)
+  const first = `ETHHBD:pause:null:${send('op1', pause, 0)}`
+  await until('the first pause of the new one', () => signedByUs(first))
+  assert.deepEqual([...proposals.keys()], [first])
+  // The vote is not tried again for a day
+  const lines = warning.mock.calls.map(({ arguments: args }) => args.join(' '))
+  assert.ok(!lines.some((line) => line.includes('unknown proposal')))
 })
 
 test('F28: a signature which is useless now is not made', async () => {
