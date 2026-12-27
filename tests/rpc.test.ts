@@ -17,9 +17,10 @@ const hive = new HiveMock(['op1', 'op2'], 2, ['alice'])
 await startMocks(hive, new EthMock())
 
 const { HiveService } = await import('@/blockchain/hive/HiveService')
-const { broadcast, buildHiveTransfer, getAccount } = await import(
+const { broadcast, buildPayout, getAccount } = await import(
   '@/utils/hive.utils'
 )
+const payout = { to: 'a', amount: '1.000 HIVE', memo: 'x' }
 const { callNode } = await import('@/utils/rpc.utils')
 
 const honestHive = () => serve((m, p) => hive.handler(m, p))
@@ -61,7 +62,7 @@ test('F15: a node which is behind neither changes nor stops the payouts', async 
   let minute = 10
   const build = async () => {
     const time = new Date(Date.now() - minute++ * 60_000).setSeconds(0, 0)
-    const trx = await buildHiveTransfer('bridge4', 'a', '1.000 HIVE', 'x', time)
+    const trx = await buildPayout(payout, time)
     assert.equal(trx.transaction!.ref_block_num, (time / 3000) & 0xffff)
   }
   for (let position = 0; position <= healthy.length; position++) {
@@ -116,7 +117,7 @@ test('a broadcast needs one good node, and a second time is not an error', async
   config.hive.nodes = [good]
   hive.accounts.bridge4.active.weight_threshold = 1
   const time = Date.now() - 600_000
-  const trx = await buildHiveTransfer('bridge4', 'a', '1.000 HIVE', 'x', time)
+  const trx = await buildPayout(payout, time)
   trx.transaction!.signatures = [
     keyOf('op1').sign(trx.digest().digest).customToString(),
   ]

@@ -376,7 +376,7 @@ test('a bad signature does not hide the others of a message', async (t) => {
 test('a signature which was not checked is not repeated', async () => {
   const [sender, other] = [await connect(), await connect()]
   const { trxHash, sign, message, signedBy } = await pendingPayout('unchecked')
-  pendingUnwraps.addSignature('op1', trxHash, sign('op1'))
+  pendingUnwraps.getUnwrap(trxHash)!.addSignature('op1', sign('op1'))
   const signed = message([
     ['op1', sign('evil')],
     ['op2', sign('op2')],
@@ -480,7 +480,7 @@ test('a request is answered only to who asked', async () => {
   const [asking, other] = [await connect(), await connect()]
   const { trxHash, sign, message } = await pendingPayout('request')
   const signature = sign('op1')
-  pendingUnwraps.addSignature('op1', trxHash, signature)
+  pendingUnwraps.getUnwrap(trxHash)!.addSignature('op1', signature)
   asking.ws.send(
     encode({
       type: 'REQUEST_HIVE_SIGNATURES',

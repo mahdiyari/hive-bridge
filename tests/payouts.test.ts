@@ -55,12 +55,9 @@ const burn = (n: number, username: string, more: Partial<Burn> = {}) =>
 let op2Online = true
 setInterval(() => {
   if (!op2Online) return
-  for (const [key, unwrap] of pendingUnwraps.getAllUnwraps()) {
-    pendingUnwraps.addSignature(
-      'op2',
-      key,
-      keyOf('op2').sign(unwrap.trx.digest().digest).customToString()
-    )
+  for (const unwrap of pendingUnwraps.getAllUnwraps().values()) {
+    const signature = keyOf('op2').sign(unwrap.digest).customToString()
+    unwrap.addSignature('op2', signature)
   }
 }, 5000)
 /** Payouts since the start of the current test */

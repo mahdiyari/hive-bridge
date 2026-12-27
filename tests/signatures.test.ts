@@ -256,12 +256,13 @@ test('two operators with the same key block neither payouts nor treasury changes
   operators.get('op7')!.publicKey = operators.get('op6')!.publicKey
   const keys = { op5: keyOf('op5'), op6: keyOf('op6'), op7: keyOf('op6') }
   const id = txHash('same key')
-  const payout = (await addPayout(pendingUnwraps, id, 'alice')).digest()
+  await addPayout(pendingUnwraps, id, 'alice')
+  const payout = pendingUnwraps.getUnwrap(id)!
   for (const [name, key] of Object.entries(keys)) {
     const signature = key.sign(payout.digest).customToString()
-    assert.equal(pendingUnwraps.addSignature(name, id, signature), 'added')
+    assert.equal(payout.addSignature(name, signature), 'added')
     // It is not checked again
-    assert.equal(pendingUnwraps.addSignature(name, id, signature), 'ignored')
+    assert.equal(payout.addSignature(name, signature), 'ignored')
   }
   await until('the payout', () =>
     hive.payouts.some(([, , memo]) => memo === `ETH:${id}`)

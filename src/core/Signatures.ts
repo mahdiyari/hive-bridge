@@ -27,6 +27,11 @@ export class Signatures extends Map<
     return [...byKey.values()]
   }
 
+  /** To share ours, because peers repeat a message only if every signature in it is new */
+  only(operator: string) {
+    return new Signatures([[operator, this.get(operator)!]])
+  }
+
   /** Add the signature of a Hive transaction */
   addForHive(
     digest: Uint8Array,

@@ -1,9 +1,7 @@
 import { Transaction } from 'hive-tx'
 import { config } from '@/core/config'
-import { buildHiveTransfer } from '@/utils/hive.utils'
+import { hiveTime } from '@/utils/hive.utils'
 import { Signatures } from './Signatures'
-
-const { treasury, transaction } = config.hive
 
 /** A burn on another chain which must be paid once on Hive */
 export interface Burn {
@@ -25,14 +23,11 @@ export interface Burn {
  * the operators sign a new transaction for the next interval. The one hour gap
  * gives time to know for sure that the previous one was not included
  */
-const ATTEMPT_INTERVAL = transaction.expirationMs + 3_700_000
+const ATTEMPT_INTERVAL = config.hive.transaction.expirationMs + 3_700_000
 
 /** The key identifies the current attempt in P2P messages */
 export const getAttempt = ({ id, time }: Burn) => {
-  const attempt = Math.max(
-    0,
-    Math.floor((Date.now() - time) / ATTEMPT_INTERVAL)
-  )
+  const attempt = Math.floor((Date.now() - time) / ATTEMPT_INTERVAL)
   return {
     key: attempt === 0 ? id : `${id}/${attempt}`,
     start: time + attempt * ATTEMPT_INTERVAL,
@@ -41,27 +36,29 @@ export const getAttempt = ({ id, time }: Burn) => {
 
 /** One attempt to pay a burn */
 export class Unwrap {
-  public readonly digest: Uint8Array
-  public readonly txId: string
-  public readonly signatures = new Signatures()
-  public readonly timestamp = Date.now()
+  /** The operators sign this */
+  readonly digest: Uint8Array
+  readonly txId: string
+  readonly signatures = new Signatures()
+  readonly timestamp = Date.now()
 
-  constructor(public readonly burn: Burn, public readonly trx: Transaction) {
+  /** @param key From getAttempt() */
+  constructor(
+    readonly burn: Burn,
+    readonly key: string,
+    readonly trx: Transaction
+  ) {
     const { digest, txId } = trx.digest()
     this.digest = digest
     this.txId = txId
   }
 
-  static async build(burn: Burn, start: number) {
-    const { to, amount, memo } = burn
-    return new Unwrap(
-      burn,
-      await buildHiveTransfer(treasury, to, amount, memo, start)
-    )
+  /** Verify the signature and add it */
+  addSignature(operator: string, signature: string) {
+    return this.signatures.addForHive(this.digest, operator, signature)
   }
 
-  public isExpired() {
-    const { expiration } = this.trx.transaction!
-    return Date.now() >= new Date(expiration + '.000Z').getTime()
+  isExpired() {
+    return Date.now() >= hiveTime(this.trx.transaction!.expiration)
   }
 }

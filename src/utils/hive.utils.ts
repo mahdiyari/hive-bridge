@@ -1,5 +1,4 @@
 import { Transaction } from 'hive-tx'
-import { hexToBytes } from '@noble/hashes/utils.js'
 import { config } from '@/core/config'
 import { askMajority, callNode, nodeName } from '@/utils/rpc.utils'
 
@@ -42,18 +41,15 @@ export const broadcast = async ({ transaction }: Transaction) => {
   })
 }
 
-/** Build a payout - the same bytes for everyone who gives the same timestamp */
-export const buildHiveTransfer = async (
-  from: string,
-  to: string,
-  amount: string,
-  memo: string,
-  timestamp: number
+/** Build a payout - the same bytes for everyone who gives the same start (ms) */
+export const buildPayout = async (
+  { to, amount, memo }: { to: string; amount: string; memo: string },
+  start: number
 ) =>
   createTransaction(
-    ['transfer', { from, to, amount, memo }],
-    timestamp + config.hive.transaction.expirationMs,
-    await findBlock(timestamp)
+    ['transfer', { from: config.hive.treasury, to, amount, memo }],
+    start + config.hive.transaction.expirationMs,
+    await findBlock(start)
   )
 
 /** The block of the proposal decides the time, so all operators build the same bytes */
@@ -78,23 +74,17 @@ export const buildAccountUpdate = async (
 }
 
 /** The transaction refers to a block, which must be the same for all operators */
-const createTransaction = (
-  operation: any,
-  expiration: number,
-  block: Block
-) => {
-  const { buffer } = hexToBytes(block.id).slice(4, 8)
-  return new Transaction({
+const createTransaction = (operation: any, expiration: number, block: Block) =>
+  new Transaction({
     transaction: {
       expiration: new Date(expiration).toISOString().slice(0, -5),
       extensions: [],
       operations: [operation],
       ref_block_num: block.number & 0xffff,
-      ref_block_prefix: new Uint32Array(buffer)[0],
+      ref_block_prefix: Buffer.from(block.id, 'hex').readUInt32LE(4),
       signatures: [],
     },
   })
-}
 
 const toHeader = (header: any) => {
   if (!header?.timestamp) {

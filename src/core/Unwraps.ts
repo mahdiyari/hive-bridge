@@ -4,9 +4,8 @@ import { getHiveSigners, hiveMultisigThreshold } from '@/network/Operators'
 import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { messageList } from '@/network/messageList'
-import { broadcast } from '@/utils/hive.utils'
+import { broadcast, buildPayout } from '@/utils/hive.utils'
 import { sleep } from '@/utils/time.utils'
-import { SignatureResult } from './Signatures'
 import { Burn, getAttempt, Unwrap } from './Unwrap'
 
 const USERNAME = config.hive.operator.username
@@ -14,7 +13,7 @@ const ACTIVE_KEY = config.hive.operator.activeKey
 
 class Unwraps {
   private readonly INTERVAL = 10_000
-  /** By the key of getAttempt() */
+  /** By their key */
   private readonly unwraps: Map<string, Unwrap> = new Map()
 
   constructor() {
@@ -22,38 +21,39 @@ class Unwraps {
   }
 
   private async processAll() {
-    for (const [key, unwrap] of this.unwraps) {
-      await this.process(key, unwrap).catch((e) => {
-        logger.warning(`Failed to pay unwrap ${key} (will retry):`, e)
+    for (const unwrap of this.unwraps.values()) {
+      await this.process(unwrap).catch((e) => {
+        logger.warning(`Failed to pay unwrap ${unwrap.key} (will retry):`, e)
       })
     }
     setTimeout(() => this.processAll(), this.INTERVAL)
   }
 
-  private async process(key: string, unwrap: Unwrap) {
+  private async process(unwrap: Unwrap) {
+    const { key, burn, trx, signatures } = unwrap
     // The history has only irreversible transactions, so keep broadcasting until then
-    if (hiveService.hasPayout(unwrap.burn.memo)) {
+    if (hiveService.hasPayout(burn.memo)) {
       this.unwraps.delete(key)
-      logger.info('Successful unwrap:', unwrap.trx.transaction?.operations[0])
+      logger.info('Successful unwrap:', trx.transaction!.operations[0])
       return
     }
     if (unwrap.isExpired()) {
-      if (key !== getAttempt(unwrap.burn).key) {
-        logger.warning(`Unwrap ${key} expired before it was paid, trying again`)
-        await this.addUnwrap(unwrap.burn)
+      if (key !== getAttempt(burn).key) {
+        await this.addUnwrap(burn)
         this.unwraps.delete(key)
+        logger.warning(`Unwrap ${key} expired before it was paid, trying again`)
       }
       return
     }
-    unwrap.signatures.prune(getHiveSigners())
-    if (unwrap.signatures.size < hiveMultisigThreshold) {
+    signatures.prune(getHiveSigners())
+    if (signatures.size < hiveMultisigThreshold) {
       messageList.REQUEST_HIVE_SIGNATURES(key)
       // Peers drop more than 100 messages per second
       await sleep(20)
       return
     }
-    unwrap.trx.transaction!.signatures = unwrap.signatures.onePerKey
-    await broadcast(unwrap.trx)
+    trx.transaction!.signatures = signatures.onePerKey
+    await broadcast(trx)
   }
 
   /**
@@ -63,7 +63,7 @@ class Unwraps {
   public async addUnwrap(burn: Burn) {
     const { key, start } = getAttempt(burn)
     // This can take minutes, so check the history after it and sign at once
-    const unwrap = await Unwrap.build(burn, start)
+    const trx = await buildPayout(burn, start)
     // The previous attempts expired before the start. If they are not in the history
     // until then, they never will be
     if (hiveService.isPaid(burn.memo, start)) {
@@ -73,6 +73,7 @@ class Unwraps {
     if (this.unwraps.has(key)) {
       return
     }
+    const unwrap = new Unwrap(burn, key, trx)
     this.unwraps.set(key, unwrap)
     // Get the signatures which were shared before we knew this unwrap
     messageList.REQUEST_HIVE_SIGNATURES(key)
@@ -81,7 +82,7 @@ class Unwraps {
       const signature = PrivateKey.from(ACTIVE_KEY)
         .sign(unwrap.digest)
         .customToString()
-      if (this.addSignature(USERNAME, key, signature) === 'added') {
+      if (unwrap.addSignature(USERNAME, signature) === 'added') {
         messageList.HIVE_SIGNATURES(key, unwrap.signatures)
       }
     }
@@ -89,24 +90,6 @@ class Unwraps {
 
   public getUnwrap(key: string) {
     return this.unwraps.get(key)
-  }
-
-  /**
-   * Verify the signature and add to the unwrap
-   * @param operator Username of the signer
-   * @param key Key of the unwrap attempt
-   * @param signature Hive signature
-   */
-  public addSignature(
-    operator: string,
-    key: string,
-    signature: string
-  ): SignatureResult {
-    const unwrap = this.unwraps.get(key)
-    if (!unwrap) {
-      return 'ignored'
-    }
-    return unwrap.signatures.addForHive(unwrap.digest, operator, signature)
   }
 
   public getAllUnwraps() {

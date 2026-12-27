@@ -11,18 +11,20 @@ const send = (message: Message, ws?: WebSocket) =>
 /** Messages about the signatures of the operators */
 export const messageList = {
   /** Ask for signatures for an unwrap */
-  REQUEST_HIVE_SIGNATURES: (trxHash: string) =>
-    send({ type: 'REQUEST_HIVE_SIGNATURES', data: { trxHash }, private: true }),
+  REQUEST_HIVE_SIGNATURES: (key: string) => {
+    const data = { trxHash: key }
+    send({ type: 'REQUEST_HIVE_SIGNATURES', data, private: true })
+  },
 
   /** Share the signatures of an unwrap with one or all peers */
   HIVE_SIGNATURES: (
-    trxHash: string,
+    key: string,
     { operators, list, size }: Signatures,
     ws?: WebSocket
   ) => {
     // beta.2 disconnects on an empty list
     if (size > 0) {
-      const data = { trxHash, operators, signatures: list }
+      const data = { trxHash: key, operators, signatures: list }
       send({ type: 'HIVE_SIGNATURES', data, private: !!ws }, ws)
     }
   },

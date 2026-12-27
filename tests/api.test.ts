@@ -234,7 +234,7 @@ test('a pending payout has everything to pay it by hand', async () => {
   )
   assert.equal(answer.ready_to_broadcast, false)
   const signature = keyOf('op1').sign(unwrap.digest).customToString()
-  pendingUnwraps.addSignature('op1', id, signature)
+  unwrap.addSignature('op1', signature)
   assert.equal((await read()).ready_to_broadcast, true)
   // Hive doesn't accept it anymore
   travel(24 * HOUR)

@@ -27,20 +27,22 @@ export const startListening = () => {
       )
     } else if (type === 'HIVE_SIGNATURES') {
       // Received a Hive signature from peers for pendingUnwraps
-      const { trxHash, operators, signatures } = message.data
-      await addSignatures(
-        message,
-        sender,
-        operators,
-        signatures,
-        (operator, signature) =>
-          pendingUnwraps.addSignature(operator, trxHash, signature)
-      )
-    } else if (type === 'REQUEST_HIVE_SIGNATURES') {
-      const { trxHash } = message.data
-      const unwrap = pendingUnwraps.getUnwrap(trxHash)
+      const { trxHash: key, operators, signatures } = message.data
+      const unwrap = pendingUnwraps.getUnwrap(key)
       if (unwrap) {
-        messageList.HIVE_SIGNATURES(trxHash, unwrap.signatures, sender.ws)
+        await addSignatures(
+          message,
+          sender,
+          operators,
+          signatures,
+          (operator, signature) => unwrap.addSignature(operator, signature)
+        )
+      }
+    } else if (type === 'REQUEST_HIVE_SIGNATURES') {
+      const { trxHash: key } = message.data
+      const unwrap = pendingUnwraps.getUnwrap(key)
+      if (unwrap) {
+        messageList.HIVE_SIGNATURES(key, unwrap.signatures, sender.ws)
       }
     } else if (type === 'REQUEST_WRAP_SIGNATURES') {
       const { msgHash } = message.data

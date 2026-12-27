@@ -2,7 +2,6 @@ import { sleep } from '@/utils/time.utils'
 import { config } from '@/core/config'
 import { messageList } from '../network/messageList'
 import { logger } from '../utils/logger'
-import { Signatures } from './Signatures'
 import { Wrap } from './Wrap'
 
 const USERNAME = config.hive.operator.username
@@ -62,9 +61,7 @@ class Wraps {
   private async sign(wrap: Wrap, operator: string) {
     const signature = await wrap.chain.signMsgHash(wrap.msgHash)
     if ((await wrap.addSignature(operator, signature)) === 'added') {
-      // Only ours, because peers repeat a message only if every signature in it is new
-      const ours = new Signatures([[operator, wrap.signatures.get(operator)!]])
-      messageList.WRAP_SIGNATURES(wrap.msgHash, ours)
+      messageList.WRAP_SIGNATURES(wrap.msgHash, wrap.signatures.only(operator))
     }
   }
 
