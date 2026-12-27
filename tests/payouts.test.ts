@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
+import { inspect } from 'node:util'
 import { ethers } from 'ethers'
 import {
   badGateway,
@@ -162,6 +163,29 @@ test('a burn which someone pays while we build the payout is not signed', async 
   const burn = { id, trx: id, memo, otherMemo: `${memo}:0`, to: 'alice', time }
   await pendingUnwraps.addUnwrap({ ...burn, amount: '1.000 HIVE' })
   assert.equal(pendingUnwraps.getAllUnwraps().size, 0)
+})
+
+test('a burn is not signed while the nodes disagree about its other memo', async () => {
+  const id = txHash('other')
+  const memo = `ETH:${id}`
+  const otherMemo = `${memo}:0`
+  const { nodes } = hiveService as any
+  const [first, second] = nodes
+  // One shows it, one doesn't, and one is not read yet
+  first.payoutMemos.add(otherMemo)
+  nodes[1] = { payoutMemos: new Set(), knownUntil: 0 }
+  const time = Date.now() - 3 * HOUR
+  const burn = { id, trx: id, memo, otherMemo, to: 'alice', time }
+  const add = () => pendingUnwraps.addUnwrap({ ...burn, amount: '1.000 HIVE' })
+  await assert.rejects(add(), (e) => {
+    // One line in the log
+    assert.match(inspect(e), /^\[Error: .*can't tell yet if .*:0 is paid\]$/)
+    return true
+  })
+  assert.equal(pendingUnwraps.getAllUnwraps().size, 0)
+  nodes[1] = second
+  await add()
+  assert.equal(pendingUnwraps.getAllUnwraps().size, 1)
 })
 
 test('F15: a burn is not paid again when the upgrade block is postponed', async () => {

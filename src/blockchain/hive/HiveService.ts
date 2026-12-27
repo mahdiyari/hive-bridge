@@ -15,8 +15,6 @@ interface Deposit {
   first: TransferBody
   /** What each node showed last. Equal ones are the same object */
   votes: Map<NodeHistory, TransferBody>
-  /** The version which was handled, so there is never a second one */
-  accepted?: TransferBody
 }
 
 /**
@@ -43,8 +41,10 @@ export class HiveService {
   readonly payoutsSince = Date.now() - config.general.wrapCutoff - 86_400_000
   /** The majority showed us all the transfers until this time */
   knownUntil = 0
-  /** By transaction and position in it, like in the contract */
+  /** Undecided ones, by transaction and position in it, like in the contract */
   private readonly deposits: Map<string, Deposit> = new Map()
+  /** Never accepted again, even if a node shows another time. 200,000 ids take 30 MB */
+  private readonly accepted: Set<string> = new Set()
 
   constructor() {
     if (!config.eth.testing && this.nodes.length < 3) {
@@ -89,7 +89,10 @@ export class HiveService {
       (node) => node.knownUntil >= needed && !node.payoutMemos.has(memo)
     )
     if (!isUnpaid) {
-      throw new Error(`The Hive nodes can't tell yet if ${memo} is paid`)
+      const error = new Error(`The Hive nodes can't tell yet if ${memo} is paid`)
+      // Normal after a start, and many burns can wait. The log needs one line for each
+      delete error.stack
+      throw error
     }
     return false
   }
@@ -117,13 +120,17 @@ export class HiveService {
       node.payoutMemos.add(transfer.memo)
       return
     }
-    if (transfer.blockNum < this.genesisBlock) {
+    const id = `${transfer.trxId}:${transfer.opInTrx}`
+    if (
+      transfer.to !== this.TREASURY ||
+      transfer.blockNum < this.genesisBlock ||
+      this.accepted.has(id)
+    ) {
       return
     }
-    const id = `${transfer.trxId}:${transfer.opInTrx}`
     let deposit = this.deposits.get(id)
     if (!deposit) {
-      // It is already accepted, or most nodes don't have it
+      // Most nodes don't have it
       if (transfer.timestamp <= this.settledUntil) {
         return
       }
@@ -140,25 +147,23 @@ export class HiveService {
     return Math.max(this.payoutsSince, this.knownUntil - OVERLAP)
   }
 
-  /** Accept the deposits which the majority shows and forget the settled ones */
+  /** Accept the deposits which the majority shows and forget the ones it doesn't have */
   private countVotes() {
     const times = this.nodes.map(({ knownUntil }) => knownUntil)
     this.knownUntil = times.sort((a, b) => b - a)[this.majority - 1]
     const accepted: TransferBody[] = []
     const ignored: Deposit[] = []
     for (const [id, deposit] of this.deposits) {
-      if (!deposit.accepted) {
-        deposit.accepted = this.getAgreed(deposit)
-        if (deposit.accepted) {
-          accepted.push(deposit.accepted)
-        } else if (this.isMissing(deposit)) {
-          this.deposits.delete(id)
-          ignored.push(deposit)
-        }
-      } else if (deposit.accepted.timestamp <= this.settledUntil) {
-        // Not earlier, because the nodes show it again until then
-        this.deposits.delete(id)
+      const transfer = this.getAgreed(deposit)
+      if (transfer) {
+        this.accepted.add(id)
+        accepted.push(transfer)
+      } else if (this.isMissing(deposit)) {
+        ignored.push(deposit)
+      } else {
+        continue
       }
+      this.deposits.delete(id)
     }
     // Governance needs the start of a proposal before its votes
     for (const detail of accepted.sort(compare)) {
@@ -167,7 +172,7 @@ export class HiveService {
     if (ignored.length > 0) {
       const [{ first, votes }] = ignored
       logger.warning(
-        `Ignored ${ignored.length} transfers to ${this.TREASURY} which most Hive nodes don't have. Check on a block explorer if ${first.trxId} is real, it is only on:`,
+        `Ignored ${ignored.length} transfers to ${this.TREASURY} which most Hive nodes don't have. Look up ${first.trxId} on a block explorer. If it is real, restart this node within 7 days after the transfer to read it again. Only these nodes have it:`,
         [...votes.keys()].map(({ node }) => nodeName(node)).join(', ')
       )
     }
@@ -193,11 +198,12 @@ export class HiveService {
   /** Tell the operator what waits and which nodes can be the reason */
   private reportProblems() {
     const undecided = [...this.deposits.values()].filter(
-      ({ first, accepted }) => !accepted && first.timestamp <= this.settledUntil
+      ({ first }) => first.timestamp <= this.settledUntil
     )
     let problem
     if (Date.now() - this.knownUntil > MAX_DELAY) {
-      problem = 'Deposits and payouts wait because most Hive nodes are not working'
+      problem =
+        "Deposits and payouts wait because most Hive nodes didn't show us the last minutes yet"
     } else if (undecided.length > 0) {
       problem = `${undecided.length} transfers wait because the Hive nodes don't agree, e.g. ${undecided[0].first.trxId}`
     } else {

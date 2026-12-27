@@ -93,6 +93,7 @@ const payout = (agoMs = 0) => {
   hive.transfer('bridge4', '1.000 HIVE', memo, { to: 'alice', agoMs })
   return memo
 }
+const isoNow = () => new Date(Date.now()).toISOString().slice(0, -5)
 const without = (memo: string) => (page: any[]) =>
   page.filter(([, { op }]) => op[1].memo !== memo)
 afterEach(() => {
@@ -140,9 +141,10 @@ test('one bad node can neither stop, delay, hide nor invent anything', async () 
     {
       op: ['transfer', { from: 'eve', to: 'bridge4', amount: 'fake', memo }],
       block: 598_000_000,
-      trx_id: 'ab'.repeat(20),
+      trx_id: String(Math.random()),
       op_in_trx: 0,
-      timestamp: new Date().toISOString().slice(0, -5),
+      // Not new Date(), which ignores travel()
+      timestamp: isoNow(),
       ...more,
     },
   ]
@@ -163,10 +165,7 @@ test('one bad node can neither stop, delay, hide nor invent anything', async () 
         item(`${Math.random()}`, 1e6, { timestamp: '2100-01-01T00:00:00' })
       ),
     ],
-    invented: (page) => [
-      ...page,
-      item('x', 1e6, { trx_id: String(Math.random()) }),
-    ],
+    invented: (page) => [...page, item('x', 1e6)],
     'other amounts': (page) =>
       page.map(([id, h]) => [
         id,
@@ -196,6 +195,7 @@ test('one bad node can neither stop, delay, hide nor invent anything', async () 
     assert.equal(service.isPaid('ETH:no', Date.now() - 2 * MINUTE), false, name)
     // Nothing of it stays in memory
     const early = new Set(service.deposits.keys())
+    if (name === 'invented') assert.ok(early.size > 0)
     travel(25 * MINUTE)
     const isGone = () =>
       ![...service.deposits.keys()].some((key) => early.has(key))
@@ -276,7 +276,7 @@ test('a transfer is ignored if most nodes still miss it after 10 minutes', async
   assert.deepEqual(seen, [first])
   const logs = warning.mock.calls.map(({ arguments: args }) => args.join(' '))
   assert.equal(logs.length, 1, logs.join())
-  assert.match(logs[0], new RegExp(`Ignored 1 transfers.*${trx_id}`))
+  assert.match(logs[0], new RegExp(`Ignored 1 transfers.*${trx_id}.*restart`))
   assert.ok(logs[0].endsWith(hosts(0, 3)))
 })
 
@@ -307,10 +307,28 @@ test('a node has one vote for a transfer, and the last one counts', async () => 
   for (const node of nodes.slice(0, 4)) node.change = wrong
   await pollAll()
   assert.deepEqual(seen, [real])
-  travel(15 * MINUTE)
+})
+
+test('an accepted transfer never comes back', async () => {
+  const seen = await start()
+  const real = deposit(HOUR)
+  // One node always shows it as a new one, and the others still have it on their page
+  nodes[0].change = (page) =>
+    page.map(([id, h]) => [id, id ? { ...h, timestamp: isoNow() } : h])
+  for (const age of [0, 1, 9]) {
+    travel(age * 24 * HOUR)
+    await pollAll()
+    await pollAll()
+    assert.deepEqual(seen, [real])
+  }
+})
+
+test('only a transfer to the treasury is a deposit', async () => {
+  const seen = await start(3)
+  hive.transfer('alice', '1.000 HIVE', 'x', { agoMs: HOUR, to: 'bob' })
+  const real = deposit(HOUR / 2)
   await pollAll()
-  await pollAll()
-  assert.equal(service.deposits.size, 0)
+  assert.deepEqual(seen, [real])
 })
 
 test('a short outage of all nodes does not stop the first read', async () => {
