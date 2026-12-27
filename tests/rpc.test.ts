@@ -26,9 +26,10 @@ const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { EthereumService } = await import(
   '@/blockchain/ethereum/EthereumService'
 )
-const { broadcast, buildHiveTransfer, callNode, getAccount } = await import(
+const { broadcast, buildHiveTransfer, getAccount } = await import(
   '@/utils/hive.utils'
 )
+const { callNode } = await import('@/utils/rpc.utils')
 
 const withEthNodes = (nodes: string[]) => {
   config.eth.sepolia.nodes = nodes
@@ -306,4 +307,13 @@ test('F16: a repeated or missing node in .env does not weaken the majority', asy
   config.hive.nodes = config.hive.nodes.slice(0, 2)
   assert.throws(() => new HiveService())
   config.eth.testing = true
+})
+
+test('a node which fails once is asked again', async () => {
+  let failures = 1
+  const node = await serve(() => {
+    if (failures-- > 0) throw badGateway
+    return 'fine'
+  })
+  assert.equal(await callNode(node, 'x', []), 'fine')
 })

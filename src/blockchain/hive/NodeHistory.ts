@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import { HistoryItem, TransferBody } from '@/types/hive.types'
 import { config } from '@/core/config'
-import { callNode, hiveTime } from '@/utils/hive.utils'
+import { hiveTime } from '@/utils/hive.utils'
+import { callNode } from '@/utils/rpc.utils'
 
 const MINUTE = 60_000
 /** Read again every time, because the servers behind one address can differ by minutes */

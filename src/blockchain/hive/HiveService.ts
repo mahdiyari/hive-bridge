@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util'
 import { TransferBody } from '@/types/hive.types'
 import { config, majority } from '@/core/config'
-import { nodeName } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
 import { runWithRetry } from '@/utils/retry.utils'
+import { nodeName } from '@/utils/rpc.utils'
 import { NodeHistory, OVERLAP } from './NodeHistory'
 
 /** The history is normally known until 1 to 2 minutes ago */

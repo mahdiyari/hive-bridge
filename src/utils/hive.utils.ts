@@ -1,11 +1,7 @@
-import axios from 'axios'
 import { Transaction } from 'hive-tx'
 import { hexToBytes } from '@noble/hashes/utils.js'
-import { config, majority } from '@/core/config'
-import { sleep } from '@/utils/time.utils'
-
-/** Only the host, because the path of a node can have an API key */
-export const nodeName = (node: string) => new URL(node).host
+import { config } from '@/core/config'
+import { askMajority, callNode, nodeName } from '@/utils/rpc.utils'
 
 /** Hive times are UTC without a time zone - throws on a bad one */
 export const hiveTime = (timestamp: string) => {
@@ -16,29 +12,8 @@ export const hiveTime = (timestamp: string) => {
   return time
 }
 
-/** Ask one node, and once more if it doesn't answer - what it says can be wrong */
-export const callNode = async (node: string, method: string, params: any[]) => {
-  const request = () =>
-    axios.post(
-      node,
-      { jsonrpc: '2.0', id: 1, method, params },
-      { signal: AbortSignal.timeout(5_000), maxContentLength: 20_000_000 }
-    )
-  const { data } = await request()
-    .catch(() => sleep(1_000).then(request))
-    .catch((e) => {
-      // Not the same error, because it has the whole URL
-      throw new Error(axios.isCancel(e) ? 'no answer in 5 seconds' : e.message)
-    })
-  if (data?.result === undefined) {
-    throw new Error(String(data?.error?.message ?? 'bad answer').slice(0, 300))
-  }
-  return data.result
-}
-
 /**
- * Ask all the nodes and return what the majority says as soon as it is known.
- * Use it for everything that decides what we sign - throws if there is no majority
+ * What the majority of the Hive nodes says - throws if there is no majority
  * @param pick Takes the needed fields from an answer, the nodes can differ in the others
  */
 export const callMajority = <T>(
@@ -46,35 +21,9 @@ export const callMajority = <T>(
   params: any[],
   pick: (result: any) => T
 ) =>
-  new Promise<T>((resolve, reject) => {
-    const { nodes } = config.hive
-    const votes: Map<string, number> = new Map()
-    /** Returns what the node said, for the error below */
-    const ask = async (node: string) => {
-      const answer = pick(await callNode(node, method, params))
-      const json = JSON.stringify(answer)
-      const count = (votes.get(json) ?? 0) + 1
-      votes.set(json, count)
-      if (count === majority(nodes)) {
-        resolve(answer)
-      }
-      return json.slice(0, 100)
-    }
-    const asked = nodes.map(
-      async (node) =>
-        `${nodeName(node)}: ${await ask(node).catch((e) => e.message)}`
-    )
-    // Does nothing if there was a majority
-    Promise.all(asked).then((said) =>
-      reject(
-        new Error(
-          `More than half of the Hive nodes must give the same answer to ${method}. ${said.join(
-            ', '
-          )}`
-        )
-      )
-    )
-  })
+  askMajority(config.hive.nodes, method, async (node, signal) =>
+    pick(await callNode(node, method, params, { signal }))
+  )
 
 /** Send to three nodes, because one can accept it and never share it - throws if all fail */
 export const broadcast = async ({ transaction }: Transaction) => {
