@@ -104,6 +104,14 @@ test('a running node follows the treasury, also when it is not safe', async () =
   assert.equal(list.operatorsReadAt, readAt)
 })
 
+test('an operator who is missing in the answer of the nodes is not removed', async () => {
+  await until('all', () => isListed(...names))
+  hive.handler = (method, params) =>
+    params[0].includes('op3') ? [] : real(method, params)
+  await failures(2)
+  assert.ok(isListed(...names))
+})
+
 test('a slow update cannot bring back a removed operator', async () => {
   const requested: string[] = []
   let answer = () => {}

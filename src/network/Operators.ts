@@ -58,7 +58,15 @@ const findWeaknesses = (treasury: Account) => {
 /** One request for all, so an error can't leave us with a part of the operators */
 const readKeys = async (usernames: string[]) => {
   const keys: Map<string, string> = new Map()
-  for (const { name, active } of await getAccounts(usernames)) {
+  const accounts = await getAccounts(usernames)
+  // An account can't be deleted on Hive, so the answer is wrong
+  const missing = usernames.filter(
+    (username) => !accounts.some(({ name }) => name === username)
+  )
+  if (missing.length > 0) {
+    throw new Error(`The Hive nodes don't know ${missing.join(', ')}`)
+  }
+  for (const { name, active } of accounts) {
     const { key_auths, account_auths, weight_threshold } = active
     // Another key can't sign for the operator
     const key = key_auths.find(
