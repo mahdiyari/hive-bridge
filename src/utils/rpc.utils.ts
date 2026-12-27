@@ -36,9 +36,12 @@ export const callNode = async (
   const { data } = await request()
     .catch(() => sleep(1_000).then(request))
     .catch((e) => {
-      // Not the same error, because it has the whole URL
+      // Not the same error, because it has the whole URL. A failed connection has the
+      // address in its message too, and the reason of an unpaid burn is public
       throw new Error(
-        axios.isCancel(e) ? `no answer in ${timeout / 1000} seconds` : e.message
+        axios.isCancel(e)
+          ? `no answer in ${timeout / 1000} seconds`
+          : e.cause?.code ?? e.message
       )
     })
   if (data?.result === undefined) {

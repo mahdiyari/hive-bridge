@@ -443,8 +443,11 @@ test('a burn without an account stays in the list and is not paid later', async 
   )
   hive.addAccount('typo')
   await wait(1500)
-  assert.equal(pending()[0].status, 'no such Hive account, pay by hand')
-  assert.equal(pending()[0].unwrap, undefined)
+  assert.deepEqual(payouts(), [])
+  assert.deepEqual(
+    pending().map(({ status }) => status),
+    Array(2).fill('no such Hive account, pay by hand')
+  )
 })
 
 test('the biggest burn is first, also when it is the last one', async () => {
@@ -537,6 +540,43 @@ test('the answers of the Hive nodes can not fill the log or the API', async () =
   }
   await step(burn)
   assert.equal(burn.status.length, 500)
+})
+
+test('the public status does not tell which Hive nodes we use, but the log does', async () => {
+  op2Online = false
+  const warning = mock.method(logger, 'warning')
+  const burn = await addPayout(txHash('names'), 'alice')
+  pendingUnwraps.getAllBurns().clear()
+  burn.unwrap!.addSignature('op2', signatureOf('op2', burn.unwrap!))
+  const statusWith = async (...nodes: string[]) => {
+    config.hive.nodes = nodes
+    await step(burn)
+    return burn.status
+  }
+  const refused = 'http://127.0.0.1:1'
+  const named = 'http://localhost:1'
+  // The broadcast
+  assert.match(await statusWith(refused, refused, refused), /^ECONNREFUSED$/)
+  assert.match(await statusWith(named, named, named), /^E[A-Z_]+$/)
+  // The search of the block, which must be one that we don't know yet
+  burn.unwrap = undefined
+  ;(burn as any).time -= 7 * HOUR
+  hive.handler = (method, params) => {
+    if (method.endsWith('get_block_header')) throw new Error('out of order')
+    return real(method, params)
+  }
+  assert.match(
+    await statusWith(...rpcNodes),
+    /^Can't find the last Hive block until [^ ]+$/
+  )
+  // The majority, here about the account
+  assert.match(
+    await statusWith(refused, named),
+    /^More than half of the nodes must give the same answer to [^ ]+$/
+  )
+  const lines = warning.mock.calls.map(({ arguments: [line] }) => line)
+  assert.match(lines.at(-2), /127\.0\.0\.1:\d+: /)
+  assert.match(lines.at(-1), /localhost:1: /)
 })
 
 test('F23: a payout is broadcasted until it is in a block', async () => {

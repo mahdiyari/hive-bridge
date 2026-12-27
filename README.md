@@ -34,10 +34,11 @@ npm run start
 
 `status` in `/pending-hive-unwraps` tells why a burn is not paid yet. The nodes go on by themselves when that is solved, so pay only the ones with `pay by hand`. The list has pages of up to 500 burns (`?limit=500&offset=500`), and `X-Total-Count` is the number of all.
 
-1. Save the list, stop the nodes of all operators and wait 24 hours, because until then anyone can broadcast a payout which is already signed. This is only unnecessary if the nodes of all operators run for more than 24 hours (`uptime_ms`) and all of them list the burn with `pay by hand`.
-2. Check that the treasury didn't pay the burn already.
-3. Pay from the treasury account with exactly the `memo` of the list, not encrypted, also if you pay to another account. With any other sender or memo the nodes can pay it again.
-4. Wait until a block explorer shows the payment as irreversible, and then 10 more minutes. Only then start or restart a node. If the payment doesn't appear, wait until its transaction expired before you start a node or pay again.
+1. From now on until step 5 is done, no operator starts or restarts a node, because it checks the burn again and can pay it too. Docker restarts a node by itself after a crash (`restart: unless-stopped` in `compose.yaml`), so first turn that off everywhere: `docker update --restart=no hive-bridge`.
+2. Save the list of every node. The ones which run for more than 24 hours (`uptime_ms` at `GET /`) and list the burn with `pay by hand` can go on. Stop all the others, and wait until each of them is stopped for 24 hours, because until then anyone can broadcast a payout which it signed. If operators can't be reached, go on only if they are fewer than the threshold of the treasury, because alone they can't pay.
+3. Directly before you pay, check that the treasury didn't pay the burn already, and that no node started since step 1 (`uptime_ms`). If one did, begin again.
+4. Pay from the treasury account with exactly the `memo` of the list, not encrypted, also if you pay to another account. With any other sender or memo the nodes can pay it again.
+5. Wait until a block explorer shows the payment as irreversible, and then 10 more minutes. If it doesn't appear, wait until its transaction expired, and then go back to step 3. At the end start the stopped nodes, and turn the restarts on again: `docker update --restart=unless-stopped hive-bridge`.
 
 Stopped nodes forget burns and deposits older than 7 days.
 

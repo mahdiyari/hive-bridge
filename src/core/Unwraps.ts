@@ -87,12 +87,14 @@ class Unwraps {
     try {
       burn.status = await this.pay(burn)
     } catch (e) {
+      const { message } = e as Error
+      // Everyone can read it, and our errors name the nodes only after the first sentence.
       // A Hive node can write a part of it
-      burn.status = (e as Error).message.slice(0, 500)
+      burn.status = message.split('. ')[0].slice(0, 500)
       // Some errors have a number which is another one in every round
       const kindOf = (status: string) => status.replace(/\d/g, '')
       if (kindOf(burn.status) !== kindOf(before)) {
-        logger.warning(`Unwrap ${burn.id} is not paid yet: ${burn.status}`)
+        logger.warning(`Unwrap ${burn.id} is not paid yet: ${message}`)
       }
       if (e instanceof NoCreditsError) {
         return false
