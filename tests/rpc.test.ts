@@ -145,6 +145,29 @@ test('a broadcast needs one good node, and a second time is not an error', async
   })
 })
 
+test('a silent node does not slow down the search of a block', async () => {
+  const silent = await serve(() => new Promise(() => {}))
+  config.hive.nodes = [silent, ...(await Promise.all([1, 2].map(honestHive)))]
+  const start = Date.now()
+  await buildPayout(payout, start - 2 * 3_600_000)
+  // It gets 5 seconds for an answer
+  assert.ok(Date.now() - start < 4000)
+})
+
+test('every node gets a broadcast sooner or later', async () => {
+  config.hive.nodes = [await honestHive()]
+  const trx = await buildPayout(payout, Date.now() - 600_000)
+  const asked = new Set<number>()
+  config.hive.nodes = await Promise.all(
+    [1, 2, 3, 4, 5, 6].map((n) => serve(() => asked.add(n) && {}))
+  )
+  // Not a fixed number of tries, because the choice is random
+  await until('all of them', async () => {
+    await broadcast(trx)
+    return asked.size === 6
+  })
+})
+
 test('only more than half of the asked nodes can tell that the credits are used up', async () => {
   const refuse = (message: string) =>
     serve(() => {
@@ -156,6 +179,7 @@ test('only more than half of the asked nodes can tell that the credits are used 
     'Account: bridge4 has 147700999 RC, needs 147700524 RC with 14770052 flood prevention surcharge. Please wait to transact, power up HIVE or ask your witnesses to increase block size to deal with increased traffic.'
   )
   const poor = await refuse('Account does not have sufficient funds')
+  config.hive.nodes = [await honestHive()]
   const trx = await buildPayout(payout, Date.now() - 600_000)
   const errorOf = async (...nodes: string[]) => {
     config.hive.nodes = nodes

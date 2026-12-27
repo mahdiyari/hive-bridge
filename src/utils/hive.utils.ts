@@ -134,26 +134,27 @@ const findBlock = (timestamp: number) => {
   return block
 }
 
-/** One node is enough for the search, because the majority checks what it found */
-const searchBlock = async (target: number) => {
-  const errors: string[] = []
-  for (const node of config.hive.nodes) {
-    try {
-      const block = await getBlock(await searchBlockNum(node, target))
-      if (block.time <= target && block.nextTime > target) {
-        return block
+/** All nodes search at once, so a silent or slow one delays nothing. The majority checks what each found */
+const searchBlock = (target: number) =>
+  Promise.any(
+    config.hive.nodes.map(async (node) => {
+      try {
+        const block = await getBlock(await searchBlockNum(node, target))
+        if (block.time <= target && block.nextTime > target) {
+          return block
+        }
+        throw new Error(`block ${block.number} is not the last one`)
+      } catch (e) {
+        throw new Error(`${nodeName(node)}: ${(e as Error).message}`)
       }
-      throw new Error(`block ${block.number} is not the last one`)
-    } catch (e) {
-      errors.push(`${nodeName(node)}: ${(e as Error).message}`)
-    }
-  }
-  throw new Error(
-    `Can't find the last Hive block until ${new Date(
-      target
-    ).toISOString()}. ${errors.join(', ')}`
-  )
-}
+    })
+  ).catch(({ errors }) => {
+    throw new Error(
+      `Can't find the last Hive block until ${new Date(
+        target
+      ).toISOString()}. ${errors.map((e: Error) => e.message).join(', ')}`
+    )
+  })
 
 /** Binary search between the last irreversible block and one before the target */
 const searchBlockNum = async (node: string, target: number) => {
