@@ -51,8 +51,8 @@ const signers = () =>
     .account_auths.map((a: any) => a[0])
     .sort()
 /** A proposal can't be executed in the block which starts it, so send it some seconds ago */
-const send = (from: string, memo: string) =>
-  hive.transfer(from, '0.001 HIVE', `governance:${memo}`, { agoMs: 15_000 })
+const send = (from: string, memo: string, agoMs = 15_000) =>
+  hive.transfer(from, '0.001 HIVE', `governance:${memo}`, { agoMs })
 const get = (key: string) => proposals.get(key as any)
 const signedByUs = (key: string) => get(key)?.signatures.has('op1')
 /** Another operator votes over P2P */
@@ -163,9 +163,11 @@ test('F26: a threshold which opens or locks the treasury is never signed', async
     'remove-signer:nobody-here',
     'pause:null',
   ]) {
-    send('op1', `HIVE:start:${change}:0`)
+    send('op1', `HIVE:start:${change}:0`, 2 * MINUTE)
   }
-  for (const change of memos) send('op1', `ETHHIVE:start:${change}:0`)
+  for (const change of memos) {
+    send('op1', `ETHHIVE:start:${change}:0`, 2 * MINUTE)
+  }
   const last = `HIVE:update-threshold:3:${send(
     'op1',
     'HIVE:start:update-threshold:3:0'

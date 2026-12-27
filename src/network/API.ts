@@ -65,7 +65,7 @@ const countConnectedOperators = () =>
 const getHealth = () => {
   const last_polls: Record<string, number> = {
     OPERATORS: operatorsReadAt,
-    HIVE: hiveService.lastPolledAt,
+    HIVE: hiveService.knownUntil,
   }
   // Payouts need the threshold of Hive, and wraps the one of their contract
   let threshold = hiveMultisigThreshold

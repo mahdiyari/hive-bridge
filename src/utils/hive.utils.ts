@@ -229,23 +229,6 @@ const searchBlockNum = async (node: string, target: number) => {
   return low
 }
 
-/**
- * The account history comes from another service than the blocks and can be behind.
- * Throws unless the majority has the history until the timestamp
- */
-export const checkHistoryReached = async (timestamp: number) => {
-  const { number } = await findBlock(timestamp)
-  const isReached = await callMajority(
-    'condenser_api.get_ops_in_block',
-    [number, true],
-    // Every block has at least the reward of its producer
-    (virtualOps) => virtualOps.length > 0
-  )
-  if (!isReached) {
-    throw new Error(`The history of Hive nodes is behind block ${number}`)
-  }
-}
-
 /** Hive nodes return an error instead of nothing for a longer name */
 export const isHiveUsername = (username: string) =>
   /^[a-z0-9.-]{3,16}$/.test(username)

@@ -38,6 +38,7 @@ const { pendingUnwraps } = await import('@/core/Unwraps')
 await until('operators', () => operators.size === 2)
 addChainService(hiveService, addedChainServices.ETHHIVE)
 addChainService(hiveService, addedChainServices.ETHHBD)
+hiveService.start()
 
 const burn = (n: number, username: string, more: Partial<Burn> = {}) =>
   eth.burns.push({
@@ -65,6 +66,11 @@ setInterval(() => {
 /** Payouts since the start of the current test */
 let start = 0
 const payouts = () => hive.payouts.slice(start)
+/** Someone else pays a burn, and our node knows it */
+const payByOthers = async (id: string) => {
+  hive.transfer('bridge4', '1.000 HIVE', `ETH:${id}`, { to: 'alice' })
+  await until('the other payout', () => hiveService.hasPayout(`ETH:${id}`))
+}
 const memos = () => payouts().map(([, , memo]) => memo)
 const real = hive.handler
 afterEach(() => {
@@ -109,7 +115,7 @@ test('F11: burns before the upgrade block keep the old memo', async () => {
 test('F15: a burn which is paid by any other transaction is not paid again', async () => {
   // e.g. paid by a release with another expiration
   for (const id of [txHash(20), `${txHash(20)}:20`]) {
-    hive.transfer('bridge4', '1.000 HIVE', `ETH:${id}`, { to: 'alice' })
+    await payByOthers(id)
   }
   burn(20, 'alice')
   burn(21, 'alice')
@@ -124,13 +130,13 @@ test('F15: a burn which is paid by any other transaction is not paid again', asy
 test('F15: a burn which is paid by an old node is not paid again', async () => {
   const shared = mock.method(messageList, 'HIVE_SIGNATURES')
   // Before we know the burn, and after we signed it
-  hive.transfer('bridge4', '1.000 HIVE', `ETH:${txHash(22)}`, { to: 'alice' })
+  await payByOthers(txHash(22))
   op2Online = false
   burn(22, 'alice')
   burn(23, 'alice')
   eth.finalized += 1
   await until('the other burn', () => pendingUnwraps.getAllUnwraps().size === 1)
-  hive.transfer('bridge4', '1.000 HIVE', `ETH:${txHash(23)}`, { to: 'alice' })
+  await payByOthers(txHash(23))
   await until(
     'nothing pending',
     () => pendingUnwraps.getAllUnwraps().size === 0
@@ -143,12 +149,25 @@ test('F15: a burn which is paid by an old node is not paid again', async () => {
   assert.deepEqual(signed, [`${txHash(23)}:23`])
 })
 
+test('a burn which someone pays while we build the payout is not signed', async () => {
+  const id = txHash('built')
+  const memo = `ETH:${id}`
+  hive.handler = (method, params) => {
+    if (method.endsWith('get_block_header')) {
+      for (const node of (hiveService as any).nodes) node.payoutMemos.add(memo)
+    }
+    return real(method, params)
+  }
+  const time = Date.now() - 3 * HOUR
+  const burn = { id, trx: id, memo, otherMemo: `${memo}:0`, to: 'alice', time }
+  await pendingUnwraps.addUnwrap({ ...burn, amount: '1.000 HIVE' })
+  assert.equal(pendingUnwraps.getAllUnwraps().size, 0)
+})
+
 test('F15: a burn is not paid again when the upgrade block is postponed', async () => {
   const service: any = addedChainServices.ETHHIVE
   service.logIndexFromBlock = eth.finalized + 1000
-  hive.transfer('bridge4', '1.000 HIVE', `ETH:${txHash(25)}:25`, {
-    to: 'alice',
-  })
+  await payByOthers(`${txHash(25)}:25`)
   burn(25, 'alice')
   burn(26, 'alice')
   eth.finalized += 1
@@ -179,8 +198,6 @@ test('F11: an unpaid burn before the upgrade block is reported', async () => {
 test('a new signer of the contract signs the wraps which are already pending', async () => {
   const user = '0x' + '11'.repeat(20)
   hive.transfer('alice', '16.001 HIVE', `ETH:${user}`)
-  // Nothing else reads the history while no payout is pending
-  await hiveService.refresh()
   const wraps = pendingWraps.getAllPendingWraps()
   const wrap = await until('the wrap', () => [...wraps.values()][0])
   assert.equal(wrap.signatures.size, 0)
@@ -255,6 +272,8 @@ test('F14: an expired payout is signed again but never paid twice', async () => 
     (u) => u.trx.digest().txId
   )
 
+  // The nodes have the latest blocks but not the latest history from now on
+  hive.historyLagBlocks = 3000
   // The burn is one hour old. Expired, but Hive didn't pass the safe time (25 hours)
   travel(23.5 * HOUR)
   await wait(1000)
@@ -268,7 +287,6 @@ test('F14: an expired payout is signed again but never paid twice', async () => 
   )
 
   // The next attempt can start, but the nodes don't know the latest history yet
-  hive.historyLagBlocks = 3000
   travel(1 * HOUR)
   await wait(2000)
   assert.equal(payouts().length, 0, 'signed without knowing the history')

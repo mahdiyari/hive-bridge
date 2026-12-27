@@ -51,7 +51,7 @@ Anyone can broadcast a payout which is already signed until it expires, even if 
 2. Stop the nodes of all operators and wait 24 hours.
 3. Check that the treasury didn't pay the burn already.
 4. Pay from the treasury account with exactly the memo `ETH:<transaction hash>:<log index>`, not encrypted. For a burn before `logIndexFromBlock` it is `ETH:<transaction hash>`. With any other sender or memo the nodes pay it again.
-5. Start the nodes when the payment is irreversible.
+5. Wait 10 minutes after the payment before you start the nodes, because some Hive nodes show it late.
 
 ---
 

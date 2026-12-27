@@ -53,9 +53,10 @@ test('healthy only when wraps and payouts can work', async () => {
   const pollAll = async () => {
     for (const service of services) await (service as any).poll()
   }
+  const { nodes, poll } = hiveService as any
   const [op1, op2] = operators.values()
   op1.lastHeartbeat = op2.lastHeartbeat = Date.now()
-  await hiveService.refresh()
+  await Promise.all(nodes.map((node: any) => poll.call(hiveService, node)))
   // A threshold which can't be read is not 1
   const real = eth.handler
   const { selector } = iface.getFunction('multisigThreshold')!
@@ -74,11 +75,12 @@ test('healthy only when wraps and payouts can work', async () => {
   assert.equal(await health(), 'UNKNOWN')
   op2.lastHeartbeat = Date.now()
 
-  for (const service of [hiveService, addedChainServices.ETHHBD]) {
-    service.lastPolledAt -= 6 * MINUTE
-    assert.equal(await health(), 'UNKNOWN')
-    service.lastPolledAt += 6 * MINUTE
-  }
+  addedChainServices.ETHHBD.lastPolledAt -= 6 * MINUTE
+  assert.equal(await health(), 'UNKNOWN')
+  addedChainServices.ETHHBD.lastPolledAt += 6 * MINUTE
+  hiveService.knownUntil -= 6 * MINUTE
+  assert.equal(await health(), 'UNKNOWN')
+  hiveService.knownUntil += 6 * MINUTE
 
   await addPayout(pendingUnwraps, txHash(1), 'alice')
   const { burn } = pendingUnwraps.getUnwrap(txHash(1))!
@@ -91,9 +93,8 @@ test('healthy only when wraps and payouts can work', async () => {
   // Everything is new except the list of operators
   travel(6 * MINUTE)
   for (const op of [op1, op2]) op.lastHeartbeat = Date.now()
-  for (const service of [hiveService, ...services]) {
-    service.lastPolledAt = Date.now()
-  }
+  hiveService.knownUntil = Date.now()
+  for (const service of services) service.lastPolledAt = Date.now()
   assert.equal(await health(), 'UNKNOWN')
   // Peers use it to see if we are public
   assert.equal((await get('/status')).status, 'OK')
@@ -249,6 +250,7 @@ test('a pending payout has everything to pay it by hand', async () => {
   assert.equal((await read()).ready_to_broadcast, false)
   // The second attempt has another id, but a payment with another memo is paid twice
   travel(2 * HOUR)
+  for (const node of (hiveService as any).nodes) node.knownUntil = Date.now()
   await pendingUnwraps.addUnwrap(unwrap.burn)
   const second = (await get('/pending-hive-unwraps')).at(-1)
   assert.deepEqual([second.id, second.memo], [`${id}/1`, `ETH:${id}`])

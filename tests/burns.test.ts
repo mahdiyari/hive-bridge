@@ -18,7 +18,7 @@ const hive = new HiveMock(['op1', 'op2'], 2, ['alice', 'victim'])
 const eth = new EthMock()
 await startMocks(hive, eth)
 
-const { HiveService } = await import('@/blockchain/hive/HiveService')
+const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
 const { addChainService } = await import('@/core/addChainService')
 const { pendingUnwraps } = await import('@/core/Unwraps')
@@ -51,7 +51,8 @@ test('F3, F12: bad burns and RPC errors neither stop polling nor lose other burn
       throw name === 'get_block_header' ? new Error('Internal Error') : badGateway
     return real(method, params)
   }
-  addChainService(new HiveService(), addedChainServices.ETHHIVE)
+  addChainService(hiveService, addedChainServices.ETHHIVE)
+  hiveService.start()
   await until('both valid burns', () => recipients().length === 2, 20_000)
   assert.deepEqual(recipients(), ['alice', 'victim'])
 

@@ -1,21 +1,13 @@
-export type TransferHistory = [
+/** One item of the condenser_api.get_account_history */
+export type HistoryItem = [
   number,
   {
-    op: [
-      'transfer',
-      {
-        to: string
-        from: string
-        memo: string
-        amount: string
-      }
-    ]
+    op: [string, any]
     block: number
     trx_id: string
+    trx_in_block: number
     op_in_trx: number
     timestamp: string
-    virtual_op: false
-    trx_in_block: number
   }
 ]
 
@@ -27,5 +19,6 @@ export interface TransferBody {
   blockNum: number
   timestamp: number
   trxId: string
+  trxInBlock: number
   opInTrx: number
 }

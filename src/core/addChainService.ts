@@ -84,12 +84,11 @@ export const addChainService = (
     const [id, otherId] = ids
     logger.debug(`Detected Unwrap ${res.amount}:${res.username}:${id}`)
     const memo = `${chainService.name}:${id}`
+    const time = res.blockTime * 1000
     // Most of the burns are already paid when the node starts
-    await hiveService.refresh()
-    if (hiveService.hasPayout(memo)) {
+    if (hiveService.isPaid(memo, time)) {
       return
     }
-    const time = res.blockTime * 1000
     if (time < hiveService.payoutsSince) {
       logger.warning(`Unwrap ${id} is too old to know if it was paid`)
       return

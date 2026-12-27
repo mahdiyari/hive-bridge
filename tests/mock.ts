@@ -182,8 +182,19 @@ const isoTime = (ms: number) => new Date(ms).toISOString().slice(0, -5)
 export class HiveMock {
   private static count = 0
   accounts: Record<string, any> = {}
-  /** Treasury account history */
-  history: [number, any][] = []
+  /** Treasury account history, which starts with the creation of the account */
+  history: [number, any][] = [
+    [
+      0,
+      {
+        op: ['account_create', { new_account_name: 'bridge4' }],
+        block: 1,
+        trx_id: sha('creation').slice(0, 40),
+        op_in_trx: 0,
+        timestamp: isoTime(3000),
+      },
+    ],
+  ]
   transactions: Record<string, any> = {}
   /** Every broadcast attempt */
   broadcasts: string[] = []
@@ -235,8 +246,13 @@ export class HiveMock {
     memo: string,
     { agoMs = 0, to = 'bridge4' } = {}
   ) {
-    const block = Math.floor((Date.now() + this.headOffsetMs - agoMs) / 3000)
-    const id = (this.history.at(-1)?.[0] ?? 19) + 1
+    const [lastId, last] = this.history.at(-1)!
+    const id = lastId + 1
+    // A node shows all the items of a block at once, so a later one is in another block
+    const block = Math.max(
+      Math.floor((Date.now() + this.headOffsetMs - agoMs) / 3000),
+      last.block + 1
+    )
     this.history.push([
       id,
       {
@@ -330,7 +346,12 @@ export class HiveMock {
       case 'get_ops_in_block':
         // The account history service can be behind the blocks
         return params[0] <= this.headBlock - this.historyLagBlocks
-          ? [{ op: ['producer_reward', {}] }]
+          ? [
+              {
+                op: ['producer_reward', {}],
+                timestamp: isoTime(params[0] * 3000),
+              },
+            ]
           : []
       case 'broadcast_transaction':
         return this.broadcast(params[0])
@@ -369,6 +390,8 @@ export const addPayout = async (
   id: string,
   to: string
 ) => {
+  const { hiveService } = await import('@/blockchain/hive/HiveService')
+  for (const node of (hiveService as any).nodes) node.knownUntil = Date.now()
   const amount = '1.000 HIVE'
   await pendingUnwraps.addUnwrap({
     id,

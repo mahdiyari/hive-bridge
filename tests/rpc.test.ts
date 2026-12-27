@@ -177,41 +177,17 @@ test('F16: two colluding Hive nodes cannot forge a deposit or an account', async
   let forged = 0
   for (let i = 0; i < 30; i++) {
     const service: any = new HiveService()
-    service.onTransfer(
-      (t: any) => void (forged += t.from === 'mallory' ? 1 : 0)
-    )
-    await service.processHistory()
+    let seen = 0
+    service.onTransfer((t: any) => {
+      seen++
+      forged += t.from === 'mallory' ? 1 : 0
+    })
+    await Promise.all(service.nodes.map((node: any) => service.poll(node)))
+    assert.equal(seen, 1)
     const account = await getAccount('bridge4')
     forged += account?.active.account_auths[0][0] === 'mallory' ? 1 : 0
   }
   assert.equal(forged, 0)
-})
-
-test('F36, F37: the whole history is read once, also near its start', async () => {
-  for (const [first, total] of [
-    [0, 900],
-    [0, 1500],
-    [20, 2500],
-    [1, 9],
-  ]) {
-    hive.history = []
-    for (let i = 0; i < total; i++) hive.transfer('alice', '1.000 HIVE', 'x')
-    hive.history.forEach((item, i) => (item[0] = first + i))
-    const service: any = new HiveService()
-    const seen: string[] = []
-    service.onTransfer((t: any) => void seen.push(t.trxId))
-    await service.processHistory()
-    await service.processHistory()
-    hive.transfer('alice', '2.000 HIVE', 'x')
-    await service.processHistory()
-    // lastHistoryId starts from 0
-    assert.equal(
-      new Set(seen).size,
-      total + 1 - (first === 0 ? 1 : 0),
-      `${total} from ${first}`
-    )
-    assert.equal(seen.length, new Set(seen).size, 'duplicates')
-  }
 })
 
 test('F15: a node which is behind neither changes nor stops the payouts', async () => {

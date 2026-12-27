@@ -27,20 +27,12 @@ class Unwraps {
   }
 
   private async processAll() {
-    try {
-      if (this.unwraps.size > 0) {
-        await hiveService.refresh()
-      }
-      for (const [key, unwrap] of this.unwraps) {
-        await this.process(key, unwrap).catch((e) => {
-          logger.warning(`Failed to pay unwrap ${key} (will retry):`, e)
-        })
-      }
-    } catch (e) {
-      logger.warning('Failed to check the payouts (will retry):', e)
-    } finally {
-      setTimeout(() => this.processAll(), this.INTERVAL)
+    for (const [key, unwrap] of this.unwraps) {
+      await this.process(key, unwrap).catch((e) => {
+        logger.warning(`Failed to pay unwrap ${key} (will retry):`, e)
+      })
     }
+    setTimeout(() => this.processAll(), this.INTERVAL)
   }
 
   private async process(key: string, unwrap: Unwrap) {
@@ -50,7 +42,8 @@ class Unwraps {
       logger.info('Successful unwrap:', unwrap.trx.transaction?.operations[0])
       return
     }
-    if (this.isPaidByOtherVersion(unwrap.burn)) {
+    if (hiveService.hasPayout(unwrap.burn.otherMemo)) {
+      this.warnAboutOtherVersion(unwrap.burn)
       this.unwraps.delete(key)
       return
     }
@@ -79,13 +72,15 @@ class Unwraps {
    */
   public async addUnwrap(burn: Burn) {
     const { key, start } = getAttempt(burn)
-    // Order is important. Hive must have irreversible blocks after the start, which
-    // means the previous attempts are expired, and only then read the history
+    // This can take minutes, so check the history after it and sign at once
     const unwrap = await Unwrap.build(burn, start)
-    if (await hiveService.isPaid(burn.memo, start)) {
+    // The previous attempts expired before the start. If they are not in the history
+    // until then, they never will be
+    if (hiveService.isPaid(burn.memo, start)) {
       return
     }
-    if (this.isPaidByOtherVersion(burn)) {
+    if (hiveService.isPaid(burn.otherMemo, start)) {
+      this.warnAboutOtherVersion(burn)
       return
     }
     const existing = this.unwraps.get(key)
@@ -114,14 +109,10 @@ class Unwraps {
    * Operators with another logIndexFromBlock can pay a burn before us. Without a log
    * index that memo doesn't tell which burn of the transaction was paid
    */
-  private isPaidByOtherVersion({ id, otherMemo }: Burn) {
-    if (!hiveService.hasPayout(otherMemo)) {
-      return false
-    }
+  private warnAboutOtherVersion({ id, otherMemo }: Burn) {
     logger.warning(
       `Not paying unwrap ${id}, another version paid it with the memo ${otherMemo}. Check it by hand`
     )
-    return true
   }
 
   public getUnwrap(key: string) {
