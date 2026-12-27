@@ -82,13 +82,15 @@ test('healthy only when wraps and payouts can work', async () => {
   assert.equal(await health(), 'UNKNOWN')
   hiveService.knownUntil += 6 * MINUTE
 
-  await addPayout(pendingUnwraps, txHash(1), 'alice')
-  const { burn } = pendingUnwraps.getUnwrap(txHash(1))!
+  const burn: any = await addPayout(txHash(1), 'alice')
   burn.time = Date.now() - 0.9 * HOUR
   assert.equal(await health(), 'HEALTHY')
   burn.time = Date.now() - 1.1 * HOUR
   assert.equal(await health(), 'UNKNOWN')
-  pendingUnwraps.getAllUnwraps().clear()
+  // Otherwise anyone could change the health with a burn to an account which doesn't exist
+  burn.byHand = true
+  assert.equal(await health(), 'HEALTHY')
+  pendingUnwraps.getAllBurns().clear()
 
   // Everything is new except the list of operators
   travel(6 * MINUTE)
@@ -222,27 +224,45 @@ test('a proposal has the threshold of its chain and plain signatures', async () 
   )
 })
 
-test('a pending payout has everything to pay it by hand', async () => {
+test('a burn has everything to pay it by hand, and why it is not paid', async () => {
   const id = txHash(2)
-  await addPayout(pendingUnwraps, id, 'alice')
-  const unwrap = pendingUnwraps.getUnwrap(id)!
-  const read = async () => (await get('/pending-hive-unwraps'))[0]
-  const answer = await read()
+  // In the list by age, not in the order in which we read them
+  await addPayout(txHash(3), 'nobody')
+  const burn = await addPayout(id, 'alice')
+  ;(burn as any).time -= 1000
+  const read = () => get('/pending-hive-unwraps?sort=asc&limit=1')
+  const [answer, ...others] = await read()
+  assert.deepEqual(others, [])
+  assert.deepEqual(answer, {
+    id: `${id}:0`,
+    trxHash: id,
+    txId: burn.unwrap!.txId,
+    to: 'alice',
+    amount: '1.000 HIVE',
+    memo: `ETH:${id}:0`,
+    burn_time: burn.time,
+    status: 'has 0 of 1 signatures',
+    operators: [],
+    signatures: 0,
+    required_signatures: 1,
+    ready_to_broadcast: false,
+  })
+  const [unpayable] = await get('/pending-hive-unwraps')
   assert.deepEqual(
-    [answer.trxHash, answer.to, answer.amount, answer.memo, answer.burn_time],
-    [id, 'alice', '1.000 HIVE', `ETH:${id}`, unwrap.burn.time]
+    [unpayable.id, unpayable.status],
+    [`${txHash(3)}:0`, 'no such Hive account, pay by hand']
   )
-  assert.equal(answer.ready_to_broadcast, false)
-  const signature = keyOf('op1').sign(unwrap.digest).customToString()
-  unwrap.addSignature('op1', signature)
-  assert.equal((await read()).ready_to_broadcast, true)
+  const signature = keyOf('op1').sign(burn.unwrap!.digest).customToString()
+  burn.unwrap!.addSignature('op1', signature)
+  assert.equal((await read())[0].ready_to_broadcast, true)
   // Hive doesn't accept it anymore
   travel(24 * HOUR)
-  assert.equal((await read()).ready_to_broadcast, false)
+  assert.equal((await read())[0].ready_to_broadcast, false)
   // The second attempt has another id, but a payment with another memo is paid twice
   travel(2 * HOUR)
   for (const node of (hiveService as any).nodes) node.knownUntil = Date.now()
-  await pendingUnwraps.addUnwrap(unwrap.burn)
-  const second = (await get('/pending-hive-unwraps')).at(-1)
-  assert.deepEqual([second.id, second.memo], [`${id}/1`, `ETH:${id}`])
+  hiveService.knownUntil = Date.now()
+  await (pendingUnwraps as any).process(burn)
+  const [second] = await read()
+  assert.deepEqual([second.id, second.memo], [`${id}:0/1`, `ETH:${id}:0`])
 })

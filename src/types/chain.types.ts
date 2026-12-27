@@ -52,7 +52,7 @@ export interface ChainService {
   symbol: 'HIVE' | 'HBD'
 }
 
-type unwrapCallback = (detail: UnwrapEvent) => void | Promise<void>
+type unwrapCallback = (detail: UnwrapEvent) => void
 
 export interface UnwrapEvent {
   blockTime: number

@@ -20,8 +20,8 @@ const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { broadcast, buildPayout, getAccount } = await import(
   '@/utils/hive.utils'
 )
-const payout = { to: 'a', amount: '1.000 HIVE', memo: 'x' }
 const { callNode } = await import('@/utils/rpc.utils')
+const payout = { to: 'a', amount: '1.000 HIVE', memo: 'x' }
 
 const honestHive = () => serve((m, p) => hive.handler(m, p))
 
@@ -135,10 +135,10 @@ test('a broadcast needs one good node, and a second time is not an error', async
   await broadcast(trx)
   assert.equal(hive.payouts.length, 1)
   assert.equal(calls, 3)
-  // The errors of all of them, because one can be the reason
+  // Once, because the log and the API show it for every payout
   config.hive.nodes = [down, down, down].map((node) => `${node}/secret-key`)
   await assert.rejects(broadcast(trx), (e) => {
-    assert.match((e as Error).message, /(127.*out of order.*){3}/)
+    assert.match((e as Error).message, /^out of order$/)
     assert.doesNotMatch(inspect(e, { depth: 9 }), /secret/)
     return true
   })

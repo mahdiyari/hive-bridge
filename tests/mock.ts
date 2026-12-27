@@ -404,24 +404,26 @@ export const travel = (ms: number) => {
   Date.now = () => now() + ms
 }
 
-/** Add a pending payout directly and return its transaction */
-export const addPayout = async (
-  pendingUnwraps: any,
-  id: string,
-  to: string
-) => {
+/** Add a burn directly and return it with its first attempt */
+export const addPayout = async (id: string, to: string) => {
   const { hiveService } = await import('@/blockchain/hive/HiveService')
+  const { addedChainServices } = await import('@/blockchain')
+  const { Burn } = await import('@/core/Unwrap')
+  const { pendingUnwraps } = await import('@/core/Unwraps')
   for (const node of (hiveService as any).nodes) node.knownUntil = Date.now()
-  const amount = '1.000 HIVE'
-  await pendingUnwraps.addUnwrap({
-    id,
+  hiveService.knownUntil = Date.now()
+  const burn = new Burn(addedChainServices.ETHHIVE, {
+    blockTime: Date.now() / 1000 - 3600,
     trx: id,
-    memo: `ETH:${id}`,
-    to,
-    amount,
-    time: Date.now() - 3_600_000,
+    logIndex: 0,
+    amount: 1000n,
+    username: to,
   })
-  return pendingUnwraps.getUnwrap(id).trx as Transaction
+  // Not in the loop at the same time
+  burn.restsUntil = Infinity
+  pendingUnwraps.addBurn(burn)
+  await (pendingUnwraps as any).process(burn)
+  return burn
 }
 
 /** Add a pending deposit directly and return it. Its chain must be started */
@@ -454,11 +456,13 @@ export const watchRejections = () => {
   return seen
 }
 
-/** Make every timer run faster, so the tests don't wait for the real intervals */
+/** Make every timer run faster, so the tests don't wait for the real intervals. Not the date */
 export const speedUp = (factor: number) => {
   const { setTimeout: timeout, setInterval: interval } = globalThis
   globalThis.setTimeout = ((fn: any, ms = 0, ...args: any[]) =>
     timeout(fn, ms / factor, ...args)) as any
   globalThis.setInterval = ((fn: any, ms = 0, ...args: any[]) =>
     interval(fn, ms / factor, ...args)) as any
+  const now = performance.now.bind(performance)
+  performance.now = () => now() * factor
 }

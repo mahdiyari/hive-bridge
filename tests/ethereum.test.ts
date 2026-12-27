@@ -268,28 +268,6 @@ test('all the burns are read once, however many there are', async () => {
   assert.deepEqual(seen.slice(expected.length), ['in 10032'])
 })
 
-test('only some burns are handled at once, and a failed one frees its place', async () => {
-  for (let i = 0; i < 300; i++) burn(9900, `${i}`)
-  const { service } = await follow(good, good, good)
-  let running = 0
-  let most = 0
-  const done: string[] = []
-  service.onUnwrap(async ({ username }: any) => {
-    most = Math.max(most, ++running)
-    await wait(1)
-    running--
-    if (Number(username) % 3 === 0 && !done.includes(`failed ${username}`)) {
-      done.push(`failed ${username}`)
-      throw new Error('Hive is down')
-    }
-    done.push(username)
-  })
-  await service.poll()
-  await until('all of them', () => done.length === 400)
-  assert.equal(new Set(done).size, 400)
-  assert.equal(most, 50)
-})
-
 test('an error in the middle neither skips nor repeats a burn', async () => {
   const blocks = [6001, 7000, 7001, 7500, 7501, 9999, 10_000]
   blocks.forEach((block) => burn(block))

@@ -78,8 +78,9 @@ const getHealth = () => {
   const isUpToDate = Object.values(last_polls).every(
     (time) => Date.now() - time < MAX_POLL_AGE
   )
-  const paysInTime = [...pendingUnwraps.getAllUnwraps().values()].every(
-    ({ burn }) => Date.now() - burn.time < MAX_PAYOUT_AGE
+  // Anyone can burn to an account which doesn't exist
+  const paysInTime = [...pendingUnwraps.getAllBurns().values()].every(
+    ({ byHand, time }) => byHand || Date.now() - time < MAX_PAYOUT_AGE
   )
   return {
     bridge_health:
@@ -139,7 +140,7 @@ export const API = (app: Express) => {
       ...getHealth(),
       stats: {
         pending_wraps: pendingWraps.getAllPendingWraps().size,
-        pending_unwraps: pendingUnwraps.getAllUnwraps().size,
+        pending_unwraps: pendingUnwraps.getAllBurns().size,
         connected_peers: peers.getAllPeers().length,
         connected_operators: countConnectedOperators(),
         total_operators: operators.size,
@@ -181,23 +182,30 @@ export const API = (app: Express) => {
     sendWraps(req, res, (data) => data.username === username)
   })
 
-  app.get('/pending-hive-unwraps', (_req, res) => {
-    const unwraps = [...pendingUnwraps.getAllUnwraps()].map(([id, unwrap]) => ({
-      id,
-      trxHash: unwrap.burn.trx,
-      txId: unwrap.txId,
-      to: unwrap.burn.to,
-      amount: unwrap.burn.amount,
-      memo: unwrap.burn.memo,
-      burn_time: unwrap.burn.time,
-      timestamp: unwrap.timestamp,
-      operators: unwrap.signatures.operators,
-      signatures: unwrap.signatures.size,
-      required_signatures: hiveMultisigThreshold,
-      ready_to_broadcast:
-        unwrap.signatures.size >= hiveMultisigThreshold && !unwrap.isExpired(),
-    }))
-    res.json(unwraps)
+  app.get('/pending-hive-unwraps', (req, res) => {
+    // The two contracts are read separately, so they are not in order
+    const burns = [...pendingUnwraps.getAllBurns().values()].sort(
+      (a, b) => a.time - b.time
+    )
+    res.json(
+      paginate(req, res, burns).map(({ unwrap, ...burn }) => ({
+        id: unwrap?.key ?? burn.id,
+        trxHash: burn.trx,
+        txId: unwrap?.txId,
+        to: burn.to,
+        amount: burn.amount,
+        memo: burn.memo,
+        burn_time: burn.time,
+        status: burn.status,
+        operators: unwrap?.signatures.operators ?? [],
+        signatures: unwrap?.signatures.size ?? 0,
+        required_signatures: hiveMultisigThreshold,
+        ready_to_broadcast:
+          !!unwrap &&
+          unwrap.signatures.size >= hiveMultisigThreshold &&
+          !unwrap.isExpired(),
+      }))
+    )
   })
 
   app.get('/peers', (_req, res) => {

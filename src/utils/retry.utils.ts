@@ -22,27 +22,3 @@ export const runWithRetry = async (
     setTimeout(() => runWithRetry(label, handler, attempt + 1), delay)
   }
 }
-
-/** Runs at most this many handlers at once, the others wait in their order */
-export const limitParallel = (max: number) => {
-  let free = max
-  const waiting: (() => void)[] = []
-  return async (handler: () => unknown) => {
-    if (free > 0) {
-      free--
-    } else {
-      await new Promise<void>((resolve) => waiting.push(resolve))
-    }
-    try {
-      await handler()
-    } finally {
-      // The next one gets the place of this one
-      const next = waiting.shift()
-      if (next) {
-        next()
-      } else {
-        free++
-      }
-    }
-  }
-}

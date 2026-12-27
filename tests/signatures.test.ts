@@ -47,18 +47,17 @@ const receive = (type: string, data: any) =>
   )
 
 test('F17: a re-encoded Hive signature does not block the payout', async () => {
-  const trx = await addPayout(pendingUnwraps, txHash('f17'), 'alice')
-  const { digest } = trx.digest()
+  const { key, digest } = (await addPayout(txHash('f17'), 'alice')).unwrap!
   for (const name of names.slice(0, 3)) {
     const signature = keyOf(name).sign(digest).customToString()
     // The attacker is first
     receive('HIVE_SIGNATURES', {
-      key: txHash('f17'),
+      key,
       operators: [name],
       signatures: [highS(signature)],
     })
     receive('HIVE_SIGNATURES', {
-      key: txHash('f17'),
+      key,
       operators: [name],
       signatures: [signature],
     })
@@ -129,15 +128,15 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
 })
 
 test('F4: signatures of unknown operators cost no CPU', async () => {
-  const trx = await addPayout(pendingUnwraps, txHash('f4'), 'alice')
+  const { key, digest } = (await addPayout(txHash('f4'), 'alice')).unwrap!
   const { msgHash } = await addWrap('f4')
-  const hiveSignature = keyOf('evil').sign(trx.digest().digest).customToString()
+  const hiveSignature = keyOf('evil').sign(digest).customToString()
   const ethSignature = ethKey('evil').sign(msgHash).serialized
   const start = process.cpuUsage()
   for (let i = 0; i < 20; i++) {
     const unknown = Array.from({ length: 20 }, (_, j) => `evil${j}`)
     receive('HIVE_SIGNATURES', {
-      key: txHash('f4'),
+      key,
       operators: unknown,
       signatures: unknown.map(() => hiveSignature),
     })
@@ -251,8 +250,7 @@ test('two operators with the same key block neither payouts nor treasury changes
   operators.get('op7')!.publicKey = operators.get('op6')!.publicKey
   const keys = { op5: keyOf('op5'), op6: keyOf('op6'), op7: keyOf('op6') }
   const id = txHash('same key')
-  await addPayout(pendingUnwraps, id, 'alice')
-  const payout = pendingUnwraps.getUnwrap(id)!
+  const payout = (await addPayout(id, 'alice')).unwrap!
   for (const [name, key] of Object.entries(keys)) {
     const signature = key.sign(payout.digest).customToString()
     assert.equal(payout.addSignature(name, signature), 'added')
@@ -260,7 +258,7 @@ test('two operators with the same key block neither payouts nor treasury changes
     assert.equal(payout.addSignature(name, signature), 'ignored')
   }
   await until('the payout', () =>
-    hive.payouts.some(([, , memo]) => memo === `ETH:${id}`)
+    hive.payouts.some(([, , memo]) => memo === `ETH:${id}:0`)
   )
   const { active } = hive.accounts.bridge4
   const removal = new Proposal(

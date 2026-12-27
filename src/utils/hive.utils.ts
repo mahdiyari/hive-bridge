@@ -1,5 +1,6 @@
 import { Transaction } from 'hive-tx'
 import { config } from '@/core/config'
+import { logger } from '@/utils/logger'
 import { askMajority, callNode, nodeName } from '@/utils/rpc.utils'
 
 /** Hive times are UTC without a time zone - throws on a bad one */
@@ -32,12 +33,15 @@ export const broadcast = async ({ transaction }: Transaction) => {
       ({ message }) => {
         // The node has it already, so it was sent before
         if (!message.includes('Duplicate transaction check failed')) {
-          throw new Error(`${nodeName(node)}: ${message}`)
+          logger.debug(`${nodeName(node)} refused a transaction:`, message)
+          throw new Error(message)
         }
       }
     )
   await Promise.any(nodes.slice(0, 3).map(send)).catch(({ errors }) => {
-    throw new Error(errors.map((e: Error) => e.message).join(', '))
+    // Without the nodes, because the next time it asks others about the same problem
+    const messages = new Set(errors.map((e: Error) => e.message))
+    throw new Error([...messages].sort().join(', '))
   })
 }
 

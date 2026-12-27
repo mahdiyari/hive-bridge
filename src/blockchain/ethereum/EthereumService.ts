@@ -4,7 +4,6 @@ import { PrivateKey, PublicKey } from 'hive-tx'
 import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { bytesToHex } from '@noble/hashes/utils.js'
-import { limitParallel, runWithRetry } from '@/utils/retry.utils'
 import { askMajority, callNode } from '@/utils/rpc.utils'
 import { Method } from '@/types/governance.types'
 import { ContractLog, getContractLogs, wrappedHive } from './contract'
@@ -110,7 +109,11 @@ export class EthereumService implements ChainService {
     // Nothing to say about a contract which was never paused
     if (paused !== (this.paused ?? false)) {
       logger.warning(
-        `The contract of w${this.symbol} is ${paused ? '' : 'not '}paused now`
+        `The contract of w${this.symbol} is ${
+          paused
+            ? 'paused now. Before a restart in a long pause see the README about burns older than 7 days'
+            : 'not paused now'
+        }`
       )
     }
     this.paused = paused
@@ -234,16 +237,11 @@ export class EthereumService implements ChainService {
     this.event.dispatchEvent(new CustomEvent('unwrap', { detail }))
   }
 
-  /** Triggers on unwrap events */
-  onUnwrap(cb: (detail: UnwrapEvent) => void | Promise<void>) {
-    // One block can have thousands, and asking Hive about all at once blocks the node
-    const limit = limitParallel(50)
-    this.event.addEventListener('unwrap', (e) => {
-      const { detail } = e as CustomEvent<UnwrapEvent>
-      runWithRetry(`Unwrap ${detail.trx}:${detail.logIndex}`, () =>
-        limit(() => cb(detail))
-      )
-    })
+  /** Triggers on unwrap events, also on the ones which are already paid */
+  onUnwrap(cb: (detail: UnwrapEvent) => void) {
+    this.event.addEventListener('unwrap', (e) =>
+      cb((e as CustomEvent<UnwrapEvent>).detail)
+    )
   }
 
   /**

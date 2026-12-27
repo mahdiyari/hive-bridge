@@ -4,96 +4,182 @@ import { getHiveSigners, hiveMultisigThreshold } from '@/network/Operators'
 import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { messageList } from '@/network/messageList'
-import { broadcast, buildPayout } from '@/utils/hive.utils'
+import {
+  broadcast,
+  buildPayout,
+  getAccount,
+  isHiveUsername,
+} from '@/utils/hive.utils'
 import { sleep } from '@/utils/time.utils'
 import { Burn, getAttempt, Unwrap } from './Unwrap'
 
 const USERNAME = config.hive.operator.username
 const ACTIVE_KEY = config.hive.operator.activeKey
 
+/** Every burn stays here until its payout is irreversible */
 class Unwraps {
-  private readonly INTERVAL = 10_000
-  /** By their key */
-  private readonly unwraps: Map<string, Unwrap> = new Map()
+  private readonly INTERVAL = 2_000
+  private readonly MAX_ROUND = 10_000
+  private readonly MIN_DELAY = 10_000
+  private readonly MAX_DELAY = 600_000
+  /** Older ones can be paid already in a way which we don't recognize */
+  private readonly burnsSince = Math.max(
+    hiveService.payoutsSince,
+    Date.now() - config.general.burnCutoff
+  )
+  /** By their id */
+  private readonly burns: Map<string, Burn> = new Map()
 
   constructor() {
     setTimeout(() => this.processAll(), this.INTERVAL)
   }
 
+  public addBurn(burn: Burn) {
+    // The same event can come again after an error
+    if (!this.burns.has(burn.id)) {
+      this.burns.set(burn.id, burn)
+    }
+  }
+
+  /**
+   * The biggest first, and from the top again after a short time. So a flood of tiny
+   * burns can't hold up the others
+   */
   private async processAll() {
-    for (const unwrap of this.unwraps.values()) {
-      await this.process(unwrap).catch((e) => {
-        logger.warning(`Failed to pay unwrap ${unwrap.key} (will retry):`, e)
-      })
+    this.forgetPaid()
+    const start = performance.now()
+    const due = [...this.burns.values()]
+      .filter(({ byHand, restsUntil }) => !byHand && restsUntil <= start)
+      .sort((a, b) => b.value - a.value)
+    for (const burn of due) {
+      if (performance.now() > start + this.MAX_ROUND) {
+        break
+      }
+      await this.process(burn)
     }
     setTimeout(() => this.processAll(), this.INTERVAL)
   }
 
-  private async process(unwrap: Unwrap) {
-    const { key, burn, trx, signatures } = unwrap
-    // The history has only irreversible transactions, so keep broadcasting until then
-    if (hiveService.hasPayout(burn.memo)) {
-      this.unwraps.delete(key)
-      logger.info('Successful unwrap:', trx.transaction!.operations[0])
-      return
-    }
-    if (unwrap.isExpired()) {
-      if (key !== getAttempt(burn).key) {
-        await this.addUnwrap(burn)
-        this.unwraps.delete(key)
-        logger.warning(`Unwrap ${key} expired before it was paid, trying again`)
+  /** The history has only irreversible transactions, so keep broadcasting until then */
+  private forgetPaid() {
+    for (const [id, { memo, amount, to, unwrap }] of this.burns) {
+      if (hiveService.hasPayout(memo)) {
+        this.burns.delete(id)
+        // Most of the burns are already paid when the node starts
+        if (unwrap) {
+          logger.info(`Paid unwrap ${id}: ${amount} to ${to}`)
+        }
       }
-      return
+    }
+  }
+
+  /** Do the next step for a burn, and rest longer after every one - never rejects */
+  private async process(burn: Burn) {
+    const before = burn.status
+    try {
+      burn.status = await this.pay(burn)
+    } catch (e) {
+      // A Hive node can write a part of it
+      burn.status = (e as Error).message.slice(0, 500)
+      // Some errors have a number which is another one in every round
+      const kindOf = (status: string) => status.replace(/\d/g, '')
+      if (kindOf(burn.status) !== kindOf(before)) {
+        logger.warning(`Unwrap ${burn.id} is not paid yet: ${burn.status}`)
+      }
+    }
+    const { MIN_DELAY, MAX_DELAY } = this
+    burn.delay = Math.min(Math.max(burn.delay * 2, MIN_DELAY), MAX_DELAY)
+    burn.restsUntil = performance.now() + burn.delay
+  }
+
+  /** Returns or throws why the burn is not paid yet */
+  private async pay(burn: Burn) {
+    const { key, start } = getAttempt(burn)
+    if (burn.unwrap?.key !== key) {
+      if (!hiveService.isUpToDate) {
+        return 'waits until the Hive nodes show the last minutes'
+      }
+      await this.startAttempt(burn, key, start)
+    }
+    const unwrap = burn.unwrap!
+    const { signatures, trx } = unwrap
+    if (unwrap.isExpired()) {
+      return 'expired, the next attempt starts an hour later'
     }
     signatures.prune(getHiveSigners())
+    // Peers drop more than 100 messages per second, so sleep after each one
+    if (!signatures.has(USERNAME!)) {
+      const obstacle = this.sign(burn, unwrap, start)
+      if (obstacle) {
+        return obstacle
+      }
+      await sleep(50)
+    }
     if (signatures.size < hiveMultisigThreshold) {
       messageList.REQUEST_HIVE_SIGNATURES(key)
-      // Peers drop more than 100 messages per second
-      await sleep(20)
-      return
+      await sleep(50)
+      return `has ${signatures.size} of ${hiveMultisigThreshold} signatures`
     }
     trx.transaction!.signatures = signatures.onePerKey
     await broadcast(trx)
+    return 'sent to Hive, waits until it is irreversible'
+  }
+
+  private async startAttempt(burn: Burn, key: string, start: number) {
+    const { id, to, time } = burn
+    if (time < this.burnsSince) {
+      burn.byHand = true
+      throw new Error(
+        'too old, check if it was paid in another way and pay by hand'
+      )
+    }
+    if (!isHiveUsername(to) || !(await getAccount(to))) {
+      burn.byHand = true
+      throw new Error('no such Hive account, pay by hand')
+    }
+    const trx = await buildPayout(burn, start)
+    if (burn.unwrap) {
+      logger.warning(`Unwrap ${id} expired before it was paid, trying again`)
+    }
+    burn.unwrap = new Unwrap(key, trx)
+    burn.delay = 0
   }
 
   /**
-   * Sign the payout of a burn unless it is already paid.
-   * Throws when it can't be sure, so it must be called again
+   * Add and share our signature. Returns why if it must wait. Not async, because nothing
+   * can happen between the check of the history and the signature then
    */
-  public async addUnwrap(burn: Burn) {
-    const { key, start } = getAttempt(burn)
-    // This can take minutes, so check the history after it and sign at once
-    const trx = await buildPayout(burn, start)
-    // The previous attempts expired before the start. If they are not in the history
-    // until then, they never will be
-    if (hiveService.isPaid(burn.memo, start)) {
+  private sign({ chain, memo }: Burn, unwrap: Unwrap, start: number) {
+    // The operators pause the contract when something is wrong. New burns are impossible
+    // then, and the ones from just before the pause wait. Payouts which we already signed
+    // go on, and so do deposits, because the contract itself refuses their claims
+    if (chain.paused) {
+      return 'waits until the contract is not paused'
+    }
+    if (!ACTIVE_KEY) {
       return
     }
-    // The same event can come again after an error
-    if (this.unwraps.has(key)) {
-      return
+    // The previous attempts expired before the start. If they are not in the history until
+    // then, they never will be. Our own clock can't prove that, because it can be wrong
+    if (hiveService.isPaid(memo, start)) {
+      return 'is already paid'
     }
-    const unwrap = new Unwrap(burn, key, trx)
-    this.unwraps.set(key, unwrap)
-    // Get the signatures which were shared before we knew this unwrap
-    messageList.REQUEST_HIVE_SIGNATURES(key)
-    // If we are operator, sign and broadcast our signature
-    if (ACTIVE_KEY && USERNAME) {
-      const signature = PrivateKey.from(ACTIVE_KEY)
-        .sign(unwrap.digest)
-        .customToString()
-      if (unwrap.addSignature(USERNAME, signature) === 'added') {
-        messageList.HIVE_SIGNATURES(key, unwrap.signatures)
-      }
+    // It only counts if we are an operator, which can also happen after the burn
+    const { key, digest, signatures } = unwrap
+    const signature = PrivateKey.from(ACTIVE_KEY).sign(digest).customToString()
+    if (unwrap.addSignature(USERNAME!, signature) === 'added') {
+      messageList.HIVE_SIGNATURES(key, signatures.only(USERNAME!))
     }
   }
 
+  /** @param key Of the current attempt */
   public getUnwrap(key: string) {
-    return this.unwraps.get(key)
+    const unwrap = this.burns.get(key.split('/')[0])?.unwrap
+    return unwrap?.key === key ? unwrap : undefined
   }
 
-  public getAllUnwraps() {
-    return this.unwraps
+  public getAllBurns() {
+    return this.burns
   }
 }
 

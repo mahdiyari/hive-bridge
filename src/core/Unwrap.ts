@@ -1,21 +1,45 @@
 import { Transaction } from 'hive-tx'
 import { config } from '@/core/config'
+import { ChainService, UnwrapEvent } from '@/types/chain.types'
 import { hiveTime } from '@/utils/hive.utils'
 import { Signatures } from './Signatures'
 
 /** A burn on another chain which must be paid once on Hive */
-export interface Burn {
+export class Burn {
   /** Unique id of the burn - transaction hash:log index */
-  id: string
+  readonly id: string
   /** Transaction hash */
-  trx: string
+  readonly trx: string
   /** Every payout of this burn has this memo and no other payout has it */
-  memo: string
-  to: string
+  readonly memo: string
+  readonly to: string
+  readonly value: number
   /** e.g. "1.000 HIVE" */
-  amount: string
+  readonly amount: string
   /** Block time in ms */
-  time: number
+  readonly time: number
+  /** The current attempt to pay it */
+  unwrap?: Unwrap
+  /** Why it isn't paid yet */
+  status = 'waits for its turn, the biggest burns are first'
+  /** The node will not pay it */
+  byHand = false
+  /** The loop skips it until then. By performance.now(), because the clock can jump */
+  restsUntil = 0
+  /** The last rest, the next one is longer */
+  delay = 0
+
+  constructor(readonly chain: ChainService, event: UnwrapEvent) {
+    const { trx, logIndex, blockTime, amount, username } = event
+    // One transaction can have several burns
+    this.id = `${trx}:${logIndex}`
+    this.trx = trx
+    this.memo = `${chain.name}:${this.id}`
+    this.to = username.toLowerCase()
+    this.value = Number(amount) / 1000
+    this.amount = `${this.value.toFixed(3)} ${chain.symbol}`
+    this.time = blockTime * 1000
+  }
 }
 
 /**
@@ -40,14 +64,9 @@ export class Unwrap {
   readonly digest: Uint8Array
   readonly txId: string
   readonly signatures = new Signatures()
-  readonly timestamp = Date.now()
 
   /** @param key From getAttempt() */
-  constructor(
-    readonly burn: Burn,
-    readonly key: string,
-    readonly trx: Transaction
-  ) {
+  constructor(readonly key: string, readonly trx: Transaction) {
     const { digest, txId } = trx.digest()
     this.digest = digest
     this.txId = txId

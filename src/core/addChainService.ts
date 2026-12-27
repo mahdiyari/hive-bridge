@@ -1,81 +1,26 @@
 import { HiveService } from '@/blockchain/hive/HiveService'
 import { config } from '@/core/config'
+import { Burn } from '@/core/Unwrap'
 import { pendingUnwraps } from '@/core/Unwraps'
 import { Wrap } from '@/core/Wrap'
 import { pendingWraps } from '@/core/Wraps'
 import { ChainService } from '@/types/chain.types'
 import { TransferBody } from '@/types/hive.types'
-import { getAccount, isHiveUsername } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
-import { sleep } from '@/utils/time.utils'
-
-/** Older burns can be paid already in a way which we don't recognize */
-const burnsSince = Date.now() - config.general.burnCutoff
 
 /**
  * Handle the wraps and unwraps of a chain.
- * The handlers return on items which can never be processed and throw on
- * temporary errors, because a throw is retried
+ * addDeposit() returns on deposits which can never be processed and throws on temporary
+ * errors, because a throw is retried
  */
 export const addChainService = (
   hiveService: HiveService,
   chainService: ChainService
 ) => {
   hiveService.onTransfer((transfer) => addDeposit(chainService, transfer))
-
-  // Handle unwraps
-  chainService.onUnwrap(async (res) => {
-    const { trx } = res
-    // One transaction can have several burns
-    const id = `${trx}:${res.logIndex}`
-    logger.debug(`Detected Unwrap ${res.amount}:${res.username}:${id}`)
-    const memo = `${chainService.name}:${id}`
-    const time = res.blockTime * 1000
-    // Most of the burns are already paid when the node starts
-    if (hiveService.isPaid(memo, time)) {
-      return
-    }
-    if (time < Math.max(burnsSince, hiveService.payoutsSince)) {
-      logger.warning(`Unwrap ${id} is too old to know if it was paid`)
-      return
-    }
-    // The operators pause the contract when something is wrong. New burns are impossible
-    // then, and the ones from just before the pause wait here until it ends. Payouts
-    // which we already signed go on, and so do deposits, because the contract itself
-    // refuses their claims
-    if (chainService.paused) {
-      logger.info(`Unwrap ${id} waits until the contract is not paused`)
-    }
-    // Not an error, because retries of thousands of burns would fill the log
-    while (chainService.paused) {
-      await sleep(10_000)
-    }
-    // Validate account
-    const targetUsername = res.username.toLowerCase()
-    const account = isHiveUsername(targetUsername)
-      ? await getAccount(targetUsername)
-      : undefined
-    if (account?.name !== targetUsername) {
-      logger.warning(
-        `Unwrap ${id} of ${
-          res.amount
-        } can't be paid, no such Hive account: ${JSON.stringify(res.username)}`
-      )
-      return
-    }
-    const amount = `${(Number(res.amount) / 1000).toFixed(3)} ${
-      chainService.symbol
-    }`
-    await pendingUnwraps.addUnwrap({
-      id,
-      trx,
-      memo,
-      to: targetUsername,
-      amount,
-      time,
-    })
-  })
-
+  chainService.onUnwrap((event) =>
+    pendingUnwraps.addBurn(new Burn(chainService, event))
+  )
   // Start the service after adding listeners
   chainService.start()
 }

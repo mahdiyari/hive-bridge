@@ -32,13 +32,14 @@ npm run start
 
 ### Paying a burn by hand:
 
-Anyone can broadcast a payout which is already signed until it expires, even if all the nodes are stopped. So:
+`status` in `/pending-hive-unwraps` tells why a burn is not paid yet. The nodes go on by themselves when that is solved, so pay only the ones with `pay by hand`. The list has pages of up to 500 burns (`?limit=500&offset=500`), and `X-Total-Count` is the number of all.
 
-1. Save `/pending-hive-unwraps` of a node and look up every `trxHash` on Ethereum for the date, recipient and amount (`timestamp` is not the date of the burn). After a restart the nodes don't remember burns older than 7 days, so pay by hand also the ones which will be older by then.
-2. Stop the nodes of all operators and wait 24 hours.
-3. Check that the treasury didn't pay the burn already.
-4. Pay from the treasury account with exactly the memo `ETH:<transaction hash>:<log index>`, not encrypted. Use that memo also if you pay to another account. With any other sender or memo the nodes pay it again.
-5. Wait until a block explorer shows the payment as irreversible, and then 10 more minutes before you start a node. If the payment doesn't appear, wait until its transaction expired before you start a node or pay again.
+1. Save the list, stop the nodes of all operators and wait 24 hours, because until then anyone can broadcast a payout which is already signed. This is only unnecessary if the nodes of all operators run for more than 24 hours (`uptime_ms`) and all of them list the burn with `pay by hand`.
+2. Check that the treasury didn't pay the burn already.
+3. Pay from the treasury account with exactly the `memo` of the list, not encrypted, also if you pay to another account. With any other sender or memo the nodes can pay it again.
+4. Wait until a block explorer shows the payment as irreversible, and then 10 more minutes. Only then start or restart a node. If the payment doesn't appear, wait until its transaction expired before you start a node or pay again.
+
+Stopped nodes forget burns and deposits older than 7 days.
 
 ### Burns older than 7 days:
 

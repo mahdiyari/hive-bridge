@@ -85,7 +85,7 @@ export const config = {
         // address, with the newest Hive block as genesis. Otherwise a deposit can be
         // claimed on both, because the old nodes still sign for the old one. Then settle by
         // hand what is still open on the old one: its deposits, and the last burns, which
-        // wait for the end of the pause and are not in /pending-hive-unwraps
+        // wait for the end of the pause in /pending-hive-unwraps
         hive: '0xc27F641264023eEBfE100F43A6BDA1B5546d8cd2',
         hiveGenesis: 102501800,
         hbd: '0x88A8BFef536594416dE82A75e6E9be7c27dF39d8',

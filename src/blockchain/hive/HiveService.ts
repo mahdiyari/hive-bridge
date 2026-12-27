@@ -68,6 +68,11 @@ export class HiveService {
     })
   }
 
+  /** The majority showed us the last minutes */
+  get isUpToDate() {
+    return Date.now() - this.knownUntil <= MAX_DELAY
+  }
+
   /** True if the treasury has an irreversible transfer with this memo */
   public hasPayout(memo: string) {
     return this.isMajority((node) => node.payoutMemos.has(memo))
@@ -196,7 +201,7 @@ export class HiveService {
       ({ first }) => first.timestamp <= this.settledUntil
     )
     let problem
-    if (Date.now() - this.knownUntil > MAX_DELAY) {
+    if (!this.isUpToDate) {
       problem =
         "Deposits and payouts wait because most Hive nodes didn't show us the last minutes yet"
     } else if (undecided.length > 0) {

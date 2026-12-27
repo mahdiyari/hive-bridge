@@ -74,6 +74,6 @@ flowchart LR
 
 - `GET /` overall health, operators, threshold, and pending counts
 - `GET /pending-hive-wraps` pending wrap queue
-- `GET /pending-hive-unwraps` pending unwrap queue
+- `GET /pending-hive-unwraps` burns which are not paid yet, and why
 - `GET /peers` connected peer nodes
 - `GET /proposals` active governance proposals
