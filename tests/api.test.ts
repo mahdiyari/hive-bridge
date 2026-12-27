@@ -4,11 +4,11 @@ import { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { ethers } from 'ethers'
 import express from 'express'
+import { wrappedHive } from '@/blockchain/ethereum/contract'
 import {
   addPayout,
   EthMock,
   HiveMock,
-  iface,
   keyOf,
   startMocks,
   travel,
@@ -59,7 +59,7 @@ test('healthy only when wraps and payouts can work', async () => {
   await Promise.all(nodes.map((node: any) => poll.call(hiveService, node)))
   // A threshold which can't be read is not 1
   const real = eth.handler
-  const { selector } = iface.getFunction('multisigThreshold')!
+  const { selector } = wrappedHive.getFunction('multisigThreshold')!
   eth.handler = (method, params) => {
     if (params[0]?.data?.startsWith(selector)) throw new Error('rate limit')
     return real(method, params)

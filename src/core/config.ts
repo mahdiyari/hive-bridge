@@ -68,8 +68,10 @@ export const config = {
   },
   eth: {
     testing: true,
-    // Nodes must have the logs of the last 8 days and allow a range of 500 blocks.
-    // Many public nodes don't, and then the node can't start reading the burns
+    // Nodes must have the events of the last 8 days, and a blockTimestamp in each of them
+    // (Geth 1.16, Nethermind 1.35, Besu 25.11, Erigon 3.2.2 or newer). Without that they
+    // don't count. If they allow less than 1000 blocks per request then the start needs
+    // more requests
     // Testing on sepolia
     sepolia: {
       contract: {
@@ -83,7 +85,7 @@ export const config = {
       nodes: ethNodes ?? [
         'https://sepolia.gateway.tenderly.co',
         'https://eth-sepolia-testnet.api.pocket.network',
-        'https://sepolia.rpc.thirdweb.com',
+        'https://rpc.sepolia.ethpandaops.io',
       ],
     },
     mainnet: {

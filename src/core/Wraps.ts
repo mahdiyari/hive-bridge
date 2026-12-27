@@ -50,10 +50,10 @@ class Wraps {
         }
         // If older than 10 minutes, check if already minted
         if (wrap.timestamp < now - 600_000) {
-          const minted = await wrap.chainInstance.hasMinted(
-            wrap.data.trxId,
-            wrap.data.opInTrx
-          )
+          // An error must not hold back the wraps after this one
+          const minted = await wrap.chainInstance
+            .hasMinted(wrap.data.trxId, wrap.data.opInTrx)
+            .catch(() => false)
           if (minted) {
             this.pendingWraps.delete(msgHash)
           }

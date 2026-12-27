@@ -36,12 +36,16 @@ export interface ChainService {
   ): { signer: string; signature: string } | undefined
   getNonce(method: Method): Promise<number>
   isPaused(): Promise<boolean>
+  /** As of the last poll */
   getSigners(): Promise<[username: string, address: string][]>
+  /** Asks now, because a proposal which was rejected by an old list stays rejected */
+  readSigners(): Promise<[username: string, address: string][]>
   contractAddress: string
-  /** Last time when the events were read successfully */
+  /** Last time when the events were read until a recent block */
   lastPolledAt: number
   /** Burns from this block have the log index in their id */
   logIndexFromBlock: number
+  /** Infinity until it is known */
   multisigThreshold: number
   name: ChainName
   symbol: 'HIVE' | 'HBD'
@@ -55,7 +59,6 @@ export interface UnwrapEvent {
   trx: string
   /** Position in the block - unique with trx */
   logIndex: number
-  messenger: string
   amount: bigint
   username: string
 }

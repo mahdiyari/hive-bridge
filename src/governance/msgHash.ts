@@ -19,7 +19,7 @@ export const getChainMessageHash = async (
     case 'remove-signer':
       // The target is the username or the address. An operator who changed their key
       // can be in the contract twice and only the address tells which one to remove
-      const matches = (await chain.getSigners()).filter(
+      const matches = (await chain.readSigners()).filter(
         ([username, address]) =>
           username === target || address.toLowerCase() === target.toLowerCase()
       )
@@ -31,7 +31,7 @@ export const getChainMessageHash = async (
       return chain.hashRemoveSignerMsg(matches[0][1], nonce)
     case 'update-threshold':
       const threshold = parseThreshold(target)
-      if (threshold > (await chain.getSigners()).length) {
+      if (threshold > (await chain.readSigners()).length) {
         throw new InvalidProposal(`threshold ${threshold} is more than signers`)
       }
       return chain.hashUpdateMultisigThresholdMsg(threshold, nonce)

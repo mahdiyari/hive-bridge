@@ -212,7 +212,8 @@ test('F29: votes and removals use the signers of the contract', async () => {
     ['op3', addressOf('other-op3')],
     old,
   ]
-  await service.updateSigners()
+  // The service never polled, and a proposal must not use an old list
+  service.signers = []
   const ambiguous = `ETHHIVE:remove-signer:op1:${send(
     'op1',
     'ETHHIVE:start:remove-signer:op1:0'
@@ -223,6 +224,12 @@ test('F29: votes and removals use the signers of the contract', async () => {
   )}`
   await until('the proposal signed by us', () => signedByUs(exact))
   assert.equal(get(ambiguous), undefined)
+  service.signers = []
+  const all = `ETHHIVE:update-threshold:4:${send(
+    'op1',
+    'ETHHIVE:start:update-threshold:4:0'
+  )}`
+  await until('the threshold signed by us', () => signedByUs(all))
   const msgHash = await service.hashRemoveSignerMsg(old[1], 0)
   assert.equal((get(exact) as any).msgHash, msgHash)
   // The Hive key of op3 is not the signer in the contract

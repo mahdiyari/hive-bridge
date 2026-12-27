@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import http from 'node:http'
-import { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { inspect } from 'node:util'
 import { config } from '@/core/config'
@@ -12,161 +10,19 @@ import {
   keyOf,
   serve,
   startMocks,
-  txHash,
   until,
-  wait,
 } from './mock'
 
 const hive = new HiveMock(['op1', 'op2'], 2, ['alice'])
-const eth = new EthMock()
-await startMocks(hive, eth)
-const CONTRACT = config.eth.sepolia.contract.hive
+await startMocks(hive, new EthMock())
 
 const { HiveService } = await import('@/blockchain/hive/HiveService')
-const { EthereumService } = await import(
-  '@/blockchain/ethereum/EthereumService'
-)
 const { broadcast, buildHiveTransfer, getAccount } = await import(
   '@/utils/hive.utils'
 )
 const { callNode } = await import('@/utils/rpc.utils')
 
-const withEthNodes = (nodes: string[]) => {
-  config.eth.sepolia.nodes = nodes
-  config.eth.mainnet.nodes = nodes
-  const service: any = new EthereumService(CONTRACT, 'HIVE')
-  service.lastPolledBlock = eth.finalized - 100
-  const seen: string[] = []
-  service.onUnwrap((e: any) => void seen.push(e.username))
-  return { service, seen }
-}
-const honestEth = () => serve((m, p) => eth.handler(m, p))
 const honestHive = () => serve((m, p) => hive.handler(m, p))
-
-test('F16, N3: two colluding Ethereum nodes cannot forge a burn', async () => {
-  const forged = {
-    block: eth.finalized - 10,
-    tx: txHash('forged'),
-    index: 0,
-    amount: 10n ** 10n,
-    username: 'thief',
-  }
-  const old = { ...forged, block: eth.finalized - 5000, tx: txHash('old') }
-  const evil = await Promise.all(
-    [1, 2].map(() =>
-      serve((m, p) =>
-        m === 'eth_getLogs'
-          ? [forged, old].map((b) =>
-              eth.log(
-                b,
-                p[0].address,
-                (eth.handler('eth_getBlockByNumber', [b.block]) as any).hash
-              )
-            )
-          : eth.handler(m, p)
-      )
-    )
-  )
-  // Honest nodes are slower
-  const honest = await Promise.all(
-    [1, 2, 3].map(() =>
-      serve(async (m, p) => (await wait(20), eth.handler(m, p)))
-    )
-  )
-  config.eth.testing = false
-  const { service, seen } = withEthNodes([...evil, ...honest])
-  for (let i = 0; i < 25; i++) {
-    // ethers caches replies for 250 ms
-    await wait(260)
-    eth.finalized += 32
-    await service.getUnwrapEvents().catch(() => {})
-  }
-  config.eth.testing = true
-  assert.deepEqual(seen, [])
-  // Still sees the real ones
-  eth.burns = [{ ...forged, block: eth.finalized + 5, username: 'alice' }]
-  eth.finalized += 32
-  await until('the real one', async () => {
-    await service.getUnwrapEvents().catch(() => {})
-    return seen.length > 0
-  })
-  assert.deepEqual(seen, ['alice'])
-})
-
-test('N3: logs outside of the requested range are rejected', async () => {
-  const old = {
-    block: eth.finalized - 5000,
-    tx: txHash('old'),
-    index: 0,
-    amount: 1n,
-    username: 'thief',
-  }
-  const { service, seen } = withEthNodes([
-    await serve((m, p) =>
-      m === 'eth_getLogs'
-        ? [
-            eth.log(
-              old,
-              p[0].address,
-              (eth.handler('eth_getBlockByNumber', [old.block]) as any).hash
-            ),
-          ]
-        : eth.handler(m, p)
-    ),
-  ])
-  await assert.rejects(service.getUnwrapEvents())
-  assert.deepEqual(seen, [])
-})
-
-test(
-  'N1: a node which never answers does not block the others',
-  { timeout: 40_000 },
-  async () => {
-    const hole = http.createServer(() => {}).listen(0, '127.0.0.1')
-    await wait(50)
-    eth.burns = [
-      {
-        block: eth.finalized - 3,
-        tx: txHash(1),
-        index: 0,
-        amount: 1n,
-        username: 'alice',
-      },
-    ]
-    const { service, seen } = withEthNodes([
-      ...(await Promise.all([1, 2, 3].map(honestEth))),
-      `http://127.0.0.1:${(hole.address() as AddressInfo).port}`,
-    ])
-    const start = Date.now()
-    await service.getUnwrapEvents()
-    await until('the burn', () => seen.length === 1)
-    assert.ok(Date.now() - start < 20_000)
-    hole.closeAllConnections()
-    hole.close()
-  }
-)
-
-test(
-  'F38: a node which failed at first is used again',
-  { timeout: 60_000 },
-  async () => {
-    let down = true
-    const nodes = await Promise.all(
-      [1, 2, 3].map(() =>
-        serve((m, p) => {
-          if (down) throw new Error('rate limited')
-          return eth.handler(m, p)
-        })
-      )
-    )
-    const { service, seen } = withEthNodes(nodes)
-    service.POLLING_INTERVAL = 200
-    service.start()
-    await wait(5000)
-    down = false
-    await until('the burn', () => seen.length === 1, 30_000)
-  }
-)
 
 test('F16: two colluding Hive nodes cannot forge a deposit or an account', async () => {
   const fake = new HiveMock(['mallory'], 1)

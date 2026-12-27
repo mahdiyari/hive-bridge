@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { AddressInfo } from 'node:net'
 import { ethers } from 'ethers'
 import { PrivateKey, Signature, Transaction } from 'hive-tx'
-import { erc20ABI } from '@/blockchain/ethereum/contracts/erc20.abi'
+import { wrappedHive } from '@/blockchain/ethereum/contract'
 import { config } from '@/core/config'
 
 /** Local stand-ins for Hive and Ethereum RPC nodes - tests never reach the internet */
@@ -38,29 +38,19 @@ export const serve = (handler: Handler) =>
       let body = ''
       req.on('data', (d) => (body += d))
       req.on('end', async () => {
-        const answer = async ({ id, method, params }: any) => {
-          try {
-            return { jsonrpc: '2.0', id, result: await handler(method, params) }
-          } catch (e: any) {
-            if (e === badGateway) throw e
-            return {
-              jsonrpc: '2.0',
-              id,
-              error: { code: -32003, message: e.message },
-            }
-          }
-        }
+        const { id, method, params } = JSON.parse(body)
+        const reply: any = { jsonrpc: '2.0', id }
         try {
-          const json = JSON.parse(body)
-          const reply = Array.isArray(json)
-            ? await Promise.all(json.map(answer))
-            : await answer(json)
-          res.setHeader('content-type', 'application/json')
-          res.end(JSON.stringify(reply))
-        } catch {
-          res.statusCode = 502
-          res.end('<html>')
+          reply.result = await handler(method, params)
+        } catch (e: any) {
+          if (e === badGateway) {
+            res.statusCode = 502
+            return res.end('<html>')
+          }
+          reply.error = { code: -32003, message: e.message }
         }
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify(reply))
       })
     })
     server.listen(0, '127.0.0.1', () => {
@@ -69,8 +59,8 @@ export const serve = (handler: Handler) =>
   })
 
 // ---- Ethereum: block n has the timestamp genesisTime + 12n
-export const iface = new ethers.Interface(erc20ABI as any)
 export const txHash = (n: string | number) => '0x' + sha(`tx-${n}`)
+const USER = '0x' + '11'.repeat(20)
 
 export interface Burn {
   block: number
@@ -79,13 +69,16 @@ export interface Burn {
   amount: bigint
   /** null = bytes which are not valid UTF-8 */
   username: string | null
+  /** The one for HIVE by default */
   contract?: string
 }
 
 export class EthMock {
   finalized = 10_000
-  // The finalized block is one hour old
+  // Burns are an hour old, so there is room for many new blocks
   genesisTime = Math.floor(Date.now() / 1000) - 12 * 10_000 - 3600
+  /** What the nodes say about the finalized block */
+  finalizedTime = Math.floor(Date.now() / 1000) - 900
   burns: Burn[] = []
   /** Answers of the view functions of the contract */
   views: Record<string, any> = {
@@ -96,82 +89,91 @@ export class EthMock {
   signers: [string, string][] = []
   /** Every requested eth_getLogs range */
   ranges: [number, number][] = []
+  /** Public nodes return an error for more */
+  maxLogs = 10_000
+  maxRange = 1000
 
   handler: Handler = (method, params) => {
-    const hash = (n: number) => '0x' + sha(`block-${n}`)
-    const block = (n: number) => ({
-      number: ethers.toQuantity(n),
-      hash: hash(n),
-      parentHash: hash(n - 1),
-      timestamp: ethers.toQuantity(this.genesisTime + 12 * n),
-      nonce: '0x0000000000000000',
-      difficulty: '0x0',
-      gasLimit: '0x1',
-      gasUsed: '0x1',
-      miner: '0x' + '11'.repeat(20),
-      extraData: '0x',
-      baseFeePerGas: '0x1',
-      transactions: [],
-    })
     switch (method) {
-      case 'eth_chainId':
-        return config.eth.testing ? '0xaa36a7' : '0x1'
-      case 'eth_blockNumber':
-        return ethers.toQuantity(this.finalized + 80)
       case 'eth_getBlockByNumber':
-        return block(
-          params[0] === 'finalized' ? this.finalized : Number(params[0])
-        )
-      case 'eth_getBlockByHash':
-        for (let n = this.finalized; n > this.finalized - 7000; n--) {
-          if (hash(n) === params[0]) return block(n)
+        if (params[0] !== 'finalized') break
+        return {
+          number: ethers.toQuantity(this.finalized),
+          timestamp: ethers.toQuantity(this.finalizedTime),
         }
-        return null
       case 'eth_call': {
-        const fn = iface.getFunction(params[0].data.slice(0, 10))!
-        if (fn.name === 'getAllSigners') {
-          return iface.encodeFunctionResult(fn, [this.signers])
-        }
-        return iface.encodeFunctionResult(fn, [this.views[fn.name] ?? 0])
+        const fn = wrappedHive.getFunction(params[0].data.slice(0, 10))!
+        const value =
+          fn.name === 'getAllSigners' ? this.signers : this.views[fn.name] ?? 0
+        return wrappedHive.encodeFunctionResult(fn, [value])
       }
       case 'eth_getLogs': {
-        const { fromBlock, toBlock, address } = params[0]
-        const range: [number, number] = [Number(fromBlock), Number(toBlock)]
-        this.ranges.push(range)
-        return this.burns
-          .filter((b) => b.block >= range[0] && b.block <= range[1])
-          .filter(
-            (b) =>
-              !b.contract || b.contract.toLowerCase() === address.toLowerCase()
-          )
-          .map((b) => this.log(b, address, hash(b.block)))
+        const { address, topics } = params[0]
+        const from = Number(params[0].fromBlock)
+        const to = Number(params[0].toBlock)
+        this.ranges.push([from, to])
+        if (to > this.finalized + 80) {
+          throw new Error('block range extends beyond current head block')
+        }
+        if (to - from >= this.maxRange) throw new Error('block range too large')
+        const logs = this.getLogs(from, to).filter(
+          (log) => log.address === address && topics[0].includes(log.topics[0])
+        )
+        if (logs.length > this.maxLogs) {
+          throw new Error(`query exceeds max results ${this.maxLogs}`)
+        }
+        return logs
+      }
+      case 'eth_getBlockReceipts': {
+        const block = Number(params[0])
+        const logs = this.getLogs(block, block)
+        // Everything else in the block, and nodes write addresses in small letters
+        const other = [
+          { ...this.log(OTHER), address: USER },
+          { ...this.log(OTHER), topics: [ethers.id('Transfer')] },
+        ]
+        return [{ logs: other }, { logs }].map(({ logs }) => ({
+          logs: logs.map((l) => ({ ...l, address: l.address.toLowerCase() })),
+        }))
       }
     }
-    throw new Error(`unsupported ${method}`)
+    throw new Error(`unsupported ${method} ${params}`)
   }
 
-  log(burn: Burn, address: string, blockHash: string) {
-    const sender = '0x' + '11'.repeat(20)
-    let { data } = iface.encodeEventLog('Unwrap', [
-      sender,
-      burn.amount,
-      burn.username ?? 'abc',
-    ])
-    if (burn.username === null) data = data.replace('616263', 'ff6263')
+  private getLogs(from: number, to: number) {
+    return this.burns
+      .filter(({ block }) => block >= from && block <= to)
+      .map((burn) => this.log(burn))
+  }
+
+  log({ block, tx, index, amount, username, contract }: Burn) {
+    const { data, topics } = encodeBurn(amount, username)
     return {
-      address,
-      topics: [
-        iface.getEvent('Unwrap')!.topicHash,
-        ethers.zeroPadValue(sender, 32),
-      ],
+      address: contract ?? config.eth.sepolia.contract.hive,
+      topics,
       data,
-      blockNumber: ethers.toQuantity(burn.block),
-      blockHash,
-      transactionHash: burn.tx,
-      transactionIndex: '0x0',
-      logIndex: ethers.toQuantity(burn.index),
-      removed: false,
+      blockNumber: ethers.toQuantity(block),
+      blockTimestamp: ethers.toQuantity(this.genesisTime + 12 * block),
+      transactionHash: tx,
+      logIndex: ethers.toQuantity(index),
     }
+  }
+}
+
+const OTHER: Burn = {
+  block: 1,
+  tx: txHash(0),
+  index: 0,
+  amount: 1n,
+  username: 'x',
+}
+
+const encodeBurn = (amount: bigint, username: string | null) => {
+  const values = [USER, amount, username ?? 'abc']
+  const { data, topics } = wrappedHive.encodeEventLog('Unwrap', values)
+  return {
+    topics,
+    data: username === null ? data.replace('616263', 'ff6263') : data,
   }
 }
 

@@ -280,7 +280,7 @@ test('F13: no burn is skipped after a long outage', async () => {
   eth.handler = handler
   eth.ranges = []
   await until('all payouts', () => payouts().length === 3, 20_000)
-  assert.ok(eth.ranges.every(([from, to]) => to - from < 500))
+  assert.ok(eth.ranges.every(([from, to]) => to - from < 1000))
 })
 
 test('F14: an expired payout is signed again but never paid twice', async () => {

@@ -40,15 +40,28 @@ test('F35: the bytes of a signer change are the same as in 1.0.0-beta.2', async 
   assert.equal(trx.digest().txId, '7540b85141985e556b7085b9835afeb797b8c708')
 })
 
-test('the hash of a wrap is the same as in 1.0.0-beta.2', () => {
-  const hash = addedChainServices.ETHHIVE.hashWrapMsg(
-    '0x' + '11'.repeat(20),
-    16001,
-    'ab'.repeat(20),
-    3
-  )
-  assert.equal(
-    hash,
-    '0x9afac8189c2b6c354b5bc39254f160061065157167b4b25fae28ec2df221c689'
+test('the hashes are the same as in 1.0.0-beta.2 and in the contract', async () => {
+  const { ETHHIVE, ETHHBD } = addedChainServices
+  const address = '0x' + '11'.repeat(20)
+  const trxId = 'ab'.repeat(20)
+  assert.deepEqual(
+    await Promise.all([
+      ETHHIVE.hashWrapMsg(address, 16001, trxId, 3),
+      ETHHBD.hashWrapMsg(address, 16001, trxId, 3),
+      ETHHBD.hashAddSignerMsg('alice', address, 7),
+      ETHHBD.hashRemoveSignerMsg(address, 7),
+      ETHHBD.hashUpdateMultisigThresholdMsg(3, 7),
+      ETHHBD.hashPauseMsg(7),
+      ETHHBD.hashUnPauseMsg(7),
+    ]),
+    [
+      '0x9afac8189c2b6c354b5bc39254f160061065157167b4b25fae28ec2df221c689',
+      '0xbc1200a69d748b51cfe5fdc79ee32069f9e375f2c4f9caba69d29bd865edb419',
+      '0xf188f9dc63e9545dca8334cd034fb0cb277d899a314d2b3f4b240c3506239fc9',
+      '0x480ccf6b110e4d270870ca48b52630b7b1f68da717f77f13bdc4721168809a72',
+      '0xe0c9b3945867c416fdf0b87eb7cc5607b103909dc98fcfe0b4564ed365720d5b',
+      '0x1352bdec113c4d7d1a3c1241b982af4d98037ba62bf0672367151145c4d4c518',
+      '0x9020076862e8d40fcdf95160d4ac7e7c051ae9972b0b658583064eb642ced6f7',
+    ]
   )
 })
