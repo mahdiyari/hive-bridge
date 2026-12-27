@@ -7,6 +7,7 @@ import {
   keyOf,
   speedUp,
   startMocks,
+  travel,
   until,
   wait,
 } from './mock'
@@ -18,10 +19,11 @@ const keys = ['op1', 'op2'].map(keyFor)
 const [op1, op2] = keys.map((key) => ethers.computeAddress(key))
 const hive = new HiveMock(['op1', 'op2'], 2, ['alice'])
 const eth = new EthMock()
-eth.signers = [
+const signers: [string, string][] = [
   ['op1', op1],
   ['op2', op2],
 ]
+eth.signers = signers
 /** Returns the item in the history of the treasury */
 const deposit = (amount: string, agoMs = 0) => {
   hive.transfer('alice', amount, `ETH:${ADDRESS.toLowerCase()}`, { agoMs })
@@ -112,6 +114,45 @@ test('we ask for signatures until there are enough, also after an error', async 
   assert.equal(count(), before)
 })
 
+test('a deposit which fails in every round does not hold up the others', async (t) => {
+  const bad = deposit('24.000 HIVE')
+  const badHash = ETHHIVE.hashWrapMsg(ADDRESS, 24_000, bad.trx_id, 0)
+  const real = ETHHIVE.signMsgHash.bind(ETHHIVE)
+  const sign = t.mock.method(ETHHIVE, 'signMsgHash', async (hash: string) => {
+    if (hash === badHash) throw new Error('a bug')
+    return real(hash)
+  })
+  await until('the error', () => sign.mock.callCount() > 0)
+  await signed(deposit('25.000 HIVE'))
+  assert.equal(find(bad)!.signatures.size, 0)
+  sign.mock.restore()
+  await signed(bad)
+})
+
+test('many deposits at once neither block the node nor flood the peers', async () => {
+  const sign = mock.method(ETHHIVE, 'signMsgHash')
+  const count = () => sign.mock.callCount() + ask.mock.callCount()
+  // With 1 there is nothing to ask for, and with 2 we ask again after we signed all
+  for (const threshold of [1, 2]) {
+    eth.views.multisigThreshold = threshold
+    await until('the threshold', () => ETHHIVE.multisigThreshold === threshold)
+    let last = count()
+    let most = 0
+    // Everything between two of these is one block of the process
+    const timer = setInterval(() => {
+      most = Math.max(most, count() - last)
+      last = count()
+    })
+    // The mock puts each one in a later block, and 200 would be too far in the future
+    const items = Array.from({ length: 50 }, () => deposit('10.000 HIVE'))
+    await until('all', () => items.every((i) => find(i)?.signatures.size))
+    await wait(500)
+    clearInterval(timer)
+    assert.ok(most < 20, `${most} without a pause`)
+  }
+  sign.mock.restore()
+})
+
 test('deposits are also signed while the contract is paused', async () => {
   // The contract refuses the claims by itself, and after the pause users can claim at once
   eth.views.paused = true
@@ -120,7 +161,36 @@ test('deposits are also signed while the contract is paused', async () => {
   eth.views.paused = false
 })
 
-test('a deposit from before the known claims is not offered', () => {
+test('a new key signs again, and nothing is shared before the contract knows it', async () => {
+  const wrap = find(old)!
+  const { msgHash, signatures } = wrap
+  const shared = () =>
+    share.mock.calls
+      .map(({ arguments: args }) => args)
+      .filter(([hash]) => hash === msgHash)
+      .map(([, { list }]) => list)
+  const [before] = shared()
+  // The contract still has another key of our operator
+  const other = ethers.computeAddress(keyFor('other'))
+  eth.signers = [
+    ['op1', other],
+    ['op2', op2],
+  ]
+  await until('the other key', () => signatures.size === 0)
+  await wrap.addSignature('op2', keys[1].sign(msgHash).serialized)
+  await wait(500)
+  assert.deepEqual(signatures.operators, ['op2'])
+  assert.deepEqual(shared(), [before])
+  eth.signers = signers
+  await until('our signature', () => signatures.has('op1'))
+  // Not the one of op2, because peers which have it would not repeat the message
+  assert.deepEqual(shared(), [before, before])
+})
+
+test('a deposit is offered until it is claimed, but not if the claims from its time are unknown', async () => {
   assert.ok(find(old))
   assert.equal(find(tooOld), undefined)
+  travel(30 * DAY)
+  await wait(300)
+  assert.ok(find(old))
 })

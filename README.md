@@ -53,6 +53,15 @@ Anyone can broadcast a payout which is already signed until it expires, even if 
 4. Pay from the treasury account with exactly the memo `ETH:<transaction hash>:<log index>`, not encrypted. For a burn before `logIndexFromBlock` it is `ETH:<transaction hash>`. With any other sender or memo the nodes pay it again.
 5. Wait 10 minutes after the payment before you start the nodes, because some Hive nodes show it late.
 
+### Deposits older than 7 days:
+
+A running node offers a deposit until it is claimed, however old it gets. A node which starts only knows the claims of the last 7 days, so it refuses older deposits. The signatures never expire: if you pay such a deposit back, the user can still claim it too. So:
+
+1. Look up on Ethereum with `hasMinted` of the contract if the deposit is claimed.
+2. If not, set `wrapCutoff` in `/src/core/config.ts` to a day more than the age of the deposit and restart enough nodes for the threshold of the contract. Their `ETH_NODES` must have the events of that time.
+3. These nodes also read the burns of that time again. A burn which was paid by hand with a different memo than above will be paid again.
+4. After the claim, set it back.
+
 ---
 
 ### IPv6-only systems:

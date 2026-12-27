@@ -39,9 +39,10 @@ export const config = {
     port: Number(getEnv('PORT')) || 3018,
     knownPeers: getList('PEERS'),
     minimumWrapAmount: 10, // 10 HIVE/HBD
-    // Need to remove old pending wraps to prevent excess RAM usage
-    // Someone could spam small transfers and increase the size of pendingHiveWraps variable
-    // 7 days should be safe enough
+    // A node which starts reads the claims and burns of this time. It refuses older
+    // deposits, because they can be claimed already. A running node knows all the claims
+    // since then, so it offers a deposit until it is claimed, however old it gets.
+    // See the README before you change it
     wrapCutoff: 7 * 24 * 60 * 60 * 1000, // 7 days in ms
   },
   hive: {

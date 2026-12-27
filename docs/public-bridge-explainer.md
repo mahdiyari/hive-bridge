@@ -51,7 +51,7 @@ flowchart LR
    - The minimum is 10 HIVE or 10 HBD. Smaller transfers and other memos are not processed or returned automatically.
    - Send an ordinary transfer. Recurrent transfers and transfers from savings are not processed or returned automatically either.
    - The address must be your own wallet, because only that address can claim the tokens. Never use the deposit address of an exchange.
-   - Claim within 7 days, after that the nodes don't share the signatures anymore.
+   - Claim within 7 days, after that the nodes forget the deposit when they restart.
 2. Operators detect the transfer and independently sign the same request.
 3. When enough signatures are collected, the signed payload can be submitted to the Ethereum contract.
 4. The contract verifies signatures on-chain and then mints wrapped tokens.

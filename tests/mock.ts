@@ -435,7 +435,7 @@ export const addWrap = async (trxId: string, timestamp = Date.now()) => {
   const address = '0x' + 'ab'.repeat(20)
   const deposit = { trxId, opInTrx: 0, from: 'alice', timestamp }
   const wrap = new Wrap(ETHHIVE, address, 10_000, deposit as TransferBody)
-  await pendingWraps.addWrap(wrap)
+  pendingWraps.addWrap(wrap)
   return wrap
 }
 

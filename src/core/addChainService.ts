@@ -85,7 +85,7 @@ export const addChainService = (
 
 /** Every transfer to the treasury comes here, once for each contract */
 const addDeposit = async (chain: ChainService, transfer: TransferBody) => {
-  const { trxId, opInTrx, from, memo } = transfer
+  const { trxId, opInTrx, from, memo, timestamp } = transfer
   const [value, symbol] = transfer.amount.split(' ')
   if (symbol !== chain.symbol || memo.startsWith('governance:')) {
     return
@@ -107,8 +107,11 @@ const addDeposit = async (chain: ChainService, transfer: TransferBody) => {
   if (!chain.isAddress(address)) {
     return ignore(`invalid address ${JSON.stringify(address)}`)
   }
-  if (await chain.hasMinted(trxId, opInTrx)) {
-    return
+  // The signers are known after this too. If the signatures of peers had to wait for them,
+  // then all of those would be verified at once and block the node
+  const isClaimed = await chain.hasMinted(trxId, opInTrx)
+  const isTooOld = Date.now() - timestamp > config.general.wrapCutoff
+  if (!isClaimed && !isTooOld) {
+    pendingWraps.addWrap(new Wrap(chain, address, amount, transfer))
   }
-  await pendingWraps.addWrap(new Wrap(chain, address, amount, transfer))
 }

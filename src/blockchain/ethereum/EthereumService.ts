@@ -141,7 +141,7 @@ export class EthereumService implements ChainService {
     if (!this.lastPolledBlock) {
       this.lastPolledBlock = Math.max(0, number - this.historyDepth)
       logger.info(
-        `Reading the burns of w${this.symbol} after block ${this.lastPolledBlock}, about 7 days ago. Older ones which are not paid yet must be paid by hand`
+        `Reading the claims and burns of w${this.symbol} after block ${this.lastPolledBlock}, about 7 days ago. See the README about older deposits and burns which are still open`
       )
     }
     while (this.lastPolledBlock < number) {
@@ -244,10 +244,9 @@ export class EthereumService implements ChainService {
   }
 
   /**
-   * True once the claim of a deposit is final, about 15 minutes after it. The first read
-   * goes back 7 days, and older deposits are not offered anymore. Before the end of it
-   * "no" would be a guess, and then the node signs all the old deposits again after
-   * every start
+   * True once the claim of a deposit is final, about 15 minutes after it. Before the end
+   * of the first read "no" would be a guess, and then the node signs all the old deposits
+   * again after every start
    */
   async hasMinted(trxId: string, opInTrx: number) {
     await this.firstRead.promise
