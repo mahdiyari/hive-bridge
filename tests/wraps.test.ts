@@ -3,9 +3,10 @@ import { mock, test } from 'node:test'
 import { ethers } from 'ethers'
 import { config } from '@/core/config'
 import {
+  addressOf,
+  ethKeyOf,
   EthMock,
   HiveMock,
-  keyOf,
   speedUp,
   startMocks,
   travel,
@@ -15,14 +16,11 @@ import {
 
 const DAY = 86_400_000
 const ADDRESS = ethers.getAddress('0x' + 'ab'.repeat(20))
-const keyFor = (name: string) => new ethers.SigningKey(keyOf(name).key)
-const keys = ['op1', 'op2'].map(keyFor)
-const [op1, op2] = keys.map((key) => ethers.computeAddress(key))
 const hive = new HiveMock(['op1', 'op2'], 2, ['alice'])
 const eth = new EthMock()
 const signers: [string, string][] = [
-  ['op1', op1],
-  ['op2', op2],
+  ['op1', addressOf('op1')],
+  ['op2', addressOf('op2')],
 ]
 eth.signers = signers
 /** Returns the item in the history of the treasury */
@@ -130,7 +128,7 @@ test('a deposit is signed with its exact content, and only our signature is shar
     msgHash,
     ETHHIVE.hashWrapMsg(ADDRESS, 16_002, item.trx_id, 3, deadline)
   )
-  const ours = keys[0].sign(msgHash).serialized
+  const ours = ethKeyOf('op1').sign(msgHash).serialized
   assert.deepEqual(signatures.list, [ours])
   const message = {
     type: 'WRAP_SIGNATURES',
@@ -150,7 +148,7 @@ test('we ask for signatures until there are enough, also after an error', async 
   const count = () =>
     ask.mock.calls.filter(({ arguments: [hash] }) => hash === msgHash).length
   await until('several requests', () => count() > 2)
-  await wrap.addSignature('op2', keys[1].sign(msgHash).serialized)
+  await wrap.addSignature('op2', ethKeyOf('op2').sign(msgHash).serialized)
   assert.equal(wrap.signatures.size, 2)
   const before = count()
   await wait(300)
@@ -253,13 +251,12 @@ test('a new key signs again, and nothing is shared before the contract knows it'
   const { msgHash, signatures } = wrap
   const [before] = shared(msgHash)
   // The contract still has another key of our operator
-  const other = ethers.computeAddress(keyFor('other'))
   eth.signers = [
-    ['op1', other],
-    ['op2', op2],
+    ['op1', addressOf('other')],
+    ['op2', addressOf('op2')],
   ]
   await until('the other key', () => signatures.size === 0)
-  await wrap.addSignature('op2', keys[1].sign(msgHash).serialized)
+  await wrap.addSignature('op2', ethKeyOf('op2').sign(msgHash).serialized)
   await wait(500)
   assert.deepEqual(signatures.operators, ['op2'])
   assert.deepEqual(shared(msgHash), [before])

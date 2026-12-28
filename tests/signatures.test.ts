@@ -4,7 +4,9 @@ import { ethers } from 'ethers'
 import {
   addPayout,
   addProposal,
+  addressOf,
   addWrap,
+  ethKeyOf,
   EthMock,
   highS,
   HiveMock,
@@ -18,10 +20,9 @@ import {
 } from './mock'
 
 const names = Array.from({ length: 8 }, (_, i) => `op${i + 1}`)
-const ethKey = (name: string) => new ethers.SigningKey(keyOf(name).key)
 const hive = new HiveMock(names, 3, ['alice'])
 const eth = new EthMock()
-eth.signers = names.map((name) => [name, ethers.computeAddress(ethKey(name))])
+eth.signers = names.map((name) => [name, addressOf(name)])
 speedUp(20)
 await startMocks(hive, eth)
 
@@ -30,8 +31,6 @@ const { startListening } = await import('@/network/startListening')
 startListening()
 const { operators, startOperators } = await import('@/network/Operators')
 const { peers } = await import('@/network/Peers')
-const { pendingWraps } = await import('@/core/Wraps')
-const { pendingUnwraps } = await import('@/core/Unwraps')
 const { addedChainServices } = await import('@/blockchain')
 await startOperators()
 addedChainServices.ETHHIVE.start()
@@ -81,7 +80,7 @@ test('F17: only signatures the contract accepts are stored and served', async ()
   ]
   const expected = []
   for (const [i, form] of forms.entries()) {
-    const signature = ethKey(names[i]).sign(msgHash)
+    const signature = ethKeyOf(names[i]).sign(msgHash)
     expected.push(signature.serialized)
     receive('WRAP_SIGNATURES', {
       msgHash,
@@ -128,7 +127,7 @@ test('F4: signatures of unknown operators cost no CPU', async () => {
   const { key, digest } = (await addPayout(txHash('f4'), 'alice')).payout!
   const { msgHash } = await addWrap('f4')
   const hiveSignature = keyOf('evil').sign(digest).customToString()
-  const ethSignature = ethKey('evil').sign(msgHash).serialized
+  const ethSignature = ethKeyOf('evil').sign(msgHash).serialized
   const start = process.cpuUsage()
   for (let i = 0; i < 20; i++) {
     const unknown = Array.from({ length: 20 }, (_, j) => `evil${j}`)
@@ -198,7 +197,7 @@ test('F39: one signature per operator and only of current signers', async (t) =>
     receive('WRAP_SIGNATURES', {
       msgHash,
       operators: [name],
-      signatures: [ethKey(name).sign(msgHash).serialized],
+      signatures: [ethKeyOf(name).sign(msgHash).serialized],
     })
   }
   // op3 is the last one
@@ -219,7 +218,7 @@ test('F40: a request is answered only when there are signatures', async () => {
   sent.length = 0
   await receive('REQUEST_WRAP_SIGNATURES', { msgHash })
   assert.deepEqual(answers(), [])
-  const { serialized } = ethKey('op1').sign(msgHash)
+  const { serialized } = ethKeyOf('op1').sign(msgHash)
   await wrap.addSignature('op1', serialized)
   await receive('REQUEST_WRAP_SIGNATURES', { msgHash })
   assert.deepEqual(
@@ -234,7 +233,7 @@ test('F4: verifying a signature never waits for the RPC', async () => {
   const now = Date.now
   Date.now = () => now() + 3_600_000
   eth.handler = () => new Promise(() => {})
-  const { serialized } = ethKey('op1').sign(wrap.msgHash)
+  const { serialized } = ethKeyOf('op1').sign(wrap.msgHash)
   const result = await Promise.race([
     wrap.addSignature('op1', serialized),
     wait(500),

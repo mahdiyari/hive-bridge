@@ -27,6 +27,10 @@ export const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 export const keyOf = (name: string) => PrivateKey.fromSeed(`key-${name}`)
 export const publicKeyOf = (name: string) =>
   keyOf(name).createPublic().toString()
+/** The same key on Ethereum */
+export const ethKeyOf = (name: string) => new ethers.SigningKey(keyOf(name).key)
+export const addressOf = (name: string) =>
+  ethers.computeAddress(ethKeyOf(name))
 
 /** Poll until the condition is true and return it, or fail */
 export const until = async (what: string, check: () => any, ms = 10_000) => {

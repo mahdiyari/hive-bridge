@@ -8,7 +8,9 @@ import { wrappedHive } from '@/blockchain/ethereum/contract'
 import {
   addPayout,
   addProposal,
+  addressOf,
   addWrap,
+  ethKeyOf,
   EthMock,
   HiveMock,
   keyOf,
@@ -19,11 +21,10 @@ import {
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
-const ethKey = new ethers.SigningKey(keyOf('op1').key)
 // Hive needs one signature and the contracts two
 const hive = new HiveMock(['op1', 'op2'], 1, ['alice'])
 const eth = new EthMock()
-eth.signers = [['op1', ethers.computeAddress(ethKey)]]
+eth.signers = [['op1', addressOf('op1')]]
 await startMocks(hive, eth)
 const { API } = await import('@/network/API')
 const { operators, startOperators } = await import('@/network/Operators')
@@ -54,8 +55,6 @@ test('healthy only when wraps and payouts can work', async (t) => {
   }
   const onlyOp1 = eth.signers
   t.after(() => (eth.signers = onlyOp1))
-  const addressOf = (name: string) =>
-    ethers.computeAddress(new ethers.SigningKey(keyOf(name).key))
   eth.signers = ['op1', 'op2'].map((name) => [name, addressOf(name)])
   const { nodes, poll } = hiveService as any
   const [op1, op2] = operators.values()
@@ -196,7 +195,7 @@ test('the lists of wraps have pages, the newest first', async () => {
 
 test('a wrap has everything to claim it', async () => {
   const wrap = await addWrap('newest')
-  const signature = ethKey.sign(wrap.msgHash).serialized
+  const signature = ethKeyOf('op1').sign(wrap.msgHash).serialized
   await wrap.addSignature('op1', signature)
   const [{ data, signatures, expiration }] = await get(
     '/pending-hive-wraps/alice'
@@ -260,7 +259,7 @@ test('a proposal has the threshold of its chain and plain signatures', async () 
   await addProposal('HIVE', 'add-signer:alice', ['op1', 'alice'])
   // Nobody who can vote
   await addProposal('ETHHIVE', 'unpause:null', ['alice'])
-  const signature = ethKey.sign(pause.msgHash).serialized
+  const signature = ethKeyOf('op1').sign(pause.msgHash).serialized
   await pause.addSignature('op1', signature)
   const { governance } = await import('@/governance/Governance')
   await (governance as any).process(pause)

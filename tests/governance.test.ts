@@ -4,8 +4,10 @@ import { ethers } from 'ethers'
 import { config } from '@/core/config'
 import {
   addPayout,
+  addressOf,
   authority,
   badGateway,
+  ethKeyOf,
   EthMock,
   HiveMock,
   keyOf,
@@ -28,8 +30,6 @@ const names = ['op1', 'op2', 'op3', 'op4', 'op5']
 const users = ['newop', 'eve', 'third', 'alice']
 const hive = new HiveMock(names, 3, users)
 const eth = new EthMock()
-const addressOf = (name: string) =>
-  ethers.computeAddress(new ethers.SigningKey(keyOf(name).key))
 const allSigners = names.map((name): [string, string] => [
   name,
   addressOf(name),
@@ -108,7 +108,7 @@ const sign = (key: string, ...others: string[]) =>
       const { trx, msgHash } = get(key)
       const signature = trx
         ? keyOf(name).sign(trx.digest().digest).customToString()
-        : new ethers.SigningKey(keyOf(name).key).sign(msgHash).serialized
+        : ethKeyOf(name).sign(msgHash).serialized
       return get(key).addSignature(name, signature)
     })
   )
@@ -678,7 +678,7 @@ test('the signatures for a contract are the ones which it accepts', async () => 
   // The Hive key of op3 is not the signer in the contract, and op6 can't help himself
   assert.deepEqual(await sign(removal, 'op3', 'op6'), ['invalid', 'ignored'])
   const { msgHash } = get(removal)
-  const other = new ethers.SigningKey(keyOf('other-op3').key).sign(msgHash)
+  const other = ethKeyOf('other-op3').sign(msgHash)
   await get(removal).addSignature('op3', other.serialized)
   await sign(removal, 'op2')
   await until('it is ready', () => status(removal).startsWith('ready'))

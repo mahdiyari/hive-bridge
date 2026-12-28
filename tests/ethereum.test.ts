@@ -6,6 +6,7 @@ import { ethers } from 'ethers'
 import { getContractLogs, wrappedHive } from '@/blockchain/ethereum/contract'
 import { config } from '@/core/config'
 import {
+  addressOf,
   badGateway,
   EthMock,
   HiveMock,
@@ -19,8 +20,6 @@ import {
 } from './mock'
 
 const names = ['op1', 'op2', 'op3']
-const addressOf = (name: string) =>
-  ethers.computeAddress(new ethers.SigningKey(keyOf(name).key))
 /** The signers are the operators, so there is nothing to warn about */
 const createEth = () => {
   const mock = new EthMock()

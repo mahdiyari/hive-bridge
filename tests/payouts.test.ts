@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
 import { inspect } from 'node:util'
-import { ethers } from 'ethers'
 import { PrivateKey } from 'hive-tx'
 import type { Payout } from '@/core/Unwrap'
 import {
   addPayout,
+  addressOf,
   badGateway,
   Burn,
+  ethKeyOf,
   EthMock,
   HiveMock,
   keyOf,
@@ -281,11 +282,11 @@ test('a new signer of the contract signs the wraps which are already pending', a
   const { wraps } = pendingWraps
   const wrap = await until('the wrap', () => [...wraps.values()][0])
   assert.equal(wrap.signatures.size, 0)
-  const key = new ethers.SigningKey(keyOf('op1').key)
   // Known only after a poll
-  eth.signers = [['op1', ethers.computeAddress(key)]]
+  eth.signers = [['op1', addressOf('op1')]]
   await until('our signature', () => wrap.signatures.size === 1)
-  assert.equal(wrap.signatures.list[0], key.sign(wrap.msgHash).serialized)
+  const { serialized } = ethKeyOf('op1').sign(wrap.msgHash)
+  assert.equal(wrap.signatures.list[0], serialized)
 })
 
 test('a new operator signs the payouts which are already pending', async () => {

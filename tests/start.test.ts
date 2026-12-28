@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
 import https from 'node:https'
 import { mock, test } from 'node:test'
-import { ethers } from 'ethers'
 import { config } from '@/core/config'
 import { logger } from '@/utils/logger'
 import {
+  addressOf,
   badGateway,
   EthMock,
   HiveMock,
-  keyOf,
   speedUp,
   startMocks,
   txHash,
@@ -22,9 +21,7 @@ speedUp(50)
 const hive = new HiveMock(['op1', 'op2'], 1, ['alice'])
 const eth = new EthMock()
 eth.views.multisigThreshold = 1
-eth.signers = [
-  ['op1', ethers.computeAddress(new ethers.SigningKey(keyOf('op1').key))],
-]
+eth.signers = [['op1', addressOf('op1')]]
 await startMocks(hive, eth, 'op1')
 config.general.port = PORT
 config.general.host = '127.0.0.1'
