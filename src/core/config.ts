@@ -88,10 +88,11 @@ export const config = {
         // claimed on both, because the old nodes still sign for the old one. Then settle by
         // hand what is still open on the old one: its deposits, and the last burns, which
         // wait for the end of the pause in /pending-hive-unwraps
-        hive: '0xc27F641264023eEBfE100F43A6BDA1B5546d8cd2',
-        hiveGenesis: 102501800,
-        hbd: '0x88A8BFef536594416dE82A75e6E9be7c27dF39d8',
-        hbdGenesis: 102501800,
+        // The node doesn't start until all of it is set
+        hive: '0x0000',
+        hiveGenesis: Infinity,
+        hbd: '0x0000',
+        hbdGenesis: Infinity,
       },
       // The majority must agree. The one of pocket sometimes refuses requests or old
       // blocks, but the other free ones refuse much more or allow only 100 blocks

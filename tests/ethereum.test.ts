@@ -195,10 +195,13 @@ test('mainnet needs three nodes, and every token needs a contract and its first 
   const { hive } = sepolia.contract
   const create = (address: string, genesis = 1) =>
     new EthereumService(address, 'HIVE', genesis)
-  assert.throws(() => create('0x0000'), /Missing contract address .* wHIVE/)
+  assert.throws(() => create('0x0000'), /No contract or genesis for wHIVE/)
   // Otherwise the node would drop every deposit without a word
   const { hiveGenesis } = mainnet.contract
-  assert.throws(() => create(hive, hiveGenesis), /Missing .* genesis for wHIVE/)
+  assert.throws(
+    () => create(hive, hiveGenesis),
+    /No contract or genesis for wHIVE/
+  )
   const { nodes } = mainnet
   t.after(() => (mainnet.nodes = nodes))
   config.eth.testing = false

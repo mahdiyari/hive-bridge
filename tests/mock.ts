@@ -10,6 +10,14 @@ import { TransferBody } from '@/types/hive.types'
 
 /** Local stand-ins for Hive and Ethereum RPC nodes - tests never reach the internet */
 
+// The config has none until the new contracts are deployed
+Object.assign(config.eth.sepolia.contract, {
+  hive: '0xc27F641264023eEBfE100F43A6BDA1B5546d8cd2',
+  hiveGenesis: 1,
+  hbd: '0x88A8BFef536594416dE82A75e6E9be7c27dF39d8',
+  hbdGenesis: 1,
+})
+
 type Handler = (method: string, params: any) => any
 
 // Not affected by speedUp()

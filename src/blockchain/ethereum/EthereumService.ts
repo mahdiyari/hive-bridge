@@ -76,7 +76,7 @@ export class EthereumService implements ChainService {
     readonly genesis: number
   ) {
     if (!ethers.isAddress(contractAddress) || genesis === Infinity) {
-      throw new Error(`Missing contract address or genesis for w${symbol}`)
+      throw new Error(`No contract or genesis for w${symbol} in config.ts`)
     }
     if (!config.eth.testing && this.nodes.length < 3) {
       throw new Error('At least 3 Ethereum nodes are required')
