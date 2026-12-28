@@ -35,9 +35,7 @@ export class HiveService {
   )
   private readonly majority = majority(config.hive.nodes)
   /** The nodes know all the transfers after this time */
-  // The payout of a burn can't be older than the burn
-  readonly payoutsSince =
-    Date.now() - Math.max(config.general.claimPeriod, config.general.burnCutoff)
+  readonly payoutsSince = Date.now() - config.general.historyDepth
   /** The majority showed us all the transfers until this time */
   knownUntil = 0
   /** Undecided ones, by transaction and position in it, like in the contract */

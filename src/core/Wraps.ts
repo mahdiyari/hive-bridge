@@ -33,8 +33,22 @@ class Wraps {
 
   private async process(wrap: Wrap) {
     const { msgHash, chain, data, signatures } = wrap
-    if (wrap.isExpired() || (await chain.hasMinted(data.trxId, data.opInTrx))) {
+    // A new one is in the queue twice
+    if (!this.pendingWraps.has(msgHash)) {
+      return
+    }
+    const { trxId, opInTrx } = data
+    if (await chain.hasMinted(trxId, opInTrx)) {
       this.pendingWraps.delete(msgHash)
+      return
+    }
+    if (wrap.isExpired()) {
+      this.pendingWraps.delete(msgHash)
+      const amount = `${(data.amount / 1000).toFixed(3)} ${data.symbol}`
+      const end = new Date(data.deadline * 1000).toISOString()
+      logger.warning(
+        `Deposit ${trxId}:${opInTrx} of ${amount} from ${data.username} to ${data.address} is not claimed yet and ends at ${end}. To pay it back after that, see the README`
+      )
       return
     }
     const signers = await chain.getSigners()
@@ -68,11 +82,6 @@ class Wraps {
   /** Offer a deposit to the user until it is claimed or expired */
   public addWrap(wrap: Wrap) {
     this.pendingWraps.set(wrap.msgHash, wrap)
-    // After a start these come one by one for a long time, and new ones must not wait
-    // below them. The next round has them too
-    if (wrap.timestamp < wrap.chain.claimsSince) {
-      return
-    }
     this.queue.push(wrap)
     // Peers can find the deposit after us, so the first request can be too early
     setTimeout(() => this.queue.push(wrap), 10_000)

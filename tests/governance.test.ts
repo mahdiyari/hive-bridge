@@ -184,7 +184,7 @@ test('a memo older than a day is ignored', async () => {
   const change = 'HIVE:start:update-threshold:2:0'
   const old = send('op1', change, 24 * 60 * MINUTE + 5 * MINUTE)
   const block = send('op1', change)
-  // It reads the last 8 days
+  // It reads the last 30 days
   restart()
   const key = 'HIVE:update-threshold:2'
   await until('the new one signed by us', () => signedByUs(`${key}:${block}`))

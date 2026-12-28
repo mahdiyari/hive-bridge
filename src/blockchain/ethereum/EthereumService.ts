@@ -5,7 +5,6 @@ import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { askMajority, callNode } from '@/utils/rpc.utils'
-import { sleep } from '@/utils/time.utils'
 import { ContractArgs, Method } from '@/types/governance.types'
 import { ContractLog, getContractLogs, wrappedHive } from './contract'
 
@@ -38,7 +37,7 @@ const PROPOSALS: Record<
  * counts when more than half of them give the same one:
  * - Only finalized blocks are read. They never change, so all the good nodes have the
  *   same events in them
- * - The first read starts 7 days ago. After that no block is skipped, because an error
+ * - The first read starts 30 days ago. After that no block is skipped, because an error
  *   leaves lastPolledBlock where it is and the next poll goes on from there
  */
 export class EthereumService implements ChainService {
@@ -50,7 +49,7 @@ export class EthereumService implements ChainService {
   /** In a long read. Between two reads the state is always asked again */
   private readonly MAX_STATE_AGE = 60_000
   // Burns before this are ignored when the node starts - each block is ~12s
-  private readonly historyDepth = config.general.eventDepth / 12_000
+  private readonly historyDepth = config.general.historyDepth / 12_000
   private readonly network = config.eth.testing
     ? config.eth.sepolia
     : config.eth.mainnet
@@ -59,11 +58,8 @@ export class EthereumService implements ChainService {
   /** The events are read until here - 0 before the first read */
   private lastPolledBlock = 0
   lastPolledAt = 0
-  claimsSince = Infinity
   /** trx_id:op_in_trx of the claimed deposits. Only the operators can add one */
   private readonly minted: Set<string> = new Set()
-  /** The last question about an old deposit */
-  private asked: Promise<unknown> = Promise.resolve()
   private readonly firstRead = Promise.withResolvers<void>()
   private signers?: [username: string, address: string][]
   /** Nothing has enough signatures until it is known */
@@ -129,7 +125,7 @@ export class EthereumService implements ChainService {
       logger.warning(
         `The contract of w${this.symbol} is ${
           paused
-            ? 'paused now. Before a restart in a long pause see the README about burns older than 7 days'
+            ? 'paused now. Before a restart in a long pause see the README about burns older than 8 days'
             : 'not paused now'
         }`
       )
@@ -162,10 +158,8 @@ export class EthereumService implements ChainService {
     const { number, time } = await this.getFinalizedBlock()
     if (!this.lastPolledBlock) {
       this.lastPolledBlock = Math.max(0, number - this.historyDepth)
-      // The block above is at least this old, because blocks are never less than 12s apart
-      this.claimsSince = time - config.general.eventDepth
       logger.info(
-        `Reading the claims and burns of w${this.symbol} after block ${this.lastPolledBlock}, about 7 days ago. See the README about older burns which are still open`
+        `Reading the claims and burns of w${this.symbol} after block ${this.lastPolledBlock}, about 30 days ago`
       )
     }
     while (this.lastPolledBlock < number) {
@@ -272,17 +266,6 @@ export class EthereumService implements ChainService {
     return this.minted.has(`${trxId}:${opInTrx}`)
   }
 
-  /**
-   * For deposits from before claimsSince, whose claim can be missing in the events. One
-   * after the other, because after a start there can be thousands. After an error the next
-   * one waits, because nodes which refuse too many requests would never recover
-   */
-  askMinted(trxId: string, opInTrx: number): Promise<boolean> {
-    const answer = this.asked.then(() => this.read('hasMinted', trxId, opInTrx))
-    this.asked = answer.catch(() => sleep(10_000))
-    return answer
-  }
-
   /** Signers of the contract as of the last poll - only the first call waits for the RPC */
   async getSigners() {
     return this.signers ?? this.readSigners()
@@ -308,7 +291,7 @@ export class EthereumService implements ChainService {
   }
 
   /** Call a view function of the contract */
-  private async read(name: string, ...args: (string | number)[]) {
+  private async read(name: string, ...args: string[]) {
     const data = wrappedHive.encodeFunctionData(name, args)
     const call = [{ to: this.contractAddress, data }, 'latest']
     const result = await askMajority(this.nodes, name, (node, signal) =>

@@ -24,6 +24,7 @@ const DAY = 24 * 3_600_000
 const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
 const { addChainService } = await import('@/core/addChainService')
+const { Burn } = await import('@/core/Unwrap')
 const { pendingUnwraps } = await import('@/core/Unwraps')
 
 const burn = (n: number, username: string | null, amount = 5000n) => {
@@ -78,4 +79,21 @@ test('a burn which is too old is not paid', async () => {
   }
   assert.match(await statusOf(7.9), /signatures$/)
   assert.match(await statusOf(8.1), /^too old/)
+})
+
+test('a burn from before the known payouts is not in the list', () => {
+  const add = (days: number) => {
+    const burn = new Burn(addedChainServices.ETHHIVE, {
+      blockTime: Math.floor((Date.now() - days * DAY) / 1000),
+      trx: txHash(days),
+      logIndex: 0,
+      amount: 5000n,
+      username: 'alice',
+    })
+    pendingUnwraps.addBurn(burn)
+    return pendingUnwraps.getAllBurns().has(burn.id)
+  }
+  assert.equal(add(29.9), true)
+  // It can be paid, and then "pay by hand" would be wrong
+  assert.equal(add(30.1), false)
 })

@@ -53,27 +53,27 @@ If there is a new danger during a pause, do the same again at once: it stops the
 4. Pay from the treasury account with exactly the `memo` of the list, not encrypted, also if you pay to another account. With any other sender or memo the nodes can pay it again.
 5. Wait until a block explorer shows the payment as irreversible, and then 10 more minutes. If it doesn't appear, wait until its transaction expired, and then go back to step 3. At the end start the stopped nodes, and turn the restarts on again: `docker update --restart=unless-stopped hive-bridge`.
 
-Stopped nodes forget burns older than 7 days.
+A node which starts shows unpaid burns older than 8 days as `pay by hand`, and doesn't know the ones older than 30 days.
 
 ### Resource credits of the treasury:
 
 Every payout costs the treasury about 150 million RC. Without Hive Power it has enough for about 33 payouts, and after that for one every 3.6 hours. Anyone can use them up with tiny burns, and then all payouts wait. So give the treasury Hive Power or delegate RC to it: 1,000 HP are enough for about 10,000 payouts at once and 2,000 per day.
 
-### Burns older than 7 days:
+### Burns older than 8 days:
 
-A running node pays a burn however old it is. A node which starts only reads the last 7 days, so after a restart in a long pause it doesn't know the last burns before the pause. To pay them:
+A running node pays a burn however old it is. A node which starts doesn't pay the ones older than 8 days, for example the last ones before a long pause. To let the nodes pay them:
 
 1. Look up all the older burns on Ethereum and all the transfers of the treasury on Hive. The nodes will pay every burn without a transfer with its own memo `ETH:<transaction hash>:<log index>`, so continue only if none of them was paid in another way.
-2. Set `eventDepth` and `burnCutoff` in `/src/core/config.ts` to a day more than the age of the oldest one, and restart enough nodes for the threshold of the treasury. Their `ETH_NODES` must have the events of that time.
-3. After the payouts, set them back.
+2. Set `burnCutoff` in `/src/core/config.ts` to a day more than the age of the oldest one, and restart enough nodes for the threshold of the treasury. Their `ETH_NODES` must have the events of that time.
+3. After the payouts, set it back.
 
 ### Paying a deposit back by hand:
 
-A deposit can be claimed until its `deadline` in `/pending-hive-wraps`, 30 days after its block on Hive. The nodes offer it until an hour before that. Never pay it back earlier, because its signatures are public. After the deadline the contract refuses every claim, also after a pause. So a deposit whose deadline ends in a long pause is paid back like this, and nobody has to end the pause for it.
+A deposit can be claimed until its `deadline` in `/pending-hive-wraps`, 30 days after its block on Hive. The nodes offer it until an hour before that, and then they log what is needed here (`is not claimed yet`). Never pay it back earlier, because its signatures are public. After the deadline the contract refuses every claim, also after a pause. So a deposit whose deadline ends in a long pause is paid back like this, and nobody has to end the pause for it.
 
 1. Wait until a day after the deadline. If Ethereum has problems, also wait until its newest finalized block is from after the deadline.
-2. Look up `hasMinted` with the transaction (in lowercase) and the position of the transfer in it (0 for the first operation), on the contract of this token. If the contract was replaced since the deposit, look it up on the old one too. If one of them says true, the deposit is claimed. A wrong transaction or position says false, so check both again.
-3. Check that the treasury didn't send a transfer with the memo `refund:<transaction>:<position>` yet, and that no other operator has started one. Then send the same amount with this memo back to the account which made the deposit.
+2. Look up `hasMinted` with the transaction (in lowercase) and the position of the transfer in it (0 for the first operation), on the contract of this token. If the contract was replaced since the deposit, look it up on the old one too. If one of them says true, the deposit is claimed. The contract of the other token, a wrong transaction and a wrong position say false too, so check all three again.
+3. Check that the treasury didn't send a transfer with the memo `refund:<transaction>:<position>` yet, and that no other operator has started one. Then send the same amount with this memo back to the account which made the deposit. If that is an exchange, first ask the user what to do, because it needs the memo of the user and loses the money otherwise. If you pay without the `refund:` memo, first tell all the other operators.
 4. Wait until a block explorer shows the payment as irreversible. If it doesn't appear, wait until its transaction expired, and then go back to step 3.
 
 The same steps are for a deposit which the nodes ignored (`Ignored deposit` in the log). Don't pay it back earlier either, because until the deadline a newer version of the node could accept it.

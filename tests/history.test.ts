@@ -544,3 +544,13 @@ test('a payout in the first block after a halt is seen before the next attempt',
   assert.equal(service.isPaid(memo, attempt), true)
   hive.handler = real
 })
+
+test('the payouts are known for as long as a node pays burns after a start', (t) => {
+  // Otherwise the README steps for old burns pay some of them twice
+  const { general } = config
+  const { burnCutoff } = general
+  t.after(() => (general.burnCutoff = burnCutoff))
+  general.burnCutoff = 40 * 24 * HOUR
+  const { payoutsSince } = new HiveService()
+  assert.ok(payoutsSince <= Date.now() - general.burnCutoff)
+})

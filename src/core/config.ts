@@ -42,12 +42,13 @@ export const config = {
     // A deposit can be claimed for this long. The operators sign the end of it, so all of
     // them need the same number
     claimPeriod: 30 * 24 * 60 * 60 * 1000, // 30 days in ms
-    // A node which starts reads the claims and burns of this time, and asks the contract
-    // about older deposits. See the README before you change it
-    eventDepth: 7 * 24 * 60 * 60 * 1000, // 7 days in ms
     // A node which starts doesn't pay older burns, because someone could have paid them by
-    // hand with another memo. One day more than above, because blocks can be missing there
+    // hand with another memo. See the README before you change it
     burnCutoff: 8 * 24 * 60 * 60 * 1000, // 8 days in ms
+    /** A node which starts reads the deposits, claims, burns and payouts of this time */
+    get historyDepth() {
+      return Math.max(this.claimPeriod, this.burnCutoff)
+    },
   },
   hive: {
     treasury: 'bridge4',
@@ -73,7 +74,7 @@ export const config = {
   eth: {
     testing: true,
     // Nodes must:
-    // - have the events of the last 8 days
+    // - have the events of the last 33 days
     // - allow at least 1,000 blocks per request. With less a start can take hours
     // - have a blockTimestamp in the events (Geth 1.16, Nethermind 1.35, Besu 25.11,
     //   Erigon 3.2.2 or newer)

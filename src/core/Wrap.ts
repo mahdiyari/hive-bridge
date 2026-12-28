@@ -1,5 +1,6 @@
 import { ethers } from 'ethers'
 import { config } from '@/core/config'
+import { hiveService } from '@/blockchain/hive/HiveService'
 import { ChainService } from '@/types/chain.types'
 import { TransferBody } from '@/types/hive.types'
 import { Signatures } from './Signatures'
@@ -46,8 +47,9 @@ export class Wrap {
     this.expiresAt = deadline * 1000 - RESERVE
   }
 
+  /** By the time of Hive, because after a jump of our own clock all would be gone */
   isExpired() {
-    return Date.now() > this.expiresAt
+    return hiveService.knownUntil > this.expiresAt
   }
 
   /** Verify the signature and add it - throws on RPC errors */

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import { ethers } from 'ethers'
-import { wrappedHive } from '@/blockchain/ethereum/contract'
 import { config } from '@/core/config'
 import {
   EthMock,
@@ -34,10 +33,9 @@ const deposit = (amount: string, agoMs = 0) => {
 // The mock needs the oldest ones first
 // Less than an hour is left for the claim
 const tooOld = deposit('20.000 HIVE', 29.97 * DAY)
-// The events show only the claims since 7 days before the newest finalized block
 const oldest = deposit('21.000 HIVE', 29.94 * DAY)
 const oldAndClaimed = deposit('20.000 HIVE', 8 * DAY)
-eth.views[`hasMinted:${oldAndClaimed.trx_id}:0`] = true
+eth.claims.push({ block: 9000, trxId: oldAndClaimed.trx_id, opInTrx: 0 })
 const old = deposit('21.000 HIVE', 7.005 * DAY)
 // The contract of HBD was replaced
 const claimedBefore = deposit('20.000 HBD', 6 * DAY)
@@ -53,21 +51,17 @@ const { Wrap } = await import('@/core/Wrap')
 const { pendingWraps } = await import('@/core/Wraps')
 const { messageList } = await import('@/network/messageList')
 const { p2pNetwork } = await import('@/network/P2PNetwork')
+const { logger } = await import('@/utils/logger')
 const { ETHHIVE, ETHHBD } = addedChainServices
 /** The first read of the contract waits until this */
 const read = Promise.withResolvers<void>()
 const answer = eth.handler
 eth.handler = async (method, params) => {
   if (method === 'eth_getLogs') await read.promise
-  if (method === 'eth_call') {
-    const call = wrappedHive.parseTransaction(params[0])!
-    if (call.name === 'hasMinted') asked.add(call.args.trx_id)
-  }
   return answer(method, params)
 }
-/** The contract was asked if these are claimed */
-const asked: Set<string> = new Set()
 const send = mock.method(p2pNetwork, 'sendMessage')
+const warning = mock.method(logger, 'warning')
 /** What we sent to all peers about the signatures of a wrap */
 const shared = (msgHash: string) =>
   send.mock.calls
@@ -99,11 +93,8 @@ test('nothing is pending before the claims and the signers are known', async () 
 
 test('after a start every deposit is offered until its end, but not if it is claimed', async () => {
   await signed(oldest)
-  await until('the end of the first round', () => !find(tooOld))
+  assert.equal(find(tooOld), undefined)
   assert.equal(find(oldAndClaimed), undefined)
-  // The events have the claims of all the others
-  const ids = [tooOld, oldest, oldAndClaimed].map(({ trx_id }) => trx_id)
-  assert.deepEqual([...asked].sort(), ids.sort())
 })
 
 test('a new contract only gets the deposits since its first block, and the other one keeps its own', async () => {
@@ -213,10 +204,10 @@ test('many deposits at once neither block the node nor flood the peers', async (
 
 test('a new deposit does not wait behind old ones without enough signatures', async (t) => {
   const START = Math.floor(Date.now() / 1000) * 1000
-  const create = (trxId: string, timestamp = START) =>
+  const create = (trxId: string) =>
     new Wrap(ETHHIVE, ADDRESS, 10_000, {
       ...{ from: 'alice', to: 'bridge4', memo: '', amount: '10.000 HIVE' },
-      ...{ blockNum: 1, trxInBlock: 0, opInTrx: 0, timestamp },
+      ...{ blockNum: 1, trxInBlock: 0, opInTrx: 0, timestamp: START },
       trxId,
     })
   const wraps = ['a', 'b', 'c'].map((id) => create(id))
@@ -234,10 +225,7 @@ test('a new deposit does not wait behind old ones without enough signatures', as
     return hasMinted(id, op)
   })
   const asked: string[] = []
-  // The contract was asked about the last one, so it comes later
-  const late = create('d', START - 8 * DAY)
-  const add = () =>
-    [...wraps, late].forEach((wrap) => pendingWraps.addWrap(wrap))
+  const add = () => wraps.forEach((wrap) => pendingWraps.addWrap(wrap))
   ask.mock.mockImplementation((hash) => {
     // They come at the start of a round
     if (hash === old[0] && asked.length === 0) add()
@@ -298,6 +286,38 @@ test('a deposit is offered until an hour before its end', async () => {
   travel(10 * DAY - 2 * 3_600_000)
   await until('the end of the old one', () => !find(old))
   assert.ok(find(late))
-  travel(1.1 * 3_600_000)
+  // A jump of our own clock deletes nothing
+  const reply = hive.handler
+  hive.handler = () => {
+    throw new Error('down')
+  }
+  await wait(300)
+  travel(90 * DAY)
+  await wait(500)
+  travel(-90 * DAY)
+  hive.handler = reply
+  assert.ok(find(late))
+  const wrap = find(late)
+  travel(1.2 * 3_600_000)
   await until('the end', () => !find(late))
+  // It can be in the queue twice
+  await (pendingWraps as any).process(wrap)
+  // For the refunds. Not for the ones which were expired at the start, because we can't
+  // know if they are claimed
+  const lines = warning.mock.calls
+    .map(({ arguments: [line] }) => String(line))
+    .filter((line) => line.includes('is not claimed yet'))
+  const count = ({ trx_id }: any) =>
+    lines.filter((line) => line.includes(trx_id)).length
+  assert.deepEqual([oldest, old, late].map(count), [1, 1, 1])
+  assert.deepEqual([tooOld, oldAndClaimed].map(count), [0, 0])
+  const end = new Date(Date.parse(late.timestamp + 'Z') + 30 * DAY)
+  assert.deepEqual(
+    lines.filter((line) => line.includes(late.trx_id)),
+    [
+      `Deposit ${
+        late.trx_id
+      }:0 of 26.000 HIVE from alice to ${ADDRESS} is not claimed yet and ends at ${end.toISOString()}. To pay it back after that, see the README`,
+    ]
+  )
 })

@@ -6,7 +6,6 @@ export const wrappedHive = new ethers.Interface([
   'event Unwrap(address indexed messenger, uint256 amount, string username)',
   'event Wrap(address indexed recipient, uint256 amount, string trxId, uint32 opInTrx)',
   'function getAllSigners() view returns (tuple(string username, address addr)[])',
-  'function hasMinted(string trx_id, uint32 op_in_trx) view returns (bool)',
   'function multisigThreshold() view returns (uint8)',
   'function paused() view returns (bool)',
   'function lastProposal(bytes32 subject) view returns (uint256)',

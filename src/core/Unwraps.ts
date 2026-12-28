@@ -33,6 +33,11 @@ class Unwraps {
   }
 
   public addBurn(burn: Burn) {
+    // We don't know if these are paid. We see some, because the first read of Ethereum is
+    // measured in blocks and goes back some days more
+    if (burn.time < hiveService.payoutsSince) {
+      return
+    }
     // The same event can come again after an error
     if (!this.burns.has(burn.id)) {
       this.burns.set(burn.id, burn)
