@@ -8,19 +8,18 @@ import {
   keyOf,
   publicKeyOf,
   startMocks,
-  until,
 } from './mock'
 
 await startMocks(new HiveMock(['op1', 'op2'], 2), new EthMock(), 'op1')
 
 const { p2pNetwork } = await import('@/network/P2PNetwork')
 const { peers } = await import('@/network/Peers')
-const { operators } = await import('@/network/Operators')
+const { operators, startOperators } = await import('@/network/Operators')
 const { startListening } = await import('@/network/startListening')
 const { startHeartbeat } = await import('@/network/heartbeat')
 const { logger } = await import('@/utils/logger')
 startListening()
-await until('operators', () => operators.size === 2)
+await startOperators()
 
 const { mock: timers } = mock.method(globalThis, 'setInterval', () => {})
 startHeartbeat()

@@ -37,8 +37,8 @@ const { EthereumService } = await import(
 )
 const { logger } = await import('@/utils/logger')
 const { callNode } = await import('@/utils/rpc.utils')
-const { operators } = await import('@/network/Operators')
-await until('the operators', () => operators.size === 3)
+const { startOperators } = await import('@/network/Operators')
+await startOperators()
 const warning = mock.method(logger, 'warning')
 
 type Handler = EthMock['handler']

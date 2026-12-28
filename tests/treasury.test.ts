@@ -35,6 +35,7 @@ hive.handler = (method, params) => {
 }
 const list = await import('@/network/Operators')
 const { operators } = list
+list.startOperators()
 const isListed = (...expected: string[]) =>
   [...operators.keys()].join() === expected.join()
 

@@ -40,7 +40,7 @@ config.network.operators.updateInterval = 1_000
 // We are op1
 await startMocks(hive, eth, 'op1')
 
-const { operators } = await import('@/network/Operators')
+const { operators, startOperators } = await import('@/network/Operators')
 const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
 const { Governance, governance: shared } = await import(
@@ -48,7 +48,7 @@ const { Governance, governance: shared } = await import(
 )
 const { p2pNetwork } = await import('@/network/P2PNetwork')
 const { logger } = await import('@/utils/logger')
-await until('operators', () => operators.size === names.length)
+await startOperators()
 for (const service of Object.values(addedChainServices)) {
   await (service as any).readState()
 }

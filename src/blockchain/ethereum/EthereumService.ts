@@ -86,7 +86,7 @@ export class EthereumService implements ChainService {
     }
   }
 
-  /** Start after p2p network */
+  /** Start after onUnwrap(), because every burn comes only once */
   start() {
     this.poll()
   }

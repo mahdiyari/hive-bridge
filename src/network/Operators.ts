@@ -1,6 +1,7 @@
 import { logger, warnOnce } from '../utils/logger'
 import { config } from '@/core/config'
 import { Account, getAccounts, getTreasury } from '@/utils/hive.utils'
+import { sleep } from '@/utils/time.utils'
 
 const { testing } = config.eth
 const operatorTimeout = config.network.operators.timeout
@@ -171,4 +172,10 @@ const updateOperators = async () => {
   }
 }
 
-updateOperators()
+/** Follow the operators on Hive. Resolves once they are known */
+export const startOperators = async () => {
+  updateOperators()
+  while (operators.size === 0) {
+    await sleep(100)
+  }
+}

@@ -15,7 +15,6 @@ import {
   startMocks,
   travel,
   txHash,
-  until,
 } from './mock'
 
 const MINUTE = 60_000
@@ -27,13 +26,13 @@ const eth = new EthMock()
 eth.signers = [['op1', ethers.computeAddress(ethKey)]]
 await startMocks(hive, eth)
 const { API } = await import('@/network/API')
-const { operators } = await import('@/network/Operators')
+const { operators, startOperators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')
 const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { peers } = await import('@/network/Peers')
 const { pendingUnwraps } = await import('@/core/Unwraps')
 const { logger } = await import('@/utils/logger')
-await until('operators', () => operators.size === 2)
+await startOperators()
 
 const app = express()
 app.get('/bug', () => {

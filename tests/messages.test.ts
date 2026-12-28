@@ -6,7 +6,6 @@ import {
   EthMock,
   HiveMock,
   startMocks,
-  until,
   watchRejections,
 } from './mock'
 
@@ -20,7 +19,7 @@ await startMocks(hive, eth)
 const { p2pNetwork } = await import('@/network/P2PNetwork')
 const { startListening } = await import('@/network/startListening')
 startListening()
-const { operators } = await import('@/network/Operators')
+const { startOperators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')
 addedChainServices.ETHHIVE.start()
 
@@ -31,7 +30,7 @@ const receive = (type: string, data: any) =>
   )
 
 test('F2: malformed messages do not stop the node', async (t) => {
-  await until('operators', () => operators.size === 2)
+  await startOperators()
   const wrap = await addWrap('aa')
   const { msgHash } = wrap
   const proposal = await addProposal('ETHHIVE', 'pause:null', ['op1'])

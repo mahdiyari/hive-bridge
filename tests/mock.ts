@@ -396,7 +396,7 @@ export class HiveMock {
 }
 
 /**
- * Point the config to local nodes. Call before importing anything that starts on import.
+ * Point the config to local nodes. Call before importing anything which reads the config.
  * @param me run as this operator
  */
 export const startMocks = async (hive: HiveMock, eth: EthMock, me?: string) => {

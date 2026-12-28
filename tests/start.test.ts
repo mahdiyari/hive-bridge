@@ -13,6 +13,7 @@ import {
   startMocks,
   txHash,
   until,
+  wait,
 } from './mock'
 
 const PORT = 24681
@@ -43,7 +44,7 @@ test('a node which starts misses nothing from before the start', async () => {
   hive.transfer('op1', '0.001 HIVE', 'governance:ETHHIVE:start:pause:null:0')
   const burn = { tx: txHash(1), index: 0, amount: 5000n, username: 'alice' }
   eth.burns.push({ block: eth.finalized, ...burn })
-  // The operators are not known at first. The memo of an unknown one would be ignored
+  // The operators are not known at first
   const real = hive.handler
   let isDown = true
   hive.handler = (method, params) => {
@@ -56,6 +57,9 @@ test('a node which starts misses nothing from before the start', async () => {
   // The operator can see already that something is wrong
   const status = await until('the API', () => get('/status').catch(() => null))
   assert.equal(status.bridge_health, 'UNKNOWN')
+  // The payouts and deposits wait, because on mainnet an unsafe treasury must stop them
+  await wait(300)
+  assert.deepEqual(eth.ranges, [])
   isDown = false
   await start
 
