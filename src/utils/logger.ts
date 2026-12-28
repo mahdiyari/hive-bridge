@@ -17,3 +17,13 @@ export const logger = {
     console.log('\x1b[31m[ERROR]:\x1b[0m', ...args) // Red
   },
 }
+
+const warned: Set<string> = new Set()
+
+/** For checks which run every minute */
+export const warnOnce = (text: string) => {
+  if (!warned.has(text)) {
+    warned.add(text)
+    logger.warning(text)
+  }
+}

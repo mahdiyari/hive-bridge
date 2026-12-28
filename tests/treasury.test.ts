@@ -123,6 +123,45 @@ test('a slow update cannot bring back a removed operator', async () => {
   await until('the next update', () => requested.includes('bridge4'))
 })
 
+test('someone who keeps another authority of the treasury is told once', async () => {
+  await until('all', () => isListed(...names))
+  const warning = mock.method(logger, 'warning')
+  const lines = () =>
+    warning.mock.calls
+      .map(({ arguments: [message] }) => message)
+      .filter((message) => message.includes('can still change'))
+  const update = async () => {
+    const readAt = list.operatorsReadAt
+    await until('an update', () => list.operatorsReadAt > readAt)
+  }
+  await update()
+  assert.deepEqual(lines(), [])
+  // The vote removed op3 only from the active authority
+  bridge4.active = authority(2, { op1: 1, op2: 1 })
+  bridge4.posting = authority(2, { ...ALL, old: 1 })
+  await until('the warning', () => lines().length > 0)
+  assert.match(lines()[0], /^op3, old can still change bridge4/)
+  await update()
+  await update()
+  assert.equal(lines().length, 1)
+})
+
+test('a threshold of half the signers or of all is told, but the node goes on', async () => {
+  hive.addAccount('op4')
+  const warning = mock.method(logger, 'warning')
+  for (const threshold of [3, 2, 4]) {
+    bridge4.active = authority(threshold, { ...ALL, op4: 1 })
+    await until('it', () => list.hiveMultisigThreshold === threshold)
+  }
+  const lines = warning.mock.calls
+    .map(({ arguments: [message] }) => message)
+    .filter((message) => message.includes('enough for the treasury'))
+  assert.deepEqual(
+    lines.map((line) => line.slice(0, 6)),
+    ['2 of 4', '4 of 4']
+  )
+})
+
 test('the key of an operator can sign alone and nobody else has it', async () => {
   await until('all', () => isListed(...names))
   const warning = mock.method(logger, 'warning')

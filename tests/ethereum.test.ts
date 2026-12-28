@@ -18,14 +18,27 @@ import {
   wait,
 } from './mock'
 
-let eth = new EthMock()
-await startMocks(new HiveMock(['op1'], 1), eth)
+const names = ['op1', 'op2', 'op3']
+const addressOf = (name: string) =>
+  ethers.computeAddress(new ethers.SigningKey(keyOf(name).key))
+/** The signers are the operators, so there is nothing to warn about */
+const createEth = () => {
+  const mock = new EthMock()
+  mock.signers = names.map((name) => [name, addressOf(name)])
+  return mock
+}
+let eth = createEth()
+await startMocks(new HiveMock(names, 2), eth)
+// Only one update of the operators, because some tests count the requests
+config.network.operators.updateInterval = 1e9
 speedUp(50)
 const { EthereumService } = await import(
   '@/blockchain/ethereum/EthereumService'
 )
 const { logger } = await import('@/utils/logger')
 const { callNode } = await import('@/utils/rpc.utils')
+const { operators } = await import('@/network/Operators')
+await until('the operators', () => operators.size === 3)
 const warning = mock.method(logger, 'warning')
 
 type Handler = EthMock['handler']
@@ -59,7 +72,7 @@ const warnings = () =>
 
 afterEach(() => {
   // Also after a failed test, so it can't break the ones after it
-  eth = new EthMock()
+  eth = createEth()
   config.eth.testing = true
   config.hive.operator.username = config.hive.operator.activeKey = undefined
   warning.mock.resetCalls()
@@ -418,23 +431,44 @@ test('a pause in the middle of a long read is noticed after the range', async (t
 
 test('an operator whose key does not count is told once', async () => {
   const { service } = await follow(good, good, good)
-  const addressOf = (name: string) =>
-    ethers.computeAddress(new ethers.SigningKey(keyOf(name).key))
   const { operator } = config.hive
   operator.username = 'op1'
   operator.activeKey = keyOf('op1').toString()
-  eth.signers = [['op1', addressOf('op1')]]
   await service.poll()
   assert.deepEqual(warnings(), [])
   // The address of another operator is not ours, and neither is an old one
   eth.signers = [
     ['op1', addressOf('old')],
     ['op2', addressOf('op1')],
+    ['op3', addressOf('op3')],
   ]
   await service.poll()
   await service.poll()
   assert.equal(warnings().length, 1)
   assert.match(warnings()[0], new RegExp(`^op1 .*${addressOf('op1')} is not`))
+})
+
+test('a contract which does not fit the operators is told once', async () => {
+  const { service } = await follow(good, good, good)
+  const all = eth.signers
+  const poll = async (signers: typeof all, threshold = 2) => {
+    eth.signers = signers
+    eth.views.multisigThreshold = threshold
+    warning.mock.resetCalls()
+    await service.poll()
+    return warnings()
+  }
+  assert.deepEqual(await poll(all), [])
+  // Somebody forgot the vote for this contract
+  const others = [...all.slice(1), ['eve', addressOf('eve')]] as typeof all
+  assert.match(
+    (await poll(others)).join(),
+    /^The signers of .*wHIVE .* eve, op2, op3, but .* are op1, op2, op3\./
+  )
+  assert.deepEqual(await poll(others), [])
+  assert.deepEqual(await poll(all), [])
+  assert.match((await poll(all, 1)).join(), /^1 of 3 signers .* wHIVE/)
+  assert.match((await poll(all, 3)).join(), /^3 of 3 signers .* wHIVE/)
 })
 
 test('the claims are read together with the burns', async () => {

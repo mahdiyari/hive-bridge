@@ -1,4 +1,4 @@
-import { logger } from '../utils/logger'
+import { logger, warnOnce } from '../utils/logger'
 import { config } from '@/core/config'
 import { Account, getAccounts, getTreasury } from '@/utils/hive.utils'
 
@@ -55,6 +55,34 @@ const findWeaknesses = (treasury: Account) => {
   return weaknesses.join(', ')
 }
 
+/** For the treasury and the contracts. Only a warning, because the operators decide it */
+export const checkThreshold = (
+  place: string,
+  threshold: number,
+  signers: number
+) => {
+  // Otherwise half of them can act alone, or one lost key blocks everything
+  if (threshold <= signers / 2 || threshold >= signers) {
+    warnOnce(
+      `${threshold} of ${signers} signers are enough for ${place}. It should be more than half of them, but not all`
+    )
+  }
+}
+
+/** Votes change only the active authority. The others can replace it or stop the votes */
+const checkOutsiders = ({ name, owner, active, posting }: Account) => {
+  const signers = active.account_auths.map(([signer]) => signer)
+  const others = [...owner.account_auths, ...posting.account_auths]
+    .map(([signer]) => signer)
+    .filter((signer) => !signers.includes(signer))
+  if (others.length > 0) {
+    const names = [...new Set(others)].join(', ')
+    warnOnce(
+      `${names} can still change ${name} by its owner or posting authority, but is not an operator. Remove them by hand`
+    )
+  }
+}
+
 /** One request for all, so an error can't leave us with a part of the operators */
 const readKeys = async (usernames: string[]) => {
   const keys: Map<string, string> = new Map()
@@ -106,7 +134,9 @@ const updateOperators = async () => {
       // A running node must follow the changes, because Hive does it too
       logger.error(message)
     }
+    checkOutsiders(treasury)
     const { account_auths, weight_threshold } = treasury.active
+    checkThreshold('the treasury', weight_threshold, account_auths.length)
     const keys = await readKeys(account_auths.map(([name]) => name))
     for (const username of operators.keys()) {
       if (!keys.has(username)) {

@@ -1,9 +1,10 @@
 import { ethers } from 'ethers'
 import { ChainName, ChainService, UnwrapEvent } from '@/types/chain.types'
 import { PrivateKey, PublicKey } from 'hive-tx'
-import { logger } from '@/utils/logger'
+import { logger, warnOnce } from '@/utils/logger'
 import { config } from '@/core/config'
 import { bytesToHex } from '@noble/hashes/utils.js'
+import { checkThreshold, operators } from '@/network/Operators'
 import { askMajority, callNode } from '@/utils/rpc.utils'
 import { ContractArgs, Method } from '@/types/governance.types'
 import { ContractLog, getContractLogs, wrappedHive } from './contract'
@@ -66,7 +67,6 @@ export class EthereumService implements ChainService {
   multisigThreshold = Infinity
   paused?: boolean
   private stateReadAt = 0
-  private isKeyWarned = false
   readonly name: ChainName = 'ETH'
 
   /** Takes either wHIVE or wHBD contract address - Both contracts should be identical */
@@ -132,25 +132,30 @@ export class EthereumService implements ChainService {
     }
     this.paused = paused
     this.stateReadAt = Date.now()
-    this.checkOurKey(signers)
+    this.checkSigners(signers)
   }
 
-  /** Nothing else tells the operator that their signatures don't count */
-  private checkOurKey(signers: [username: string, address: string][]) {
+  /** Nothing else tells that our signatures don't count, or that a vote was forgotten here */
+  private checkSigners(signers: [username: string, address: string][]) {
     const { username, activeKey } = config.hive.operator
-    if (!activeKey) {
-      return
-    }
-    const publicKey = PrivateKey.from(activeKey).createPublic().toString()
-    const address = this.toAddress(publicKey)
+    const contract = `the w${this.symbol} contract`
+    const key = activeKey && PrivateKey.from(activeKey).createPublic()
+    const address = key && this.toAddress(key.toString())
     const isSigner = signers.some(([u, a]) => u === username && a === address)
-    // Once is enough, the state is read every minute
-    if (!isSigner && !this.isKeyWarned) {
-      logger.warning(
-        `${username} with the address ${address} is not a signer of the w${this.symbol} contract, so our signatures don't count there. The operators can change it with proposals`
+    if (key && !isSigner) {
+      warnOnce(
+        `${username} with the address ${address} is not a signer of ${contract}, so our signatures don't count there. The operators can change it with proposals`
       )
     }
-    this.isKeyWarned = !isSigner
+    const toList = (names: Iterable<string>) => [...names].sort().join(', ')
+    const names = toList(signers.map(([name]) => name))
+    const onHive = toList(operators.keys())
+    if (names !== onHive) {
+      warnOnce(
+        `The signers of ${contract} are ${names}, but the operators on Hive are ${onHive}. The operators can change it with proposals`
+      )
+    }
+    checkThreshold(contract, this.multisigThreshold, signers.length)
   }
 
   /** Read the events of all the new blocks */
