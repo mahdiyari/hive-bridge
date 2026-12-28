@@ -268,6 +268,7 @@ test('two operators with the same key block neither payouts nor treasury changes
     'op7'
   )
   await removal.build()
+  governance.proposals.set(removal.proposalKey, removal)
   for (const [name, key] of Object.entries(keys)) {
     const { digest } = removal.trx!.digest()
     await removal.vote(name, key.sign(digest).customToString())

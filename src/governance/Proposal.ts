@@ -18,7 +18,6 @@ import { Transaction } from 'hive-tx'
 import { getContractArgs } from './contractArgs'
 import { getHiveSigners, hiveMultisigThreshold } from '@/network/Operators'
 import { SignatureResult, Signatures } from '@/core/Signatures'
-import { messageList } from '@/network/messageList'
 
 const treasury = config.hive.treasury
 
@@ -73,28 +72,11 @@ export class Proposal {
     }
   }
 
-  /** Check periodically until the proposal is done or expired */
-  watch() {
-    const checkInterval = setInterval(async () => {
-      try {
-        if (this.isExpired() || (await this.isDone())) {
-          return clearInterval(checkInterval)
-        }
-        this.signatures.prune(
-          this.chain === 'HIVE'
-            ? getHiveSigners()
-            : await addedChainServices[this.chain].getSigners()
-        )
-      } catch (e) {
-        logger.debug(`Failed to check ${this.proposalKey} (will retry):`, e)
-      }
-      if (!this.hasEnoughVotes()) {
-        messageList.REQUEST_GOVERNANCE(this.proposalKey)
-      } else {
-        // The first broadcast failed or didn't make it into a block
-        await this.broadcastOnHive()
-      }
-    }, 30_000)
+  /** Who can vote now */
+  async getSigners() {
+    return this.chain === 'HIVE'
+      ? getHiveSigners()
+      : addedChainServices[this.chain].getSigners()
   }
 
   /** The transaction replaces all the signers, not only the one of this proposal */
@@ -159,11 +141,7 @@ export class Proposal {
       return 'ignored'
     }
     const { digest } = trx.digest()
-    const result = signatures.addForHive(digest, operator, signature)
-    if (result === 'added' && this.hasEnoughVotes()) {
-      this.broadcastOnHive()
-    }
-    return result
+    return signatures.addForHive(digest, operator, signature)
   }
 
   isExpired(): boolean {
@@ -187,10 +165,6 @@ export class Proposal {
       : multisigThreshold
   }
 
-  hasEnoughVotes(): boolean {
-    return this.signatures.size >= this.requiredVotes
-  }
-
   /** Executed or can't be executed anymore - throws on RPC errors */
   async isDone(): Promise<boolean> {
     if (this.chain === 'HIVE') {
@@ -210,21 +184,11 @@ export class Proposal {
     return new Date(lastAccountUpdate + '.000Z').getTime() >= this.createdAt
   }
 
-  private async broadcastOnHive() {
-    // broadcast happens every time a new signature is added after the threshold
-    // could limit it to one run but no harm in re-trying just in case wasn't broadcasted
-    if (!this.trx?.transaction) {
-      return
-    }
-    try {
-      if (await this.isDone()) {
-        return
-      }
-      this.trx.transaction.signatures = this.signatures.onePerKey
-      await broadcast(this.trx)
-    } catch (e) {
-      logger.warning(`Failed to broadcast ${this.proposalKey} (will retry):`, e)
-    }
+  /** Send the change of the treasury - throws if the nodes refuse it */
+  async broadcast() {
+    const { trx, signatures } = this
+    trx!.transaction!.signatures = signatures.onePerKey
+    await broadcast(trx!)
   }
 }
 

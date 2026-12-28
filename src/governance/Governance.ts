@@ -26,7 +26,8 @@ const ACTIVE_KEY = config.hive.operator.activeKey
 
 /** Changes of the signers, the threshold and the pause by the memos of the operators */
 export class Governance {
-  private readonly CLEANUP_INTERVAL_MINUTES = 10
+  /** A Hive change with enough votes waits for this long at most */
+  private readonly INTERVAL = 10_000
   private readonly STALE_ACTION_DAYS = 1
 
   readonly proposals: Map<ProposalKey, Proposal> = new Map()
@@ -36,14 +37,11 @@ export class Governance {
    * our votes at once would both miss that the other one is in conflict
    */
   private queue: Promise<unknown> = Promise.resolve()
-  /** Started proposals which are invalid or already done */
-  private readonly rejected: Set<ProposalKey> = new Set()
+  /** Invalid, done and expired ones. Without it their late votes are tried for a day */
+  private readonly closed: Set<ProposalKey> = new Set()
 
   constructor() {
-    setInterval(
-      () => this.cleanupExpiredProposals(),
-      this.CLEANUP_INTERVAL_MINUTES * 60 * 1000
-    )
+    setTimeout(() => this.processAll(), this.INTERVAL)
   }
 
   /** Every transfer to the treasury comes here. If this throws then it is called again later */
@@ -103,7 +101,7 @@ export class Governance {
     }
     if (proposal) {
       await this.signProposal(proposal)
-    } else if (!this.rejected.has(proposalKey)) {
+    } else if (!this.closed.has(proposalKey)) {
       throw new Error(`Got a vote for unknown proposal ${proposalKey}`)
     }
   }
@@ -129,11 +127,10 @@ export class Governance {
         throw e
       }
       logger.warning(`Ignored proposal ${proposalKey}: ${e.message}`)
-      this.rejected.add(proposalKey)
+      this.closed.add(proposalKey)
       return undefined
     }
     this.proposals.set(proposalKey, proposal)
-    proposal.watch()
     logger.info(`Started proposal: ${proposalKey}`)
     // Get the votes which were shared before we knew this proposal
     messageList.REQUEST_GOVERNANCE(proposalKey)
@@ -198,17 +195,32 @@ export class Governance {
     }
   }
 
-  private async cleanupExpiredProposals() {
-    for (const [key, proposal] of this.proposals) {
-      try {
-        if (proposal.isExpired() || (await proposal.isDone())) {
-          this.proposals.delete(key)
-          this.rejected.add(key)
-          logger.info(`Cleaned up done or expired proposal: ${key}`)
-        }
-      } catch (e) {
-        logger.debug(`Failed to check ${key} (will retry):`, e)
-      }
+  private async processAll() {
+    for (const proposal of this.proposals.values()) {
+      await this.process(proposal).catch((e) =>
+        logger.warning(
+          `Proposal ${proposal.proposalKey} failed (will retry):`,
+          e
+        )
+      )
+    }
+    setTimeout(() => this.processAll(), this.INTERVAL)
+  }
+
+  /** Ask for the missing votes, or broadcast a change of the treasury until it is done */
+  private async process(proposal: Proposal) {
+    const { proposalKey, signatures } = proposal
+    if (proposal.isExpired() || (await proposal.isDone())) {
+      this.proposals.delete(proposalKey)
+      this.closed.add(proposalKey)
+      logger.info(`Proposal is done or expired: ${proposalKey}`)
+      return
+    }
+    signatures.prune(await proposal.getSigners())
+    if (signatures.size < proposal.requiredVotes) {
+      messageList.REQUEST_GOVERNANCE(proposalKey)
+    } else if (proposal.chain === 'HIVE') {
+      await proposal.broadcast()
     }
   }
 }

@@ -136,6 +136,7 @@ test('F25: two open proposals cannot undo each other', async () => {
     'HIVE:start:add-signer:eve:0'
   )}`
   await until('both proposals', () => get(removal)?.trx && get(addition)?.trx)
+  const { signatures } = get(addition)!
   await vote(removal, 'op2')
   await vote(addition, 'op3')
   // We approve both
@@ -147,7 +148,8 @@ test('F25: two open proposals cannot undo each other', async () => {
     signers(),
     before.filter((name: string) => name !== 'third')
   )
-  assert.ok(!signedByUs(addition))
+  // Another node could broadcast it with our signature
+  assert.ok(!signatures.has('op1'))
   // It works when started again from the new signers
   travel(MINUTE)
   await execute('add-signer:eve')
@@ -214,15 +216,16 @@ test('F29: votes and removals use the signers of the contract', async () => {
     // Not an operator on Hive anymore
     ['op4', addressOf('op4')],
   ]
-  // The service never polled, and a proposal must not use an old list
-  service.signers = []
+  // A proposal must not use an old list
+  const old = eth.signers.slice(0, 3)
+  service.signers = old
   const start = (change: string) =>
     `ETHHIVE:${change}:${send('op1', `ETHHIVE:start:${change}:0`)}`
   const unknown = start('remove-signer:eve')
   const removal = start('remove-signer:op4')
   await until('the removal signed by us', () => signedByUs(removal))
   assert.equal(get(unknown), undefined)
-  service.signers = []
+  service.signers = old
   const threshold = start('update-threshold:4')
   await until('the threshold signed by us', () => signedByUs(threshold))
   const { args, msgHash, signatures } = get(removal)!
