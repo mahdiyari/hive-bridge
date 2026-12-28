@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  addProposal,
   addWrap,
   EthMock,
   HiveMock,
@@ -22,8 +23,6 @@ startListening()
 const { operators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')
 addedChainServices.ETHHIVE.start()
-const { governance } = await import('@/governance/Governance')
-const { Proposal } = await import('@/governance/Proposal')
 
 const receive = (type: string, data: any) =>
   (p2pNetwork as any).handleMessage(
@@ -35,10 +34,7 @@ test('F2: malformed messages do not stop the node', async (t) => {
   await until('operators', () => operators.size === 2)
   const wrap = await addWrap('aa')
   const { msgHash } = wrap
-  const time = Math.floor(Date.now() / 1000) * 1000
-  const proposal = new Proposal('ETHHIVE', 'pause', time, 5, 'null')
-  await (proposal as any).build?.()
-  governance.proposals.set(proposal.proposalKey, proposal)
+  const proposal = await addProposal('ETHHIVE', 'pause', 'null')
 
   for (const operator of ['x', 'op1']) {
     for (const signature of [
@@ -54,7 +50,7 @@ test('F2: malformed messages do not stop the node', async (t) => {
         signatures: [signature],
       })
       await receive('GOVERNANCE', {
-        proposalKey: proposal.proposalKey,
+        proposalKey: proposal.start.proposalKey,
         operator,
         signature,
       })

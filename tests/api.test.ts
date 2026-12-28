@@ -7,6 +7,7 @@ import express from 'express'
 import { wrappedHive } from '@/blockchain/ethereum/contract'
 import {
   addPayout,
+  addProposal,
   addWrap,
   EthMock,
   HiveMock,
@@ -31,8 +32,6 @@ const { addedChainServices } = await import('@/blockchain')
 const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { peers } = await import('@/network/Peers')
 const { pendingUnwraps } = await import('@/core/Unwraps')
-const { governance } = await import('@/governance/Governance')
-const { Proposal } = await import('@/governance/Proposal')
 const { logger } = await import('@/utils/logger')
 await until('operators', () => operators.size === 2)
 
@@ -209,24 +208,17 @@ test('the fields which others read are still there', async () => {
 })
 
 test('a proposal has the threshold of its chain and plain signatures', async () => {
-  // The time of a block is in whole seconds
-  const time = Math.floor(Date.now() / 1000) * 1000
-  const pause = new Proposal('ETHHIVE', 'pause', time, 5, 'null')
-  // The contracts need as many for a higher one as it asks for
-  const [lower, higher] = ['1', '3'].map(
-    (target) => new Proposal('ETHHIVE', 'update-threshold', time, 5, target)
-  )
-  const update = new Proposal('HIVE', 'add-signer', time, 5, 'alice')
-  await pause.build()
+  const pause = await addProposal('ETHHIVE', 'pause', 'null')
   const signers = eth.signers
   eth.signers = ['op1', 'op2', 'op3'].map((name) => [name, ethers.ZeroAddress])
-  await lower.build()
-  await higher.build()
+  // The contracts need as many for a higher one as it asks for
+  await addProposal('ETHHIVE', 'update-threshold', '1')
+  await addProposal('ETHHIVE', 'update-threshold', '3')
   eth.signers = signers
+  await addProposal('HIVE', 'add-signer', 'alice')
   await (addedChainServices.ETHHIVE as any).readState()
-  const signature = ethKey.sign(pause.msgHash!).serialized
+  const signature = ethKey.sign(pause.msgHash).serialized
   await pause.vote('op1', signature)
-  for (const p of [pause, lower, higher, update]) governance.proposals.set(p.proposalKey, p)
   assert.deepEqual(
     (await get('/proposals')).map((p: any) => [
       p.chain,

@@ -1,12 +1,12 @@
 import { ChainService } from '@/types/chain.types'
 import { ContractArgs } from '@/types/governance.types'
-import { InvalidProposal, parseThreshold, Proposal } from './Proposal'
+import { InvalidProposal, parseThreshold, Start } from './Proposal'
 import { getPublicActiveKeys, isHiveUsername } from '@/utils/hive.utils'
 
 /** @throws InvalidProposal or RPC errors */
 export const getContractArgs = async (
   chain: ChainService,
-  { method, target }: Proposal
+  { method, target }: Start
 ): Promise<ContractArgs> => {
   switch (method) {
     case 'add-signer':
@@ -30,6 +30,9 @@ export const getContractArgs = async (
       return [threshold]
     case 'pause':
     case 'unpause':
+      if (target !== 'null') {
+        throw new InvalidProposal('target must be "null" for pause and unpause')
+      }
       // Also a pause during a pause, because it stops the older votes for the end. And
       // signatures for an end without a pause are useless after the next pause starts
       return []

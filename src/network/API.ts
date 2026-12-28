@@ -220,14 +220,9 @@ export const API = (app: Express) => {
 
   app.get('/proposals', (_req, res) => {
     const result = [...governance.proposals.values()].map((proposal) => ({
-      proposalKey: proposal.proposalKey,
-      chain: proposal.chain,
-      method: proposal.method,
-      target: proposal.target,
+      ...proposal.start,
       // With createdAt / 1000 and the signatures this is what the contract needs
       args: proposal.args,
-      blockNum: proposal.blockNum,
-      createdAt: proposal.createdAt,
       votes_collected: proposal.signatures.size,
       votes_required: proposal.requiredVotes,
       signatures: Object.fromEntries(

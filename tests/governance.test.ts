@@ -280,7 +280,7 @@ test('only a proposal which is newer than the last executed one is signed', asyn
       .map((other) => start(other, 7 * MINUTE))
     const all = [older, executed, ...others]
     await until('all signed by us', () => all.every(signedByUs))
-    eth.views[view] = get(executed)!.createdAt / 1000
+    eth.views[view] = get(executed)!.start.createdAt / 1000
     const areDone = () => Promise.all(all.map((key) => get(key)!.isDone()))
     assert.deepEqual(await areDone(), [true, true, false, false])
     restart()

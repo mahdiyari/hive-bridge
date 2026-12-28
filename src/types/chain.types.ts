@@ -36,7 +36,7 @@ export interface ChainService {
    * Start time in ms of the last executed one about the same signer, threshold or pause.
    * The contract refuses it and older ones
    */
-  getLastProposal(method: Method, args: ContractArgs): Promise<number>
+  getLastProposal(method: Method, target: string): Promise<number>
   /** As of the last poll */
   getSigners(): Promise<[username: string, address: string][]>
   /** Asks now, because a proposal which was rejected by an old list stays rejected */

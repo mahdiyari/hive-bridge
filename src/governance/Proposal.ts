@@ -7,14 +7,16 @@ import {
   ProposalKey,
 } from '@/types/governance.types'
 import {
+  Account,
   broadcast,
   buildAccountUpdate,
   getAccount,
   getTreasury,
+  hiveTime,
   isHiveUsername,
 } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
-import { Transaction } from 'hive-tx'
+import { PrivateKey, Transaction } from 'hive-tx'
 import { getContractArgs } from './contractArgs'
 import { getHiveSigners, hiveMultisigThreshold } from '@/network/Operators'
 import { SignatureResult, Signatures } from '@/core/Signatures'
@@ -24,89 +26,95 @@ const treasury = config.hive.treasury
 /** The request itself is wrong, so don't try again */
 export class InvalidProposal extends Error {}
 
-export class Proposal {
-  private static readonly PROPOSAL_EXPIRY_DAYS = 1
+const LIFETIME = 24 * 60 * 60 * 1000 // 1 day in ms, the same as in the contract
+
+/** A proposal and the votes for it are valid for a day after its start */
+export const isExpired = (startedAt: number) =>
+  Date.now() - startedAt > LIFETIME
+
+/** What the memo of the start says, and its block */
+export interface Start {
+  proposalKey: ProposalKey
   chain: ChainSymbolKey
   method: Method
   target: string
   blockNum: number
+  /** Time of the block in ms */
   createdAt: number
-  signatures = new Signatures()
+}
+
+export class Proposal {
+  readonly signatures = new Signatures()
   /** What the operators sign - the transaction on Hive or the hash on other chains */
   trx?: Transaction
   msgHash?: string
   /** Empty on Hive */
   args: ContractArgs = []
-  proposalKey: ProposalKey
 
-  constructor(
-    chain: ChainSymbolKey,
-    method: Method,
-    timestamp: number,
-    blockNum: number,
-    target: string
-  ) {
-    this.chain = chain
-    this.method = method
-    this.target = target
-    this.blockNum = blockNum
-    this.createdAt = timestamp
-    this.proposalKey = `${chain}:${method}:${target}:${blockNum}`
-  }
+  constructor(readonly start: Start) {}
 
   /**
    * Build what will be signed
    * @throws InvalidProposal or RPC errors, which should be retried
    */
   async build() {
-    if (this.chain === 'HIVE') {
+    const { chain, method, createdAt } = this.start
+    if (chain === 'HIVE') {
       this.trx = await this.buildTransaction()
     } else {
-      const service = addedChainServices[this.chain]
-      this.args = await getContractArgs(service, this)
-      this.msgHash = service.hashProposal(
-        this.method,
-        this.createdAt,
-        this.args
-      )
+      const service = addedChainServices[chain]
+      this.args = await getContractArgs(service, this.start)
+      this.msgHash = service.hashProposal(method, createdAt, this.args)
     }
   }
 
   /** Who can vote now */
   async getSigners() {
-    return this.chain === 'HIVE'
+    const { chain } = this.start
+    return chain === 'HIVE'
       ? getHiveSigners()
-      : addedChainServices[this.chain].getSigners()
+      : addedChainServices[chain].getSigners()
+  }
+
+  /** Our vote */
+  async sign() {
+    const { chain } = this.start
+    return chain === 'HIVE'
+      ? PrivateKey.from(config.hive.operator.activeKey!)
+          .sign(this.trx!.digest().digest)
+          .customToString()
+      : addedChainServices[chain].signMsgHash(this.msgHash!)
   }
 
   /** The transaction replaces all the signers, not only the one of this proposal */
   private async buildTransaction() {
+    const { proposalKey, method, target, blockNum } = this.start
     const account = await getTreasury()
     // Every operator must start from the same signers
-    if (this.isOutdated(account.last_account_update)) {
+    if (this.isOutdated(account)) {
       throw new InvalidProposal('already executed or the signers have changed')
     }
     const { active } = account
-    const isSigner = active.account_auths.some(([name]) => name === this.target)
-    if (this.method === 'add-signer') {
+    const isSigner = active.account_auths.some(([name]) => name === target)
+    if (method === 'add-signer') {
       if (isSigner) {
-        throw new InvalidProposal(`${this.target} is already a signer`)
+        throw new InvalidProposal(`${target} is already a signer`)
       }
-      if (!isHiveUsername(this.target) || !(await getAccount(this.target))) {
-        throw new InvalidProposal(`account ${this.target} doesn't exist`)
+      if (!isHiveUsername(target) || !(await getAccount(target))) {
+        throw new InvalidProposal(`account ${target} doesn't exist`)
       }
-      active.account_auths.push([this.target, 1])
-    } else if (this.method === 'remove-signer') {
+      active.account_auths.push([target, 1])
+    } else if (method === 'remove-signer') {
       if (!isSigner) {
-        throw new InvalidProposal(`${this.target} is not a signer`)
+        throw new InvalidProposal(`${target} is not a signer`)
       }
       active.account_auths = active.account_auths.filter(
-        ([name]) => name !== this.target
+        ([name]) => name !== target
       )
-    } else if (this.method === 'update-threshold') {
-      active.weight_threshold = parseThreshold(this.target)
+    } else if (method === 'update-threshold') {
+      active.weight_threshold = parseThreshold(target)
     } else {
-      throw new InvalidProposal(`${this.method} is not supported on Hive`)
+      throw new InvalidProposal(`${method} is not supported on Hive`)
     }
     const sumWeights = active.account_auths.reduce((sum, [, w]) => sum + w, 0)
     if (active.weight_threshold > sumWeights) {
@@ -114,74 +122,64 @@ export class Proposal {
         `threshold ${active.weight_threshold} is more than the ${sumWeights} signers`
       )
     }
+    const names = active.account_auths.map(([name]) => name).join(', ')
     logger.info(
-      `${
-        this.proposalKey
-      } sets the signers of ${treasury} to ${active.account_auths
-        .map(([name]) => name)
-        .join(', ')} with threshold ${active.weight_threshold}`
+      `${proposalKey} sets the signers of ${treasury} to ${names} with threshold ${active.weight_threshold}`
     )
-    return buildAccountUpdate(treasury, active, account.memo_key, this.blockNum)
+    return buildAccountUpdate(treasury, active, account.memo_key, blockNum)
   }
 
   /** Verify the vote and add it - throws on RPC errors */
   async vote(operator: string, signature: string): Promise<SignatureResult> {
-    const { chain, msgHash, trx, signatures } = this
-    if (chain !== 'HIVE') {
-      // The contract doesn't count it, because the others must be enough without them
-      if (this.method === 'remove-signer' && operator === this.target) {
-        return 'ignored'
-      }
-      const service = addedChainServices[chain]
-      return msgHash
-        ? signatures.addForChain(service, msgHash, operator, signature)
-        : 'ignored'
+    const { start, msgHash, trx, signatures } = this
+    const { chain, method, target } = start
+    if (chain === 'HIVE') {
+      return signatures.addForHive(trx!.digest().digest, operator, signature)
     }
-    if (!trx) {
+    // The contract doesn't count it, because the others must be enough without them
+    if (method === 'remove-signer' && operator === target) {
       return 'ignored'
     }
-    const { digest } = trx.digest()
-    return signatures.addForHive(digest, operator, signature)
-  }
-
-  isExpired(): boolean {
-    return (
-      Date.now() - this.createdAt >
-      Proposal.PROPOSAL_EXPIRY_DAYS * 24 * 60 * 60 * 1000
-    )
+    const service = addedChainServices[chain]
+    return signatures.addForChain(service, msgHash!, operator, signature)
   }
 
   get requiredVotes() {
-    if (this.method === 'pause') {
-      return 1
-    }
-    if (this.chain === 'HIVE') {
+    const { chain, method, target } = this.start
+    if (chain === 'HIVE') {
       return hiveMultisigThreshold
     }
-    const { multisigThreshold } = addedChainServices[this.chain]
-    // The contract wants as many for a higher threshold as it asks for
-    return this.method === 'update-threshold'
-      ? Math.max(multisigThreshold, Number(this.target))
+    // The same rules as in the contract
+    if (method === 'pause') {
+      return 1
+    }
+    const { multisigThreshold } = addedChainServices[chain]
+    // A higher threshold needs as many as it asks for
+    return method === 'update-threshold'
+      ? Math.max(multisigThreshold, Number(target))
       : multisigThreshold
   }
 
-  /** Executed or can't be executed anymore - throws on RPC errors */
+  /** Executed, too old, or based on an old treasury - throws on RPC errors */
   async isDone(): Promise<boolean> {
-    if (this.chain === 'HIVE') {
-      return this.isOutdated((await getTreasury()).last_account_update)
+    const { chain, method, target, createdAt } = this.start
+    if (isExpired(createdAt)) {
+      return true
     }
-    const service = addedChainServices[this.chain]
-    const last = await service.getLastProposal(this.method, this.args)
-    return last >= this.createdAt
+    if (chain === 'HIVE') {
+      return this.isOutdated(await getTreasury())
+    }
+    const service = addedChainServices[chain]
+    return (await service.getLastProposal(method, target)) >= createdAt
   }
 
   /**
-   * A new treasury update after the start means that this proposal is executed, or it
+   * An update of the treasury after the start means that this proposal is executed, or it
    * is based on old signers and would undo the update.
    * Hive sets last_account_update to the time of the block before the update
    */
-  private isOutdated(lastAccountUpdate: string) {
-    return new Date(lastAccountUpdate + '.000Z').getTime() >= this.createdAt
+  private isOutdated({ last_account_update }: Account) {
+    return hiveTime(last_account_update) >= this.start.createdAt
   }
 
   /** Send the change of the treasury - throws if the nodes refuse it */

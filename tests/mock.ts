@@ -5,6 +5,7 @@ import { ethers } from 'ethers'
 import { PrivateKey, Signature, Transaction } from 'hive-tx'
 import { wrappedHive } from '@/blockchain/ethereum/contract'
 import { config } from '@/core/config'
+import { ChainSymbolKey, Method } from '@/types/governance.types'
 import { TransferBody } from '@/types/hive.types'
 
 /** Local stand-ins for Hive and Ethereum RPC nodes - tests never reach the internet */
@@ -452,6 +453,25 @@ export const addWrap = async (trxId: string, timestamp = Date.now()) => {
   const wrap = new Wrap(ETHHIVE, address, 10_000, deposit as TransferBody)
   pendingWraps.addWrap(wrap)
   return wrap
+}
+
+/** Start a proposal without a memo and return it */
+export const addProposal = async (
+  chain: ChainSymbolKey,
+  method: Method,
+  target: string
+): Promise<any> => {
+  const { governance } = await import('@/governance/Governance')
+  const blockNum = Math.floor(Date.now() / 3000) - 5
+  return (governance as any).startProposal({
+    proposalKey: `${chain}:${method}:${target}:${blockNum}`,
+    chain,
+    method,
+    target,
+    blockNum,
+    // Newer than its block, so it can follow another one at once. In whole seconds
+    createdAt: Math.floor(Date.now() / 1000) * 1000,
+  })
 }
 
 /** The second valid form of a signature (n - s), which hived and the contract reject */

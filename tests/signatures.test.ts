@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { ethers } from 'ethers'
 import {
   addPayout,
+  addProposal,
   addWrap,
   EthMock,
   highS,
@@ -31,8 +32,6 @@ const { peers } = await import('@/network/Peers')
 const { pendingWraps } = await import('@/core/Wraps')
 const { pendingUnwraps } = await import('@/core/Unwraps')
 const { addedChainServices } = await import('@/blockchain')
-const { governance } = await import('@/governance/Governance')
-const { Proposal } = await import('@/governance/Proposal')
 await until('operators', () => operators.size === names.length)
 addedChainServices.ETHHIVE.start()
 
@@ -94,22 +93,15 @@ test('F17: only signatures the contract accepts are stored and served', async ()
 })
 
 test('N2: an operator cannot block their own removal with a re-encoded vote', async () => {
-  const proposal = new Proposal(
-    'HIVE',
-    'remove-signer',
-    Date.now(),
-    hive.headBlock - 5,
-    'op8'
-  )
-  await proposal.build()
-  governance.proposals.set(proposal.proposalKey, proposal)
+  const proposal = await addProposal('HIVE', 'remove-signer', 'op8')
+  const { proposalKey } = proposal.start
   for (const name of ['op8', 'op1', 'op2']) {
     const signature = keyOf(name)
-      .sign(proposal.trx!.digest().digest)
+      .sign(proposal.trx.digest().digest)
       .customToString()
     const form = name === 'op8' ? highS(signature) : signature
     receive('GOVERNANCE', {
-      proposalKey: proposal.proposalKey,
+      proposalKey,
       operator: name,
       signature: form,
     })
@@ -119,7 +111,7 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
     () => hive.accounts.bridge4.active.account_auths.length === 7
   )
   sent.length = 0
-  await receive('REQUEST_GOVERNANCE', { proposalKey: proposal.proposalKey })
+  await receive('REQUEST_GOVERNANCE', { proposalKey })
   assert.deepEqual(
     sent.map(({ type, data }) => [type, data.operator]),
     ['op8', 'op1', 'op2'].map((name) => ['GOVERNANCE', name])
@@ -260,17 +252,9 @@ test('two operators with the same key block neither payouts nor treasury changes
     hive.payouts.some(([, , memo]) => memo === `ETH:${id}:0`)
   )
   const { active } = hive.accounts.bridge4
-  const removal = new Proposal(
-    'HIVE',
-    'remove-signer',
-    Date.now(),
-    hive.headBlock - 5,
-    'op7'
-  )
-  await removal.build()
-  governance.proposals.set(removal.proposalKey, removal)
+  const removal = await addProposal('HIVE', 'remove-signer', 'op7')
   for (const [name, key] of Object.entries(keys)) {
-    const { digest } = removal.trx!.digest()
+    const { digest } = removal.trx.digest()
     await removal.vote(name, key.sign(digest).customToString())
   }
   await until('the removal', () => hive.accounts.bridge4.active !== active)

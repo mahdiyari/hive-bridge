@@ -280,12 +280,11 @@ export class EthereumService implements ChainService {
   }
 
   /** Start time in ms of the last executed one about the same signer, threshold or pause */
-  async getLastProposal(method: Method, args: ContractArgs) {
+  async getLastProposal(method: Method, target: string) {
     const { subject } = PROPOSALS[method]
-    const username = args.at(-1) as string
     const key =
       subject === 'signer'
-        ? ethers.id(username)
+        ? ethers.id(target)
         : ethers.encodeBytes32String(subject)
     return Number(await this.read('lastProposal', key)) * 1000
   }

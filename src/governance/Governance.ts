@@ -1,12 +1,11 @@
 import { addedChainServices } from '@/blockchain'
 import { config } from '@/core/config'
+import { messageList } from '@/network/messageList'
 import { operators } from '@/network/Operators'
+import { ChainSymbolKey, Method, ProposalKey } from '@/types/governance.types'
 import { TransferBody } from '@/types/hive.types'
 import { logger } from '@/utils/logger'
-import { PrivateKey } from 'hive-tx'
-import { InvalidProposal, Proposal } from './Proposal'
-import { ChainSymbolKey, Method, ProposalKey } from '@/types/governance.types'
-import { messageList } from '@/network/messageList'
+import { InvalidProposal, isExpired, Proposal, Start } from './Proposal'
 
 const methods: Method[] = [
   'add-signer',
@@ -21,17 +20,14 @@ type ProposalAction = 'start' | 'vote'
 const proposalActions: ProposalAction[] = ['start', 'vote']
 const chains = [...Object.keys(addedChainServices), 'HIVE']
 
-const USERNAME = config.hive.operator.username
-const ACTIVE_KEY = config.hive.operator.activeKey
+const { username: USERNAME, activeKey: ACTIVE_KEY } = config.hive.operator
 
 /** Changes of the signers, the threshold and the pause by the memos of the operators */
 export class Governance {
   /** A Hive change with enough votes waits for this long at most */
   private readonly INTERVAL = 10_000
-  private readonly STALE_ACTION_DAYS = 1
 
   readonly proposals: Map<ProposalKey, Proposal> = new Map()
-  private isOperator = USERNAME && ACTIVE_KEY ? true : false
   /**
    * Handles the memos one by one, because a vote needs the proposal before it, and two of
    * our votes at once would both miss that the other one is in conflict
@@ -52,14 +48,8 @@ export class Governance {
   }
 
   private async handleTransfer(transfer: TransferBody) {
-    // Is sender an operator?
-    if (!operators.get(transfer.from)) {
-      return
-    }
-    if (
-      Date.now() - transfer.timestamp >
-      this.STALE_ACTION_DAYS * 24 * 60 * 60 * 1000
-    ) {
+    // Also a vote, because it is never older than its proposal
+    if (!operators.has(transfer.from) || isExpired(transfer.timestamp)) {
       return
     }
     // "governance:chain:start:method:target:0" - the 0 is not used
@@ -91,12 +81,17 @@ export class Governance {
     const proposalKey: ProposalKey = `${chain}:${method}:${target}:${blockNum}`
     let proposal = this.proposals.get(proposalKey)
     if (action === 'start' && !proposal) {
-      proposal = await this.startProposal(
-        new Proposal(chain, method, transfer.timestamp, blockNum, target)
-      )
+      proposal = await this.startProposal({
+        proposalKey,
+        chain,
+        method,
+        target,
+        blockNum,
+        createdAt: transfer.timestamp,
+      })
     }
     // Starting a proposal is also a vote. Sign only if this is from our operator
-    if (!this.isOperator || USERNAME !== transfer.from) {
+    if (!ACTIVE_KEY || USERNAME !== transfer.from) {
       return
     }
     if (proposal) {
@@ -107,18 +102,12 @@ export class Governance {
   }
 
   /** Returns undefined if the proposal is invalid or done - throws on RPC errors */
-  private async startProposal(proposal: Proposal) {
-    const { chain, method, target, proposalKey } = proposal
+  private async startProposal(start: Start) {
+    const { proposalKey, chain } = start
+    const proposal = new Proposal(start)
     try {
-      if (method === 'pause' || method === 'unpause') {
-        if (target !== 'null') {
-          throw new InvalidProposal(
-            'target must be "null" for pause and unpause'
-          )
-        }
-      }
       await proposal.build()
-      // skip already executed proposals on chains
+      // The one of the treasury checks it when it is built
       if (chain !== 'HIVE' && (await proposal.isDone())) {
         throw new InvalidProposal('it or a newer one is already executed')
       }
@@ -137,61 +126,48 @@ export class Governance {
     return proposal
   }
 
-  private async submitVote(proposal: Proposal, signature: string) {
-    const proposalKey: ProposalKey = proposal.proposalKey
+  /** Sign and share our vote */
+  private async signProposal(proposal: Proposal) {
+    const { proposalKey } = proposal.start
+    const other = await this.findConflict(proposal)
+    if (other) {
+      logger.warning(
+        `Not signing ${proposalKey} because you signed ${other.start.proposalKey}. Vote again after that is executed or a day old`
+      )
+      return
+    }
+    // After the check above: if the other one is executed then this one is outdated
+    if (await proposal.isDone()) {
+      return
+    }
+    const signature = await proposal.sign()
     if ((await proposal.vote(USERNAME!, signature)) !== 'added') {
       logger.warning(
         `Your vote was not counted, already voted, about your own removal or your key is not a signer: ${proposalKey}`
       )
       return
     }
-    messageList.GOVERNANCE({
-      operator: USERNAME!,
-      proposalKey,
-      signature,
-    })
+    messageList.GOVERNANCE({ operator: USERNAME!, proposalKey, signature })
     logger.info(`You voted on proposal:`, proposalKey)
   }
 
-  private async signProposal(proposal: Proposal) {
-    if (!USERNAME || !ACTIVE_KEY) {
+  /**
+   * Two changes of the same old treasury undo each other, and a signed one can be
+   * broadcasted by anyone. If operators sign only one then only one can pass
+   */
+  private async findConflict(proposal: Proposal) {
+    if (proposal.start.chain !== 'HIVE') {
       return
     }
-    // Two proposals with the same old signers undo each other, and a signed one can be
-    // broadcasted by anyone. If operators sign only one then only one can pass
-    const others = [...this.proposals.values()].filter(
-      (p) =>
-        p !== proposal &&
-        p.chain === 'HIVE' &&
-        p.signatures.has(USERNAME) &&
-        !p.isExpired()
-    )
-    for (const other of proposal.chain === 'HIVE' ? others : []) {
-      if (!(await other.isDone())) {
-        logger.warning(
-          `Not signing ${proposal.proposalKey} because you signed ${other.proposalKey}. Vote again after that is executed or a day old`
-        )
-        return
+    for (const other of this.proposals.values()) {
+      if (
+        other !== proposal &&
+        other.start.chain === 'HIVE' &&
+        other.signatures.has(USERNAME!) &&
+        !(await other.isDone())
+      ) {
+        return other
       }
-    }
-    // After the check above: if the other one is executed then this one is outdated
-    if (proposal.isExpired() || (await proposal.isDone())) {
-      return
-    }
-    let signature
-    if (proposal.chain === 'HIVE') {
-      signature =
-        proposal.trx &&
-        PrivateKey.from(ACTIVE_KEY)
-          .sign(proposal.trx.digest().digest)
-          .customToString()
-    } else {
-      signature =
-        proposal.msgHash &&
-        (await addedChainServices[proposal.chain].signMsgHash(proposal.msgHash))
-    }
-    if (signature) {
-      await this.submitVote(proposal, signature)
     }
   }
 
@@ -199,7 +175,7 @@ export class Governance {
     for (const proposal of this.proposals.values()) {
       await this.process(proposal).catch((e) =>
         logger.warning(
-          `Proposal ${proposal.proposalKey} failed (will retry):`,
+          `Proposal ${proposal.start.proposalKey} failed (will retry):`,
           e
         )
       )
@@ -209,8 +185,9 @@ export class Governance {
 
   /** Ask for the missing votes, or broadcast a change of the treasury until it is done */
   private async process(proposal: Proposal) {
-    const { proposalKey, signatures } = proposal
-    if (proposal.isExpired() || (await proposal.isDone())) {
+    const { start, signatures } = proposal
+    const { proposalKey } = start
+    if (await proposal.isDone()) {
       this.proposals.delete(proposalKey)
       this.closed.add(proposalKey)
       logger.info(`Proposal is done or expired: ${proposalKey}`)
@@ -219,7 +196,7 @@ export class Governance {
     signatures.prune(await proposal.getSigners())
     if (signatures.size < proposal.requiredVotes) {
       messageList.REQUEST_GOVERNANCE(proposalKey)
-    } else if (proposal.chain === 'HIVE') {
+    } else if (start.chain === 'HIVE') {
       await proposal.broadcast()
     }
   }

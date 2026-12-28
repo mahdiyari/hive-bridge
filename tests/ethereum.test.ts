@@ -224,7 +224,6 @@ test('without a majority we stop at once and say why', async () => {
 
 test('a proposal is compared with the last one about the same subject', async () => {
   const { service } = await follow(good, good, good)
-  const address = '0x' + 'aB'.repeat(20)
   const signer = ethers.keccak256(ethers.toUtf8Bytes('alice'))
   const text = (hex: string) => '0x' + hex.padEnd(64, '0')
   // The same as in the contract
@@ -239,10 +238,7 @@ test('a proposal is compared with the last one about the same subject', async ()
     (subject, i) => (eth.views[`lastProposal:${subject}`] = i + 1)
   )
   for (const [method, subject] of Object.entries(subjects)) {
-    const last = await service.getLastProposal(
-      method,
-      method === 'add-signer' ? [address, 'alice'] : ['alice']
-    )
+    const last = await service.getLastProposal(method, 'alice')
     assert.equal(last, eth.views[`lastProposal:${subject}`] * 1000)
   }
 })
