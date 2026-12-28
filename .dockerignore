@@ -1,4 +1,5 @@
-.env
+.env*
+.git
 tests_
 node_modules
 ssl

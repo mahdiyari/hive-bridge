@@ -11,6 +11,9 @@ services:
       - "${PORT:-3018}:${PORT:-3018}"
     env_file:
       - .env
+    logging:
+      # Keeps at most 100 MB. The default one has no limit
+      driver: local
     networks:
       - hive-bridge
 networks:

@@ -3,9 +3,13 @@
   "version": "1.0.0-beta.3",
   "description": "hive-bridge",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "tsx watch src/core/index.ts",
     "start": "tsx src/core/index.ts",
+    "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --test-force-exit \"tests/*.test.ts\""
   },
   "dependencies": {
@@ -27,5 +31,5 @@
   },
   "keywords": [],
   "author": "",
-  "license": ""
+  "license": "GPL-3.0"
 }
