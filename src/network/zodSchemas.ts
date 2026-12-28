@@ -50,7 +50,6 @@ const MessageSchema = z.discriminatedUnion('type', [
     type: z.literal('HEARTBEAT'),
     data: z.object({
       operator: username,
-      peerId: z.uuidv4(),
       timestamp: z.int().positive(),
       signature: hiveSignature,
     }),

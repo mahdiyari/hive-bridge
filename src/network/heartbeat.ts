@@ -1,22 +1,21 @@
+import { createHash } from 'node:crypto'
 import { PrivateKey } from 'hive-tx'
 import { isUpToDate } from '@/blockchain'
 import { config } from '@/core/config'
 import { SignatureResult } from '@/core/Signatures'
 import { logger } from '@/utils/logger'
-import { sha256String } from '@/utils/p2p.utils'
 import { verifyHiveSignature } from '@/utils/signature.utils'
 import { operators } from './Operators'
 import { p2pNetwork } from './P2PNetwork'
 
 interface Heartbeat {
   operator: string
-  peerId: string
   timestamp: number
 }
 
 /** What the operator signs - all versions must have the keys in this order */
-const digestOf = ({ operator, peerId, timestamp }: Heartbeat) =>
-  sha256String(JSON.stringify({ operator, peerId, timestamp }))
+const digestOf = ({ operator, timestamp }: Heartbeat) =>
+  createHash('sha256').update(JSON.stringify({ operator, timestamp })).digest()
 
 /** Operators tell the others regularly that they are online and can sign */
 export const startHeartbeat = () => {
@@ -42,11 +41,7 @@ export const startHeartbeat = () => {
     if (!isUpToDate()) {
       return
     }
-    const data = {
-      operator: username,
-      peerId: p2pNetwork.myId,
-      timestamp: Date.now(),
-    }
+    const data = { operator: username, timestamp: Date.now() }
     const signature = key.sign(digestOf(data)).customToString()
     p2pNetwork.sendMessage({
       type: 'HEARTBEAT',

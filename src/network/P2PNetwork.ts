@@ -30,7 +30,7 @@ class P2PNetwork {
   /** Messages received from each connection */
   private readonly messageCount: Map<WebSocket, number> = new Map()
   private readonly port = config.general.port
-  public readonly myId = randomUUID()
+  private readonly myId = randomUUID()
   private handler?: MessageHandler
 
   /** Start the P2P network - it shares the port with the app */

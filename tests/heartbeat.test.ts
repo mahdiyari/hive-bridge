@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mock, test } from 'node:test'
 import { verifyHiveSignature } from '@/utils/signature.utils'
-import { sha256String } from '@/utils/p2p.utils'
 import {
   EthMock,
   HiveMock,
@@ -39,10 +39,10 @@ const receive = (message: any) =>
   (p2pNetwork as any).handleMessage(message, sender.peer)
 
 // All versions must have the keys in this order
-const digestOf = ({ operator, peerId, timestamp }: any) =>
-  sha256String(
-    `{"operator":"${operator}","peerId":"${peerId}","timestamp":${timestamp}}`
-  )
+const digestOf = ({ operator, timestamp }: any) =>
+  createHash('sha256')
+    .update(`{"operator":"${operator}","timestamp":${timestamp}}`)
+    .digest()
 
 test('an operator sends heartbeats only if it can sign and with the key which counts', async () => {
   const op1 = operators.get('op1')!
@@ -80,7 +80,7 @@ test('an operator sends heartbeats only if it can sign and with the key which co
 test('a heartbeat counts once, and only if it is new and signed by the operator', async () => {
   const op2 = operators.get('op2')!
   const heartbeat = (key: string, timestamp: number) => {
-    const data = { operator: 'op2', peerId: 'x', timestamp }
+    const data = { operator: 'op2', timestamp }
     const signature = keyOf(key).sign(digestOf(data)).customToString()
     return {
       type: 'HEARTBEAT',

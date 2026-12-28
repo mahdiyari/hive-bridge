@@ -16,7 +16,7 @@ export const hiveTime = (timestamp: string) => {
  * What the majority of the Hive nodes says - throws if there is no majority
  * @param pick Takes the needed fields from an answer, the nodes can differ in the others
  */
-export const callMajority = <T>(
+const callMajority = <T>(
   method: string,
   params: any[],
   pick: (result: any) => T
