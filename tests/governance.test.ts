@@ -21,7 +21,7 @@ const MINUTE = 60_000
 const crashes = watchRejections()
 speedUp(50)
 const names = ['op1', 'op2', 'op3']
-const hive = new HiveMock(names, 2, ['newop', 'eve', 'third'])
+const hive = new HiveMock(names, 2, ['newop', 'eve', 'third', 'dan', 'fay', 'gus'])
 const eth = new EthMock()
 const addressOf = (name: string) =>
   ethers.computeAddress(new ethers.SigningKey(keyOf(name).key))
@@ -162,11 +162,18 @@ test('F25: two open proposals cannot undo each other', async () => {
 })
 
 test('F26: a threshold which opens or locks the treasury is never signed', async () => {
-  const memos = ['0', '', 'abc', '-1', '1.5', '1e1', '99', ' 0x2'].map(
+  const memos = ['0', '1', '', 'abc', '-1', '1.5', '1e1', '99', ' 0x2'].map(
     (target) => `update-threshold:${target}`
   )
+  // op1 could sign for both of them
+  hive.accounts.dan.active = authority(1, { op1: 1 })
+  hive.accounts.fay.active = authority(1, { op1: 1 }, { fay: 1 })
+  hive.accounts.gus.active = authority(1, {}, { op1: 1 })
   for (const change of [
     ...memos,
+    'add-signer:dan',
+    'add-signer:fay',
+    'add-signer:gus',
     'add-signer:nobody-here',
     'add-signer:' + 'x'.repeat(40),
     'add-signer:op2',
@@ -274,7 +281,7 @@ test('only a proposal which is newer than the last executed one is signed', asyn
   ].map((subject) => `lastProposal:${subject}`)
   const changes = {
     'remove-signer:op2': signer,
-    'update-threshold:1': threshold,
+    'update-threshold:2': threshold,
     'pause:null': pause,
   }
   for (const [change, view] of Object.entries(changes)) {

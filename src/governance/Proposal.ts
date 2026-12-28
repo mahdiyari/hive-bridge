@@ -97,8 +97,22 @@ export class Proposal {
       if (isSigner) {
         throw new InvalidProposal(`${target} is already a signer`)
       }
-      if (!(await getAccount(target))) {
-        throw new InvalidProposal(`account ${target} doesn't exist`)
+      // Someone with another key or account in it could sign for two of the operators
+      const authority = (await getAccount(target))?.active
+      if (
+        authority?.key_auths.length !== 1 ||
+        authority.account_auths.length > 0
+      ) {
+        throw new InvalidProposal(
+          `${target} must have one key as active authority`
+        )
+      }
+      const [[key]] = authority.key_auths
+      // Our list can still have who was removed a minute ago
+      if (getHiveSigners().some(([name, k]) => k === key && name !== target)) {
+        throw new InvalidProposal(
+          `${target} has the same key as another operator`
+        )
       }
       active.account_auths.push([target, 1])
     } else if (method === 'remove-signer') {
@@ -187,10 +201,13 @@ export class Proposal {
   }
 }
 
-/** Hive accepts 0 as threshold, which lets anyone spend, and reads -1 as 4294967295 */
+/**
+ * With 1 every operator could do everything alone, and nodes on mainnet don't start with
+ * such a treasury. Hive also accepts 0, and reads -1 as 4294967295
+ */
 export const parseThreshold = (target: string) => {
   const threshold = Number(target)
-  if (!/^\d+$/.test(target) || threshold < 1 || threshold > 255) {
+  if (!/^\d+$/.test(target) || threshold < 2 || threshold > 255) {
     throw new InvalidProposal(`bad threshold: ${JSON.stringify(target)}`)
   }
   return threshold

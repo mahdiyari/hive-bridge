@@ -212,7 +212,7 @@ test('a proposal has the threshold of its chain and plain signatures', async () 
   const signers = eth.signers
   eth.signers = ['op1', 'op2', 'op3'].map((name) => [name, ethers.ZeroAddress])
   // The contracts need as many for a higher one as it asks for
-  await addProposal('ETHHIVE', 'update-threshold', '1')
+  await addProposal('ETHHIVE', 'update-threshold', '2')
   await addProposal('ETHHIVE', 'update-threshold', '3')
   eth.signers = signers
   await addProposal('HIVE', 'add-signer', 'alice')
@@ -229,7 +229,7 @@ test('a proposal has the threshold of its chain and plain signatures', async () 
     [
       // One operator is enough for a pause
       ['ETHHIVE', 1, [], { op1: signature }],
-      ['ETHHIVE', 2, [1], {}],
+      ['ETHHIVE', 2, [2], {}],
       ['ETHHIVE', 3, [3], {}],
       ['HIVE', 1, [], {}],
     ]
