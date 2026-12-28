@@ -7,18 +7,15 @@ import { TransferBody } from '@/types/hive.types'
 import { logger } from '@/utils/logger'
 import { InvalidProposal, isExpired, Proposal, Start } from './Proposal'
 
-const methods: Method[] = [
-  'add-signer',
-  'remove-signer',
-  'update-threshold',
-  'pause',
-  'unpause',
-]
-
-type ProposalAction = 'start' | 'vote'
-
-const proposalActions: ProposalAction[] = ['start', 'vote']
-const chains = [...Object.keys(addedChainServices), 'HIVE']
+/**
+ * The number is the block of the start transfer, or 0 in the start itself, e.g.
+ * governance:HIVE:start:add-signer:mahdiyari:0
+ * governance:ETHHIVE:vote:add-signer:mahdiyari:50000000
+ */
+const MEMO = new RegExp(
+  `^governance:(HIVE|${Object.keys(addedChainServices).join('|')}):(start|vote)` +
+    ':(add-signer|remove-signer|update-threshold|pause|unpause):([^:]*):(\\d+)$'
+)
 
 const { username: USERNAME, activeKey: ACTIVE_KEY } = config.hive.operator
 
@@ -52,35 +49,22 @@ export class Governance {
     if (!operators.has(transfer.from) || isExpired(transfer.timestamp)) {
       return
     }
-    // "governance:chain:start:method:target:0" - the 0 is not used
-    // "governance:chain:vote:method:target:blockNum" - blockNum of the start transfer
-    // e.g. "governance:HIVE:start:add-signer:mahdiyari:0"
-    // e.g. "governance:ETHHIVE:vote:add-signer:mahdiyari:50000000"
-    const memoParts = transfer.memo.split(':')
-    if (memoParts.length !== 6 || memoParts[0] !== 'governance') {
+    const parts = transfer.memo.match(MEMO)
+    if (!parts) {
       return
     }
-    const chain = memoParts[1] as ChainSymbolKey
-    const action = memoParts[2] as ProposalAction
-    const method = memoParts[3] as Method
-    const target = memoParts[4]
-    const blockNum =
-      action === 'start' ? transfer.blockNum : Number(memoParts[5])
-    if (
-      !chains.includes(chain) ||
-      !proposalActions.includes(action) ||
-      !methods.includes(method) ||
-      isNaN(blockNum)
-    ) {
-      return
-    }
+    const chain = parts[1] as ChainSymbolKey
+    const isStart = parts[2] === 'start'
+    const method = parts[3] as Method
+    const target = parts[4]
+    const blockNum = isStart ? transfer.blockNum : Number(parts[5])
     // Otherwise the pause of an old contract would also be signed for the new one
     if (chain !== 'HIVE' && blockNum < addedChainServices[chain].genesis) {
       return
     }
     const proposalKey: ProposalKey = `${chain}:${method}:${target}:${blockNum}`
     let proposal = this.proposals.get(proposalKey)
-    if (action === 'start' && !proposal) {
+    if (isStart && !proposal) {
       proposal = await this.startProposal({
         proposalKey,
         chain,
