@@ -306,7 +306,7 @@ test('a deposit is offered until an hour before its end', async () => {
   // know if they are claimed
   const lines = warning.mock.calls
     .map(({ arguments: [line] }) => String(line))
-    .filter((line) => line.includes('is not claimed yet'))
+    .filter((line) => line.includes('we saw no claim yet'))
   const count = ({ trx_id }: any) =>
     lines.filter((line) => line.includes(trx_id)).length
   assert.deepEqual([oldest, old, late].map(count), [1, 1, 1])
@@ -317,7 +317,18 @@ test('a deposit is offered until an hour before its end', async () => {
     [
       `Deposit ${
         late.trx_id
-      }:0 of 26.000 HIVE from alice to ${ADDRESS} is not claimed yet and ends at ${end.toISOString()}. To pay it back after that, see the README`,
+      }:0 of 26.000 HIVE from alice to ${ADDRESS} ends at ${end.toISOString()}, and we saw no claim yet. Before you pay it back, check hasMinted after the end, see the README`,
     ]
   )
+})
+
+test('a claimed deposit gives no line for a refund, also if it is expired', async (t) => {
+  const deposit = { trxId: 'claimed', opInTrx: 0, from: 'alice', timestamp: 0 }
+  const wrap = new Wrap(ETHHIVE, ADDRESS, 10_000, deposit as any)
+  t.mock.method(ETHHIVE, 'hasMinted', async () => true)
+  pendingWraps.getAllPendingWraps().set(wrap.msgHash, wrap)
+  await (pendingWraps as any).process(wrap)
+  assert.equal(pendingWraps.getWrapByHash(wrap.msgHash), undefined)
+  const lines = warning.mock.calls.map(({ arguments: [line] }) => String(line))
+  assert.ok(!lines.some((line) => line.includes('Deposit claimed:0')))
 })

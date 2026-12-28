@@ -37,9 +37,9 @@ One operator is enough, and it stops all claims, burns and transfers. There are 
 1. From your operator account send 0.001 HIVE to `bridge4` twice, with these memos, not encrypted:
    - `governance:ETHHIVE:start:pause:null:0`
    - `governance:ETHHBD:start:pause:null:0`
-2. Some seconds later `/proposals` of your node has both. Copy `createdAt` and your signature from `signatures`.
+2. Some seconds later `/proposals` of your node has both. If there are several for one contract, take the newest `createdAt`. Copy `createdAt` and your signature from `signatures`.
 3. Open the contract on Etherscan (the addresses are in `/config`), then Contract, Write Contract, `pause`. `startedAt` is `createdAt` without the last three zeros, and `signatures` is `["0x..."]`. Any wallet with some ETH can send it. If it is refused with `InvalidProposalTime`, wait 15 seconds and try again.
-4. Check that `paused` in Read Contract says true, on both contracts.
+4. Check that both transactions succeeded, and that `paused` in Read Contract says true on both contracts. During a pause `paused` is already true and proves nothing, so then only the transactions count.
 
 If there is a new danger during a pause, do the same again at once: it stops the older votes for the end. What to do after that is in the [README of the contract](https://github.com/mahdiyari/hive-bridge-eth).
 
@@ -69,7 +69,7 @@ A running node pays a burn however old it is. A node which starts doesn't pay th
 
 ### Paying a deposit back by hand:
 
-A deposit can be claimed until its `deadline` in `/pending-hive-wraps`, 30 days after its block on Hive. The nodes offer it until an hour before that, and then they log what is needed here (`is not claimed yet`). Never pay it back earlier, because its signatures are public. After the deadline the contract refuses every claim, also after a pause. So a deposit whose deadline ends in a long pause is paid back like this, and nobody has to end the pause for it.
+A deposit can be claimed until its `deadline` in `/pending-hive-wraps`, 30 days after its block on Hive. The nodes offer it until an hour before that, and then they log what is needed here (`we saw no claim yet`). The deposit can be claimed all the same, so never skip step 2. Never pay it back before the deadline, because its signatures are public. After the deadline the contract refuses every claim, also after a pause. So a deposit whose deadline ends in a long pause is paid back like this, and nobody has to end the pause for it.
 
 1. Wait until a day after the deadline. If Ethereum has problems, also wait until its newest finalized block is from after the deadline.
 2. Look up `hasMinted` with the transaction (in lowercase) and the position of the transfer in it (0 for the first operation), on the contract of this token. If the contract was replaced since the deposit, look it up on the old one too. If one of them says true, the deposit is claimed. The contract of the other token, a wrong transaction and a wrong position say false too, so check all three again.
