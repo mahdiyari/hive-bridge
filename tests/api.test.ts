@@ -32,6 +32,7 @@ const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { peers } = await import('@/network/Peers')
 const { pendingUnwraps } = await import('@/core/Unwraps')
 const { logger } = await import('@/utils/logger')
+const { timeUntil } = await import('@/utils/time.utils')
 await startOperators()
 
 const app = express()
@@ -125,6 +126,24 @@ test('healthy only when wraps and payouts can work', async (t) => {
   assert.equal(await health(), 'UNKNOWN')
   // Peers use it to see if we are public
   assert.equal((await get('/status')).status, 'OK')
+})
+
+test('the remaining time is rounded and written for people', () => {
+  const times: [seconds: number, text: string][] = [
+    [30 * 86_400, 'in 30 days'],
+    [86_400, 'in 1 day'],
+    [86_399, 'in 24 hours'],
+    [5400, 'in 2 hours'],
+    [90, 'in 2 minutes'],
+    [30, 'in 30 seconds'],
+    [0, 'expired'],
+    [-86_400, 'expired'],
+  ]
+  for (const [seconds, text] of times) {
+    // Some milliseconds more, because the clock goes on
+    const time = Date.now() + seconds * 1000 + (seconds > 0 ? 50 : 0)
+    assert.equal(timeUntil(time), text)
+  }
 })
 
 test('a bad request is answered with JSON and only our own errors are logged', async (t) => {

@@ -1,29 +1,19 @@
-/** Sleep for time (ms) */
-export const sleep = (time: number): Promise<void> => {
-  return new Promise((resolve, _reject) => {
-    setTimeout(() => {
-      resolve()
-    }, time)
-  })
-}
+export const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/**
- * Get the remaining time until something expires in user-friendly format
- * @param expiry expiration time in ms
- * @returns The time remaining till expiration
- */
-export const timeUntil = (expiry: number) => {
-  const ms = new Date(expiry).getTime() - Date.now()
-  if (ms <= 0) return 'expired'
-  const s = ms / 1000
-  const m = s / 60
-  const h = m / 60
-  const d = h / 24
-  return d >= 1
-    ? `in ${Math.round(d)} day${d >= 1.5 ? 's' : ''}`
-    : h >= 1
-    ? `in ${Math.round(h)} hour${h >= 1.5 ? 's' : ''}`
-    : m >= 1
-    ? `in ${Math.round(m)} minute${m >= 1.5 ? 's' : ''}`
-    : `in ${Math.round(s)} second${s >= 1.5 ? 's' : ''}`
+const UNITS = [
+  ['day', 86_400],
+  ['hour', 3600],
+  ['minute', 60],
+  ['second', 1],
+] as const
+const relativeTime = new Intl.RelativeTimeFormat('en')
+
+/** For users, e.g. "in 3 days" or "expired" */
+export const timeUntil = (time: number) => {
+  const seconds = (time - Date.now()) / 1000
+  const unit = UNITS.find(([, size]) => seconds >= size)
+  return unit
+    ? relativeTime.format(Math.round(seconds / unit[1]), unit[0])
+    : 'expired'
 }
