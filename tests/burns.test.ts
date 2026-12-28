@@ -33,8 +33,8 @@ const burn = (n: number, username: string | null, amount = 5000n) => {
 }
 const recipients = () =>
   [...pendingUnwraps.burns.values()]
-    .filter(({ unwrap }) => unwrap)
-    .map(({ unwrap }) => (unwrap!.trx.transaction as any).operations[0][1].to)
+    .filter(({ payout }) => payout)
+    .map(({ payout }) => (payout!.trx.transaction as any).operations[0][1].to)
     .sort()
 
 test('F3, F12: bad burns and RPC errors neither stop polling nor lose other burns', async () => {
@@ -73,7 +73,7 @@ test('a burn which is too old is not paid', async () => {
   const statusOf = async (days: number) => {
     const burn = await addPayout(txHash(days), 'alice')
     ;(burn as any).time = Date.now() - days * DAY
-    burn.unwrap = undefined
+    burn.payout = undefined
     await (pendingUnwraps as any).process(burn)
     return burn.status
   }

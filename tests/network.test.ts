@@ -132,20 +132,20 @@ afterEach(removeAll)
 
 /** A pending payout and how to sign it */
 const pendingPayout = async (name: string) => {
-  const unwrap = (await addPayout(txHash(name), 'op1')).unwrap!
-  const sign = (key: string) => keyOf(key).sign(unwrap.digest).customToString()
+  const payout = (await addPayout(txHash(name), 'op1')).payout!
+  const sign = (key: string) => keyOf(key).sign(payout.digest).customToString()
   /** @param signed Operators and their signatures */
   const message = (signed: [string, string][], isPrivate = false) => ({
     type: 'HIVE_SIGNATURES',
     data: {
-      key: unwrap.key,
+      key: payout.key,
       operators: signed.map(([operator]) => operator),
       signatures: signed.map(([, signature]) => signature),
     },
     private: isPrivate,
   })
-  const signedBy = () => unwrap.signatures.operators
-  return { unwrap, sign, message, signedBy }
+  const signedBy = () => payout.signatures.operators
+  return { payout, sign, message, signedBy }
 }
 const signaturesIn = (messages: any[]) =>
   messages.filter((m) => m.type === 'HIVE_SIGNATURES')
@@ -402,8 +402,8 @@ test('a bad signature does not hide the others of a message', async (t) => {
 
 test('a signature which was not checked is not repeated', async () => {
   const [sender, other] = [await connect(), await connect()]
-  const { unwrap, sign, message, signedBy } = await pendingPayout('unchecked')
-  unwrap.addSignature('op1', sign('op1'))
+  const { payout, sign, message, signedBy } = await pendingPayout('unchecked')
+  payout.addSignature('op1', sign('op1'))
   const signed = message([
     ['op1', sign('evil')],
     ['op2', sign('op2')],
@@ -485,13 +485,13 @@ test('a message which is too big closes the link', async () => {
 
 test('a request is answered only to who asked', async () => {
   const [asking, other] = [await connect(), await connect()]
-  const { unwrap, sign, message } = await pendingPayout('request')
+  const { payout, sign, message } = await pendingPayout('request')
   const signature = sign('op1')
-  unwrap.addSignature('op1', signature)
+  payout.addSignature('op1', signature)
   asking.ws.send(
     encode({
       type: 'REQUEST_HIVE_SIGNATURES',
-      data: { key: unwrap.key },
+      data: { key: payout.key },
       private: true,
     })
   )

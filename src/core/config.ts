@@ -65,7 +65,7 @@ export const config = {
       activeKey: getEnv('ACTIVE_KEY'),
     },
     transaction: {
-      // Transaction expiration for unwraps (max currently 24 hours)
+      // Transaction expiration for payouts (max currently 24 hours)
       expirationMs: 86_300_000,
     },
   },

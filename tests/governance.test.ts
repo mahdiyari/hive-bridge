@@ -837,8 +837,8 @@ test('payouts leave the resource credits to a change of the signers', async () =
   await sign(key, 'op2', 'op3')
   await until('it needs credits', () => get(key).needsCredits)
   for (const name of ['op2', 'op3']) {
-    const signature = keyOf(name).sign(burn.unwrap!.digest).customToString()
-    burn.unwrap!.addSignature(name, signature)
+    const signature = keyOf(name).sign(burn.payout!.digest).customToString()
+    burn.payout!.addSignature(name, signature)
   }
   const pay = () => (pendingUnwraps as any).process(burn)
   await pay()

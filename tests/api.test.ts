@@ -304,7 +304,7 @@ test('a burn has everything to pay it by hand, and why it is not paid', async ()
   assert.deepEqual(answer, {
     id: `${id}:0`,
     trxHash: id,
-    txId: burn.unwrap!.txId,
+    txId: burn.payout!.txId,
     to: 'alice',
     amount: '1.000 HIVE',
     memo: `ETH:${id}:0`,
@@ -320,8 +320,8 @@ test('a burn has everything to pay it by hand, and why it is not paid', async ()
     [unpayable.id, unpayable.status],
     [`${txHash(3)}:0`, 'no such Hive account, pay by hand']
   )
-  const signature = keyOf('op1').sign(burn.unwrap!.digest).customToString()
-  burn.unwrap!.addSignature('op1', signature)
+  const signature = keyOf('op1').sign(burn.payout!.digest).customToString()
+  burn.payout!.addSignature('op1', signature)
   assert.equal((await read())[0].ready_to_broadcast, true)
   // Hive doesn't accept it anymore
   travel(24 * HOUR)

@@ -193,22 +193,22 @@ export const API = (app: Express) => {
       (a, b) => a.time - b.time
     )
     res.json(
-      paginate(req, res, burns).map(({ unwrap, ...burn }) => ({
-        id: unwrap?.key ?? burn.id,
+      paginate(req, res, burns).map(({ payout, ...burn }) => ({
+        id: payout?.key ?? burn.id,
         trxHash: burn.trx,
-        txId: unwrap?.txId,
+        txId: payout?.txId,
         to: burn.to,
         amount: burn.amount,
         memo: burn.memo,
         burn_time: burn.time,
         status: burn.status,
-        operators: unwrap?.signatures.operators ?? [],
-        signatures: unwrap?.signatures.size ?? 0,
+        operators: payout?.signatures.operators ?? [],
+        signatures: payout?.signatures.size ?? 0,
         required_signatures: hiveMultisigThreshold,
         ready_to_broadcast:
-          !!unwrap &&
-          unwrap.signatures.size >= hiveMultisigThreshold &&
-          !unwrap.isExpired(),
+          !!payout &&
+          payout.signatures.size >= hiveMultisigThreshold &&
+          !payout.isExpired(),
       }))
     )
   })

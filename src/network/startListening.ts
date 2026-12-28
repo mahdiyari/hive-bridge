@@ -26,21 +26,21 @@ export const startListening = () => {
       )
     } else if (type === 'HIVE_SIGNATURES') {
       const { key, operators, signatures } = message.data
-      const unwrap = pendingUnwraps.getUnwrap(key)
-      if (unwrap) {
+      const payout = pendingUnwraps.getPayout(key)
+      if (payout) {
         await addSignatures(
           message,
           sender,
           operators,
           signatures,
-          (operator, signature) => unwrap.addSignature(operator, signature)
+          (operator, signature) => payout.addSignature(operator, signature)
         )
       }
     } else if (type === 'REQUEST_HIVE_SIGNATURES') {
       const { key } = message.data
-      const unwrap = pendingUnwraps.getUnwrap(key)
-      if (unwrap) {
-        messageList.HIVE_SIGNATURES(key, unwrap.signatures, sender.ws)
+      const payout = pendingUnwraps.getPayout(key)
+      if (payout) {
+        messageList.HIVE_SIGNATURES(key, payout.signatures, sender.ws)
       }
     } else if (type === 'REQUEST_WRAP_SIGNATURES') {
       const { msgHash } = message.data

@@ -10,11 +10,11 @@ const send = (message: Message, ws?: WebSocket) =>
 
 /** Messages about the signatures of the operators */
 export const messageList = {
-  /** Ask for signatures for an unwrap */
+  /** Ask for signatures for a payout */
   REQUEST_HIVE_SIGNATURES: (key: string) =>
     send({ type: 'REQUEST_HIVE_SIGNATURES', data: { key }, private: true }),
 
-  /** Share the signatures of an unwrap with one or all peers */
+  /** Share the signatures of a payout with one or all peers */
   HIVE_SIGNATURES: (
     key: string,
     { operators, list, size }: Signatures,

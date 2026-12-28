@@ -47,7 +47,7 @@ const receive = (type: string, data: any) =>
   )
 
 test('F17: a re-encoded Hive signature does not block the payout', async () => {
-  const { key, digest } = (await addPayout(txHash('f17'), 'alice')).unwrap!
+  const { key, digest } = (await addPayout(txHash('f17'), 'alice')).payout!
   for (const name of names.slice(0, 3)) {
     const signature = keyOf(name).sign(digest).customToString()
     // The attacker is first
@@ -125,7 +125,7 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
 })
 
 test('F4: signatures of unknown operators cost no CPU', async () => {
-  const { key, digest } = (await addPayout(txHash('f4'), 'alice')).unwrap!
+  const { key, digest } = (await addPayout(txHash('f4'), 'alice')).payout!
   const { msgHash } = await addWrap('f4')
   const hiveSignature = keyOf('evil').sign(digest).customToString()
   const ethSignature = ethKey('evil').sign(msgHash).serialized
@@ -247,7 +247,7 @@ test('two operators with the same key block neither payouts nor treasury changes
   operators.get('op7')!.publicKey = operators.get('op6')!.publicKey
   const keys = { op5: keyOf('op5'), op6: keyOf('op6'), op7: keyOf('op6') }
   const id = txHash('same key')
-  const payout = (await addPayout(id, 'alice')).unwrap!
+  const payout = (await addPayout(id, 'alice')).payout!
   for (const [name, key] of Object.entries(keys)) {
     const signature = key.sign(payout.digest).customToString()
     assert.equal(payout.addSignature(name, signature), 'added')

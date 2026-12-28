@@ -3,7 +3,7 @@ import { afterEach, mock, test } from 'node:test'
 import { inspect } from 'node:util'
 import { ethers } from 'ethers'
 import { PrivateKey } from 'hive-tx'
-import type { Unwrap } from '@/core/Unwrap'
+import type { Payout } from '@/core/Unwrap'
 import {
   addPayout,
   badGateway,
@@ -57,14 +57,14 @@ const burn = (n: number, username: string, more: Partial<Burn> = {}) =>
   })
 
 const pending = () => [...pendingUnwraps.burns.values()]
-const signatureOf = (operator: string, { digest }: Unwrap) =>
+const signatureOf = (operator: string, { digest }: Payout) =>
   keyOf(operator).sign(digest).customToString()
 /** op2 signs everything pending on op1 */
 let op2Online = true
 setInterval(() => {
   if (!op2Online) return
-  for (const { unwrap } of pending()) {
-    unwrap?.addSignature('op2', signatureOf('op2', unwrap))
+  for (const { payout } of pending()) {
+    payout?.addSignature('op2', signatureOf('op2', payout))
   }
 }, 5000)
 /** Payouts since the start of the current test */
@@ -161,8 +161,8 @@ test('a burn which someone pays while we build the payout is not signed', async 
     }
     return real(method, params)
   }
-  const { unwrap } = await addPayout(id, 'alice')
-  assert.deepEqual(unwrap!.signatures.operators, [])
+  const { payout } = await addPayout(id, 'alice')
+  assert.deepEqual(payout!.signatures.operators, [])
 })
 
 test('the history is checked directly before every signature', async () => {
@@ -208,7 +208,7 @@ test('a burn is not signed while the nodes disagree about its payout', async () 
   nodes[1] = { payoutMemos: new Set(), set knownUntil(_: number) {} }
   const burn = await addPayout(id, 'alice')
   pendingUnwraps.burns.clear()
-  assert.deepEqual(burn.unwrap!.signatures.operators, [])
+  assert.deepEqual(burn.payout!.signatures.operators, [])
   assert.match(burn.status, /can't tell yet if ETH:.* is paid/)
   await step(burn)
   const lines = warning.mock.calls.filter((c) => inspect(c).includes(id))
@@ -216,13 +216,13 @@ test('a burn is not signed while the nodes disagree about its payout', async () 
   nodes[1] = second
   first.payoutMemos.delete(memo)
   await step(burn)
-  assert.deepEqual(burn.unwrap!.signatures.operators, ['op1'])
+  assert.deepEqual(burn.payout!.signatures.operators, ['op1'])
 })
 
 test('nothing is asked or logged about each burn while the history is unknown', async () => {
   const warning = mock.method(logger, 'warning')
   const burn = await addPayout(txHash('unknown'), 'alice')
-  burn.unwrap = undefined
+  burn.payout = undefined
   let calls = 0
   hive.handler = (method, params) => {
     if (method.endsWith('get_accounts') && params[0].includes('alice')) calls++
@@ -256,19 +256,19 @@ test('a wrong clock does not make us believe an old history', async () => {
     return real(method, params)
   }
   await step(burn)
-  assert.equal(burn.unwrap!.key, `${id}:0/1`)
+  assert.equal(burn.payout!.key, `${id}:0/1`)
   assert.match(burn.status, /can't tell yet/)
-  assert.deepEqual(burn.unwrap!.signatures.operators, [])
+  assert.deepEqual(burn.payout!.signatures.operators, [])
 })
 
 test('an attempt starts an hour after the previous one expired', async () => {
   const burn = await addPayout(txHash('gap'), 'alice')
   const { key, start } = getAttempt(burn)
-  const { expiration } = burn.unwrap!.trx.transaction!
+  const { expiration } = burn.payout!.trx.transaction!
   const end = Date.parse(expiration + 'Z')
   const clock = mock.method(Date, 'now', () => end + 0.9 * HOUR)
   assert.equal(getAttempt(burn).key, key)
-  assert.ok(burn.unwrap!.isExpired())
+  assert.ok(burn.payout!.isExpired())
   clock.mock.mockImplementation(() => end + 1.1 * HOUR)
   const next = getAttempt(burn)
   assert.equal(next.key, `${key}/1`)
@@ -298,12 +298,12 @@ test('a new operator signs the payouts which are already pending', async () => {
   await until('the change', () => operators.get('op1')!.publicKey !== publicKey)
   burn(31, 'alice')
   eth.finalized += 1
-  const unwrap: Unwrap = await until('the burn', () => pending()[0]?.unwrap)
+  const payout: Payout = await until('the burn', () => pending()[0]?.payout)
   await wait(500)
-  assert.deepEqual([unwrap.signatures.size, shared.mock.callCount()], [0, 0])
+  assert.deepEqual([payout.signatures.size, shared.mock.callCount()], [0, 0])
   // The signature of a peer comes first, and we don't send it to the others again
-  const signature = signatureOf('op2', unwrap)
-  assert.equal(unwrap.addSignature('op2', signature), 'added')
+  const signature = signatureOf('op2', payout)
+  assert.equal(payout.addSignature('op2', signature), 'added')
   hive.accounts.op1 = op1
   await until('the payout', () => payouts().length === 1)
   const sent = shared.mock.calls.map(({ arguments: [, s] }) => s.operators)
@@ -314,15 +314,15 @@ test('only the signatures of current operators count, and Hive gets nothing befo
   op2Online = false
   const burn = await addPayout(txHash('removed'), 'alice')
   pendingUnwraps.burns.clear()
-  const unwrap = burn.unwrap!
+  const payout = burn.payout!
   const { op2 } = hive.accounts
   const { publicKey } = operators.get('op2')!
-  unwrap.addSignature('op2', signatureOf('op2', unwrap))
+  payout.addSignature('op2', signatureOf('op2', payout))
   hive.accounts.op2 = { ...op2, active: hive.accounts.bob.active }
   await until('the change', () => operators.get('op2')!.publicKey !== publicKey)
   const { length } = hive.broadcasts
   await step(burn)
-  assert.deepEqual(unwrap.signatures.operators, ['op1'])
+  assert.deepEqual(payout.signatures.operators, ['op1'])
   assert.equal(burn.status, 'has 1 of 2 signatures')
   assert.equal(hive.broadcasts.length, length)
 })
@@ -339,13 +339,13 @@ test('a burn is not signed while the contract is paused', async () => {
   burn(29, 'alice')
   eth.finalized += 1
   op2Online = true
-  await until('the second burn', () => pending().at(-1)?.unwrap)
+  await until('the second burn', () => pending().at(-1)?.payout)
   await until('the first payout', () => payouts().length === 1)
   // More than a minute for the node, enough for several rounds
   await wait(1500)
   assert.deepEqual(memos(), [`ETH:${txHash(28)}:28`])
-  const { unwrap, status } = pending().at(-1)!
-  assert.deepEqual(unwrap!.signatures.operators, ['op2'])
+  const { payout, status } = pending().at(-1)!
+  assert.deepEqual(payout!.signatures.operators, ['op2'])
   assert.equal(status, 'waits until the contract is not paused')
   eth.views.paused = false
   await until('the payout', () => payouts().length === 2)
@@ -408,7 +408,7 @@ test('a burn is paid in time when the clock goes back', async () => {
   op2Online = false
   burn(37, 'alice')
   eth.finalized += 1
-  await until('our signature', () => pending()[0]?.unwrap?.signatures.size)
+  await until('our signature', () => pending()[0]?.payout?.signatures.size)
   const { now } = Date
   mock.method(Date, 'now', () => now() - HOUR / 2)
   op2Online = true
@@ -418,11 +418,11 @@ test('a burn is paid in time when the clock goes back', async () => {
 test('the same event twice changes nothing, and signatures count only for their attempt', async () => {
   op2Online = false
   const burn = await addPayout(txHash('again'), 'alice')
-  const { key } = burn.unwrap!
+  const { key } = burn.payout!
   await addPayout(txHash('again'), 'alice')
-  assert.equal(pendingUnwraps.getUnwrap(key), burn.unwrap)
+  assert.equal(pendingUnwraps.getPayout(key), burn.payout)
   // Otherwise honest peers with another clock are penalized for an invalid signature
-  assert.equal(pendingUnwraps.getUnwrap(`${key}/1`), undefined)
+  assert.equal(pendingUnwraps.getPayout(`${key}/1`), undefined)
 })
 
 test('a burn without an account stays in the list and is not paid later', async () => {
@@ -526,7 +526,7 @@ test('a payout which Hive refuses does not hold back the smaller ones', async ()
 test('the answers of the Hive nodes can not fill the log or the API', async () => {
   const burn = await addPayout(txHash('long'), 'alice')
   pendingUnwraps.burns.clear()
-  burn.unwrap!.addSignature('op2', signatureOf('op2', burn.unwrap!))
+  burn.payout!.addSignature('op2', signatureOf('op2', burn.payout!))
   let n = 0
   hive.handler = (method, params) => {
     if (!method.endsWith('broadcast_transaction')) return real(method, params)
@@ -541,7 +541,7 @@ test('the public status does not tell which Hive nodes we use, but the log does'
   const warning = mock.method(logger, 'warning')
   const burn = await addPayout(txHash('names'), 'alice')
   pendingUnwraps.burns.clear()
-  burn.unwrap!.addSignature('op2', signatureOf('op2', burn.unwrap!))
+  burn.payout!.addSignature('op2', signatureOf('op2', burn.payout!))
   const statusWith = async (...nodes: string[]) => {
     config.hive.nodes = nodes
     await step(burn)
@@ -553,7 +553,7 @@ test('the public status does not tell which Hive nodes we use, but the log does'
   assert.match(await statusWith(refused, refused, refused), /^ECONNREFUSED$/)
   assert.match(await statusWith(named, named, named), /^E[A-Z_]+$/)
   // The search of the block, which must be one that we don't know yet
-  burn.unwrap = undefined
+  burn.payout = undefined
   ;(burn as any).time -= 7 * HOUR
   hive.handler = (method, params) => {
     if (method.endsWith('get_block_header')) throw new Error('out of order')
@@ -608,7 +608,7 @@ test('F14: an expired payout is signed again but never paid twice', async () => 
   burn(50, 'alice')
   burn(51, 'bob')
   eth.finalized += 32
-  const txIds = () => pending().map(({ unwrap }) => unwrap?.txId)
+  const txIds = () => pending().map(({ payout }) => payout?.txId)
   await until('both', () => txIds().filter(Boolean).length === 2)
   const first = txIds()
 

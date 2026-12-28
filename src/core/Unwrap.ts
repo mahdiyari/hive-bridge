@@ -19,7 +19,7 @@ export class Burn {
   /** Block time in ms */
   readonly time: number
   /** The current attempt to pay it */
-  unwrap?: Unwrap
+  payout?: Payout
   /** Why it isn't paid yet */
   status = 'waits for its turn, the biggest burns are first'
   /** The node will not pay it */
@@ -59,7 +59,7 @@ export const getAttempt = ({ id, time }: Burn) => {
 }
 
 /** One attempt to pay a burn */
-export class Unwrap {
+export class Payout {
   /** The operators sign this */
   readonly digest: Uint8Array
   readonly txId: string
