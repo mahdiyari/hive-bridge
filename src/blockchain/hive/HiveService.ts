@@ -43,12 +43,6 @@ export class HiveService {
   /** Never accepted again, even if a node shows another time. 200,000 ids take 30 MB */
   private readonly accepted: Set<string> = new Set()
 
-  constructor() {
-    if (!config.eth.testing && this.nodes.length < 3) {
-      throw new Error('At least 3 Hive nodes are required')
-    }
-  }
-
   /** Start HiveService and begin polling for transfer history */
   public start() {
     // Every node has its own loop, so a slow or bad one can't delay the others

@@ -52,6 +52,7 @@ test('a node which starts misses nothing from before the start', async () => {
     return real(method, params)
   }
   const error = mock.method(logger, 'error', () => {})
+  const info = mock.method(logger, 'info')
   const start = import('@/core/index')
   await until('a failed update', () => error.mock.callCount() > 0)
   // The operator can see already that something is wrong
@@ -62,6 +63,9 @@ test('a node which starts misses nothing from before the start', async () => {
   assert.deepEqual(eth.ranges, [])
   isDown = false
   await start
+  // The settings are checked before anything else
+  const [first] = info.mock.calls
+  assert.match(first.arguments.join(' '), /running as operator by: op1$/)
 
   const signed = async (path: string) => (await get(path))[0]?.signatures
   await until('the deposit', async () =>

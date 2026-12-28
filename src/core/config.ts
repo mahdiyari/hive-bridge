@@ -120,6 +120,10 @@ export const config = {
         'https://rpc.mevblocker.io/fast',
       ],
     },
+    /** The one we use */
+    get network() {
+      return this.testing ? this.sepolia : this.mainnet
+    },
   },
   network: {
     p2p: {

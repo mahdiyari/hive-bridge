@@ -209,10 +209,6 @@ test('F16: a repeated or missing node in .env does not weaken the majority', asy
     )
   }
   assert.equal(read(''), 7)
-  config.eth.testing = false
-  config.hive.nodes = config.hive.nodes.slice(0, 2)
-  assert.throws(() => new HiveService())
-  config.eth.testing = true
 })
 
 test('a node which fails once is asked again', async () => {

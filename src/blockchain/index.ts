@@ -1,9 +1,7 @@
 import { config } from '@/core/config'
 import { EthereumService } from './ethereum/EthereumService'
 
-const { hive, hiveGenesis, hbd, hbdGenesis } = (
-  config.eth.testing ? config.eth.sepolia : config.eth.mainnet
-).contract
+const { hive, hiveGenesis, hbd, hbdGenesis } = config.eth.network.contract
 
 // Add all chain services here (except HiveService)
 export const addedChainServices = {

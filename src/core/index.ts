@@ -1,4 +1,5 @@
 import { addChainService } from '@/core/addChainService'
+import { checkSettings } from '@/core/checkSettings'
 import { API } from '@/network/API'
 import { startHeartbeat } from '@/network/heartbeat'
 import { p2pNetwork } from '@/network/P2PNetwork'
@@ -11,17 +12,7 @@ import { startOperators } from '../network/Operators'
 import { governance } from '../governance/Governance'
 import express from 'express'
 
-const { username, activeKey } = config.hive.operator
-if (activeKey && !username) {
-  throw new Error('Set both USERNAME and ACTIVE_KEY to run as operator')
-}
-if (activeKey) {
-  logger.info('This node is running as operator by:', username)
-} else if (username) {
-  // Not an error, because some systems set USERNAME themselves
-  logger.warning('No ACTIVE_KEY, so this node is not running as operator')
-}
-
+checkSettings()
 logger.info(`Treasury Hive account: ${config.hive.treasury}`)
 
 // First, so the API tells what the node waits for

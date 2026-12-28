@@ -51,9 +51,7 @@ export class EthereumService implements ChainService {
   private readonly MAX_STATE_AGE = 60_000
   // Burns before this are ignored when the node starts - each block is ~12s
   private readonly historyDepth = config.general.historyDepth / 12_000
-  private readonly network = config.eth.testing
-    ? config.eth.sepolia
-    : config.eth.mainnet
+  private readonly network = config.eth.network
   private readonly nodes = this.network.nodes
   private readonly event = new EventTarget()
   /** The events are read until here - 0 before the first read */
@@ -77,12 +75,6 @@ export class EthereumService implements ChainService {
   ) {
     if (!ethers.isAddress(contractAddress) || genesis === Infinity) {
       throw new Error(`No contract or genesis for w${symbol} in config.ts`)
-    }
-    if (!config.eth.testing && this.nodes.length < 3) {
-      throw new Error('At least 3 Ethereum nodes are required')
-    }
-    if (this.nodes.length < 3) {
-      logger.warning('Less than 3 Ethereum nodes, a bad one can lie or stop us')
     }
   }
 
