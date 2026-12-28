@@ -18,7 +18,7 @@ let changedAt = 0
  * - after enough memos. They prove that the operators still have their keys, otherwise
  *   the ones after the change could be too few to ever change something again
  * - the first one with enough. The others are built on the same old signers and would
- *   undo it. All the nodes see the memos in the same order, also after a restart
+ *   undo it. Hive nodes which agree show the memos in the same order, also after a restart
  */
 export class HiveProposal extends Proposal {
   threshold = Infinity
@@ -71,7 +71,10 @@ export class HiveProposal extends Proposal {
     return this.prepare(all)
   }
 
-  /** The number of the memo after which the votes were enough */
+  /**
+   * Counts the votes again, also for the API.
+   * Returns the number of the memo after which they were enough
+   */
   private findDecision({ account_auths, weight_threshold }: Authority) {
     this.findVoters(account_auths)
     this.threshold = weight_threshold

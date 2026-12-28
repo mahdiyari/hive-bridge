@@ -94,7 +94,6 @@ export const config = {
     mainnet: {
       chainId: 1,
       contract: {
-        // The node doesn't start until all of it is set
         hive: '0x0000',
         hiveGenesis: Infinity,
         hbd: '0x0000',

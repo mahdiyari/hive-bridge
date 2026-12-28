@@ -1,7 +1,6 @@
 {
   "name": "hive-bridge",
   "version": "1.0.0-beta.3",
-  "description": "hive-bridge",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -29,7 +28,5 @@
     "@types/ws": "^8.18.1",
     "typescript": "^5.9.3"
   },
-  "keywords": [],
-  "author": "",
   "license": "GPL-3.0"
 }
