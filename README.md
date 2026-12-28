@@ -57,6 +57,8 @@ A deposit can be claimed until its `deadline` in `/pending-hive-wraps`, 30 days 
 3. Check that the treasury didn't send a transfer with the memo `refund:<transaction>:<position>` yet, and that no other operator has started one. Then send the same amount with this memo back to the account which made the deposit. An exchange needs the memo of its user instead, otherwise the money is lost: ask the user, and tell all the other operators before you pay.
 4. Wait until a block explorer shows the payment as irreversible. If it doesn't appear, wait until its transaction expired, and go back to step 3.
 
+After an outage of all the nodes, also look through the transfers to the treasury of that time: a deposit whose 30 days ended then gives no line in the log.
+
 The same steps, also the wait, are for a deposit which the nodes ignored (`Ignored deposit` in the log), because until the deadline a newer version of the node could accept it.
 
 ## Running a node
@@ -103,7 +105,7 @@ Keep the threshold at more than half of the operators, but not all of them, in a
 
 **Add an operator:** they need one active key, which no other operator has, and nothing else in the active authority. Vote `add-signer`. When their node runs and `GET /` shows them as `CONNECTED`, vote for a higher threshold if it isn't more than half anymore. To replace an operator, first add the new one.
 
-**Remove an operator:** vote `remove-signer`. If the operator is also in the owner or posting authority of the treasury, the nodes log a warning, and you have to change that by hand.
+**Remove an operator:** vote `remove-signer`. If the operator is also in the owner or posting authority of the treasury, the nodes log a warning, and you have to change that by hand. For 30 days after a change of the owner authority, the old owner key together with the recovery account can still take the account back.
 
 **Replace a key:**
 

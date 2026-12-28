@@ -134,7 +134,8 @@ class Unwraps {
       await sleep(50)
       return `has ${signatures.size} of ${hiveMultisigThreshold} signatures`
     }
-    // A thief can use up the resource credits with tiny burns to stop his own removal
+    // Otherwise many burns use up the resource credits first. It doesn't stop a thief with a
+    // key: everyone can broadcast a signed payout. Only enough Hive Power helps against him
     if ([...governance.proposals.values()].some((p) => p.needsCredits)) {
       return 'waits until the treasury has the resource credits for new signers'
     }
