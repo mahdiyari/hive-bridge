@@ -52,7 +52,7 @@ export class HiveService {
     setInterval(() => this.reportProblems(), 60_000)
   }
 
-  /** Triggers on transfers to the bridge account with valid memo */
+  /** Triggers once on every accepted transfer to the treasury, with any memo */
   public onTransfer(cb: (detail: TransferBody) => void | Promise<void>) {
     this.event.addEventListener('transfer', (e) => {
       const { detail } = e as CustomEvent<TransferBody>

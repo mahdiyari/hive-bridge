@@ -21,7 +21,6 @@ export const addChainService = (
   chainService.onUnwrap((event) =>
     pendingUnwraps.addBurn(new Burn(chainService, event))
   )
-  // Start the service after adding listeners
   chainService.start()
 }
 

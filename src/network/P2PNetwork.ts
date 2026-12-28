@@ -118,7 +118,6 @@ class P2PNetwork {
     })
   }
 
-  /** Handles the incoming connection and handshake from peers */
   private handleIncomingConnection(ws: WebSocket, request: IncomingMessage) {
     const ip = normalizeIP(request.socket.remoteAddress || '')
     const known = this.isKnownHost(ip)
@@ -153,10 +152,7 @@ class P2PNetwork {
     return sameNetwork.length < cfg.maxPerNetwork
   }
 
-  /**
-   * Handles the outgoing connections
-   * peerAddress without wss:// e.g. 1.1.1.1:3018
-   */
+  /** @param peerAddress Without wss:// e.g. 1.1.1.1:3018 */
   private connectToPeer(peerAddress: string, known: boolean) {
     const address = parseAddress(peerAddress)
     if (!address) {
@@ -321,14 +317,12 @@ class P2PNetwork {
     this.messageCount.set(ws, (this.messageCount.get(ws) || 0) + 20)
   }
 
-  /** Add peers that are in knownPeers list */
   private connectToKnownPeers() {
     for (const peerAddress of this.knownPeers) {
       this.connectToPeer(peerAddress, true)
     }
   }
 
-  /** Check if already connected to a peer address */
   private isAlreadyConnected(ip: string, port: number): boolean {
     return peers
       .getAllPeers()

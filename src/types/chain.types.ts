@@ -5,7 +5,7 @@ import { ContractArgs, Method } from './governance.types'
  */
 export interface ChainService {
   start(): void
-  onUnwrap(cb: unwrapCallback): void
+  onUnwrap(cb: (event: UnwrapEvent) => void): void
   /**
    * Waits for the first read, so the signers and the threshold are known after it.
    * Still false for some time after the claim
@@ -22,6 +22,7 @@ export interface ChainService {
     opInTrx: number,
     deadline: number
   ): string
+  /** By the active key of our operator */
   signMsgHash(msgHash: string): Promise<string>
   isAddress(address: string): boolean
   toAddress(publicKey: string): string
@@ -54,9 +55,8 @@ export interface ChainService {
   symbol: 'HIVE' | 'HBD'
 }
 
-type unwrapCallback = (detail: UnwrapEvent) => void
-
 export interface UnwrapEvent {
+  /** In seconds */
   blockTime: number
   trx: string
   /** Position in the block - unique with trx */

@@ -117,11 +117,8 @@ const onError: ErrorRequestHandler = (error, _req, res, _next) => {
   }
 }
 
-/**
- * Setup REST API endpoints for bridge status and pending operations
- */
 export const API = (app: Express) => {
-  // Allow CORS for simple GET endpoints
+  // Every web page can read the answers
   app.use((_req, res, next) => {
     res.set({
       'Access-Control-Allow-Origin': '*',

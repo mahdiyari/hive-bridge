@@ -25,7 +25,6 @@ export const startListening = () => {
         () => validateHeartbeat(data)
       )
     } else if (type === 'HIVE_SIGNATURES') {
-      // Received a Hive signature from peers for pendingUnwraps
       const { key, operators, signatures } = message.data
       const unwrap = pendingUnwraps.getUnwrap(key)
       if (unwrap) {
@@ -50,7 +49,6 @@ export const startListening = () => {
         messageList.WRAP_SIGNATURES(msgHash, wrap.signatures, sender.ws)
       }
     } else if (type === 'WRAP_SIGNATURES') {
-      // Received ETH signatures from peers for pendingWraps
       const { msgHash, operators, signatures } = message.data
       const wrap = pendingWraps.getWrapByHash(msgHash)
       if (wrap) {

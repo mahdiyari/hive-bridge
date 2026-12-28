@@ -48,8 +48,8 @@ export class EthereumService implements ChainService {
   private readonly MAX_FINALITY_AGE = 40 * 60_000
   /** In a long read. Between two reads the state is always asked again */
   private readonly MAX_STATE_AGE = 60_000
-  // Burns before this are ignored when the node starts - each block is ~12s
-  private readonly historyDepth = config.general.historyDepth / 12_000
+  /** The first read goes back so many blocks, a block takes 12 seconds */
+  private readonly HISTORY_BLOCKS = config.general.historyDepth / 12_000
   private readonly network = config.eth.network
   private readonly nodes = this.network.nodes
   private readonly event = new EventTarget()
@@ -68,7 +68,6 @@ export class EthereumService implements ChainService {
   private readonly addresses: Map<string, string> = new Map()
   readonly name: ChainName = 'ETH'
 
-  /** Takes either wHIVE or wHBD contract address - Both contracts should be identical */
   constructor(
     readonly contractAddress: string,
     readonly symbol: 'HIVE' | 'HBD',
@@ -155,7 +154,7 @@ export class EthereumService implements ChainService {
   private async readEvents() {
     const { number, time } = await this.getFinalizedBlock()
     if (!this.lastPolledBlock) {
-      const start = Math.max(0, number - this.historyDepth)
+      const start = Math.max(0, number - this.HISTORY_BLOCKS)
       await this.checkNodes(start)
       this.lastPolledBlock = start
       logger.info(
@@ -297,7 +296,6 @@ export class EthereumService implements ChainService {
     return this.minted.has(`${trxId}:${opInTrx}`)
   }
 
-  /** Signers of the contract as of the last poll - only the first call waits for the RPC */
   async getSigners() {
     return this.signers ?? this.readSigners()
   }
@@ -309,7 +307,6 @@ export class EthereumService implements ChainService {
     return signers
   }
 
-  /** Start time in ms of the last executed one about the same signer, threshold or pause */
   async getLastProposal(method: Method, target: string) {
     const { subject } = PROPOSALS[method]
     const key =
@@ -332,9 +329,6 @@ export class EthereumService implements ChainService {
     return wrappedHive.decodeFunctionResult(name, result)[0]
   }
 
-  /** Sign a message hash by the active key of operator
-   * @returns String serialized signature (65 bytes)
-   */
   async signMsgHash(msgHash: string) {
     const { activeKey } = config.hive.operator
     if (!activeKey) {
@@ -368,7 +362,6 @@ export class EthereumService implements ChainService {
     }
   }
 
-  /** Return true if the provided string is a valid Ethereum address */
   isAddress = ethers.isAddress
 
   /** Convert Hive public key to ETH address */

@@ -17,6 +17,7 @@ export interface TransferBody {
   memo: string
   amount: string
   blockNum: number
+  /** Time of the block in ms */
   timestamp: number
   trxId: string
   trxInBlock: number
