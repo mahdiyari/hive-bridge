@@ -355,17 +355,13 @@ test('F15: a burn which can be paid already in an unknown way is not paid', asyn
   const tooOld = 'too old, check if it was paid in another way and pay by hand'
   const warning = mock.method(logger, 'warning')
   const add = (n: number, days: number) =>
-    (addedChainServices.ETHHIVE as any).event.dispatchEvent(
-      new CustomEvent('unwrap', {
-        detail: {
-          blockTime: Date.now() / 1000 - days * 24 * 3600,
-          trx: txHash(n),
-          logIndex: n,
-          amount: 1000n,
-          username: 'alice',
-        },
-      })
-    )
+    (addedChainServices.ETHHIVE as any).listeners[0]({
+      blockTime: Date.now() / 1000 - days * 24 * 3600,
+      trx: txHash(n),
+      logIndex: n,
+      amount: 1000n,
+      username: 'alice',
+    })
   add(24, 8.1)
   await wait(1500)
   assert.equal(pending()[0].status, tooOld)
@@ -650,16 +646,13 @@ test('F14: an expired payout is signed again but never paid twice', async () => 
 
 test('F12: an old burn is paid even if Hive was down for a day after the start', async () => {
   travel(30 * HOUR)
-  const detail = {
+  ;(addedChainServices.ETHHIVE as any).listeners[0]({
     blockTime: Math.floor((startedAt - 7 * 24 * HOUR) / 1000),
     trx: txHash(60),
     logIndex: 60,
     amount: 1000n,
     username: 'alice',
-  }
-  ;(addedChainServices.ETHHIVE as any).event.dispatchEvent(
-    new CustomEvent('unwrap', { detail })
-  )
+  })
   await until('the payout', () => payouts().length === 1)
   assert.deepEqual(memos(), [`ETH:${txHash(60)}:60`])
 })

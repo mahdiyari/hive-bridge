@@ -2,7 +2,6 @@ import { isDeepStrictEqual } from 'node:util'
 import { TransferBody } from '@/types/hive.types'
 import { config, majority } from '@/core/config'
 import { logger } from '@/utils/logger'
-import { runWithRetry } from '@/utils/retry.utils'
 import { nodeName } from '@/utils/rpc.utils'
 import { NodeHistory, OVERLAP } from './NodeHistory'
 
@@ -31,7 +30,7 @@ export class HiveService {
   /** Transfers which only one node shows. An honest one has only some from the last minutes */
   private readonly MAX_ALONE = 100_000
   private readonly TREASURY = config.hive.treasury
-  private readonly event = new EventTarget()
+  private readonly listeners: ((transfer: TransferBody) => unknown)[] = []
   private readonly nodes = config.hive.nodes.map(
     (node) => new NodeHistory(node)
   )
@@ -53,12 +52,15 @@ export class HiveService {
   }
 
   /** Triggers once on every accepted transfer to the treasury, with any memo */
-  public onTransfer(cb: (detail: TransferBody) => void | Promise<void>) {
-    this.event.addEventListener('transfer', (e) => {
-      const { detail } = e as CustomEvent<TransferBody>
-      runWithRetry(`Transfer ${detail.trxId}:${detail.opInTrx}`, () =>
-        cb(detail)
-      )
+  public onTransfer(cb: (transfer: TransferBody) => unknown) {
+    this.listeners.push(async (transfer) => {
+      try {
+        await cb(transfer)
+      } catch (e) {
+        // Only a bug can do this. If it stopped the node, every start would end here again
+        const { trxId, opInTrx } = transfer
+        logger.error(`Failed to handle the transfer ${trxId}:${opInTrx}:`, e)
+      }
     })
   }
 
@@ -188,8 +190,8 @@ export class HiveService {
       this.deposits.delete(id)
     }
     // Governance needs the start of a proposal before its votes
-    for (const detail of accepted.sort(compare)) {
-      this.event.dispatchEvent(new CustomEvent('transfer', { detail }))
+    for (const transfer of accepted.sort(compare)) {
+      this.listeners.forEach((listener) => listener(transfer))
     }
     if (ignored.length > 0) {
       const [{ first, votes }] = ignored

@@ -514,6 +514,20 @@ test('more than half of an even number of nodes must agree', async () => {
   assert.equal(service.isPaid(memo, Date.now() - HOUR), true)
 })
 
+test('a bug in a handler stops neither the node nor the others', async (t) => {
+  const seen = await start(3)
+  const { mock: error } = t.mock.method(logger, 'error', () => {})
+  service.onTransfer(() => {
+    throw new Error('a bug')
+  })
+  service.onTransfer(() => Promise.reject(new Error('a bug')))
+  let last = 0
+  service.onTransfer(() => void last++)
+  const expected = [deposit(HOUR), deposit(HOUR / 2)]
+  await pollAll()
+  assert.deepEqual([seen, last, error.callCount()], [expected, 2, 4])
+})
+
 test('only the treasury can pay a burn', async () => {
   const seen = await start(3)
   const memo = `ETH:${++count}`

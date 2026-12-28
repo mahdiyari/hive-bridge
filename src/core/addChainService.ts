@@ -8,11 +8,7 @@ import { ChainService } from '@/types/chain.types'
 import { TransferBody } from '@/types/hive.types'
 import { logger } from '@/utils/logger'
 
-/**
- * Handle the wraps and unwraps of a chain.
- * addDeposit() returns on deposits which can never be processed and throws on temporary
- * errors, because a throw is retried
- */
+/** Handle the wraps and unwraps of a chain */
 export const addChainService = (
   hiveService: HiveService,
   chainService: ChainService

@@ -52,7 +52,7 @@ export class EthereumService implements ChainService {
   private readonly HISTORY_BLOCKS = config.general.historyDepth / 12_000
   private readonly network = config.eth.network
   private readonly nodes = this.network.nodes
-  private readonly event = new EventTarget()
+  private readonly listeners: ((event: UnwrapEvent) => void)[] = []
   /** The events are read until here - 0 before the first read */
   private lastPolledBlock = 0
   lastPolledAt = 0
@@ -264,10 +264,10 @@ export class EthereumService implements ChainService {
       this.minted.add(`${args.trxId}:${args.opInTrx}`)
       return
     }
-    let detail: UnwrapEvent
+    let event: UnwrapEvent
     try {
       const { amount, username } = args
-      detail = { ...position, amount, username }
+      event = { ...position, amount, username }
     } catch {
       // Anyone can burn to bytes which are not valid UTF-8 and reading them throws
       logger.warning(
@@ -275,15 +275,12 @@ export class EthereumService implements ChainService {
       )
       return
     }
-    // Dispatch a custom event to be picked up by this.onUnwrap()
-    this.event.dispatchEvent(new CustomEvent('unwrap', { detail }))
+    this.listeners.forEach((listener) => listener(event))
   }
 
   /** Triggers on unwrap events, also on the ones which are already paid */
-  onUnwrap(cb: (detail: UnwrapEvent) => void) {
-    this.event.addEventListener('unwrap', (e) =>
-      cb((e as CustomEvent<UnwrapEvent>).detail)
-    )
+  onUnwrap(listener: (event: UnwrapEvent) => void) {
+    this.listeners.push(listener)
   }
 
   /**
