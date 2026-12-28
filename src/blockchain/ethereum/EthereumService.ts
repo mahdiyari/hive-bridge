@@ -271,8 +271,7 @@ export class EthereumService implements ChainService {
     return this.signers ?? this.readSigners()
   }
 
-  /** Asks now */
-  async readSigners() {
+  private async readSigners() {
     const signers: [username: string, address: string][] =
       await this.read('getAllSigners')
     this.signers = signers

@@ -5,7 +5,7 @@ import { ethers } from 'ethers'
 import { PrivateKey, Signature, Transaction } from 'hive-tx'
 import { wrappedHive } from '@/blockchain/ethereum/contract'
 import { config } from '@/core/config'
-import { ChainSymbolKey, Method } from '@/types/governance.types'
+import { ChainSymbolKey, ProposalKey } from '@/types/governance.types'
 import { TransferBody } from '@/types/hive.types'
 
 /** Local stand-ins for Hive and Ethereum RPC nodes - tests never reach the internet */
@@ -454,23 +454,27 @@ export const addWrap = async (trxId: string, timestamp = Date.now()) => {
   return wrap
 }
 
-/** Start a proposal without a memo and return it */
+/**
+ * Add a proposal by the memos of these operators, do the first step and return it
+ * @param change e.g. "add-signer:alice"
+ */
 export const addProposal = async (
   chain: ChainSymbolKey,
-  method: Method,
-  target: string
+  change: string,
+  voters: string[]
 ): Promise<any> => {
   const { governance } = await import('@/governance/Governance')
   const blockNum = Math.floor(Date.now() / 3000) - 5
-  return (governance as any).startProposal({
-    proposalKey: `${chain}:${method}:${target}:${blockNum}`,
-    chain,
-    method,
-    target,
-    blockNum,
-    // Newer than its block, so it can follow another one at once. In whole seconds
-    createdAt: Math.floor(Date.now() / 1000) * 1000,
-  })
+  const timestamp = blockNum * 3000
+  for (const [i, from] of voters.entries()) {
+    const end = i ? `vote:${change}:${blockNum}` : `start:${change}:0`
+    const memo = `governance:${chain}:${end}`
+    governance.addTransfer({ from, memo, blockNum, timestamp } as TransferBody)
+  }
+  const key = `${chain}:${change}:${blockNum}`
+  const proposal = governance.proposals.get(key as ProposalKey)!
+  await (governance as any).process(proposal)
+  return proposal
 }
 
 /** The second valid form of a signature (n - s), which hived and the contract reject */

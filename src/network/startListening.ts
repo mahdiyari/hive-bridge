@@ -67,7 +67,7 @@ export const startListening = () => {
       const proposal = governance.proposals.get(proposalKey)
       if (proposal) {
         await addSignatures(message, sender, [operator], [signature], () =>
-          proposal.vote(operator, signature)
+          proposal.addSignature(operator, signature)
         )
       }
     } else if (type === 'REQUEST_GOVERNANCE') {

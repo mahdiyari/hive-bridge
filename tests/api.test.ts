@@ -208,30 +208,41 @@ test('the fields which others read are still there', async () => {
 })
 
 test('a proposal has the threshold of its chain and plain signatures', async () => {
-  const pause = await addProposal('ETHHIVE', 'pause', 'null')
-  const signers = eth.signers
-  eth.signers = ['op1', 'op2', 'op3'].map((name) => [name, ethers.ZeroAddress])
-  // The contracts need as many for a higher one as it asks for
-  await addProposal('ETHHIVE', 'update-threshold', '2')
-  await addProposal('ETHHIVE', 'update-threshold', '3')
-  eth.signers = signers
-  await addProposal('HIVE', 'add-signer', 'alice')
+  const pause = await addProposal('ETHHIVE', 'pause:null', ['op1'])
   await (addedChainServices.ETHHIVE as any).readState()
+  // The contracts need as many for a higher one as it asks for
+  await addProposal('ETHHIVE', 'update-threshold:3', ['op1'])
+  await addProposal('HIVE', 'add-signer:alice', ['op1', 'alice'])
+  // Nobody who can vote
+  await addProposal('ETHHIVE', 'unpause:null', ['alice'])
   const signature = ethKey.sign(pause.msgHash).serialized
-  await pause.vote('op1', signature)
+  await pause.addSignature('op1', signature)
+  const { governance } = await import('@/governance/Governance')
+  await (governance as any).process(pause)
   assert.deepEqual(
     (await get('/proposals')).map((p: any) => [
       p.chain,
       p.votes_required,
+      p.votes_collected,
+      p.voters,
       p.args,
       p.signatures,
+      p.status,
     ]),
     [
       // One operator is enough for a pause
-      ['ETHHIVE', 1, [], { op1: signature }],
-      ['ETHHIVE', 2, [2], {}],
-      ['ETHHIVE', 3, [3], {}],
-      ['HIVE', 1, [], {}],
+      [
+        'ETHHIVE',
+        1,
+        1,
+        ['op1'],
+        [],
+        { op1: signature },
+        'ready, anyone can send it to the contract',
+      ],
+      ['ETHHIVE', 3, 1, ['op1'], [3], {}, 'has 0 of 3 signatures'],
+      // The treasury of this test needs only one
+      ['HIVE', 1, 1, ['op1'], [], {}, 'has 0 of 1 signatures'],
     ]
   )
 })

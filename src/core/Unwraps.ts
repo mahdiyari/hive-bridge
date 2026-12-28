@@ -10,6 +10,7 @@ import {
   getAccount,
   NoCreditsError,
 } from '@/utils/hive.utils'
+import { isNewReason, toReason } from '@/utils/reason.utils'
 import { sleep } from '@/utils/time.utils'
 import { Burn, getAttempt, Unwrap } from './Unwrap'
 
@@ -88,14 +89,11 @@ class Unwraps {
     try {
       burn.status = await this.pay(burn)
     } catch (e) {
-      const { message } = e as Error
-      // Everyone can read it, and our errors name the nodes only after the first sentence.
-      // A Hive node can write a part of it
-      burn.status = message.split('. ')[0].slice(0, 500)
-      // Some errors have a number which is another one in every round
-      const kindOf = (status: string) => status.replace(/\d/g, '')
-      if (kindOf(burn.status) !== kindOf(before)) {
-        logger.warning(`Unwrap ${burn.id} is not paid yet: ${message}`)
+      burn.status = toReason(e)
+      if (isNewReason(burn.status, before)) {
+        logger.warning(
+          `Unwrap ${burn.id} is not paid yet: ${(e as Error).message}`
+        )
       }
       if (e instanceof NoCreditsError) {
         return false

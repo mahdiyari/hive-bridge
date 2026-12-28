@@ -34,7 +34,7 @@ test('F2: malformed messages do not stop the node', async (t) => {
   await until('operators', () => operators.size === 2)
   const wrap = await addWrap('aa')
   const { msgHash } = wrap
-  const proposal = await addProposal('ETHHIVE', 'pause', 'null')
+  const proposal = await addProposal('ETHHIVE', 'pause:null', ['op1'])
 
   for (const operator of ['x', 'op1']) {
     for (const signature of [

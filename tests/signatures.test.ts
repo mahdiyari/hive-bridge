@@ -11,6 +11,7 @@ import {
   keyOf,
   speedUp,
   startMocks,
+  travel,
   txHash,
   until,
   wait,
@@ -92,14 +93,19 @@ test('F17: only signatures the contract accepts are stored and served', async ()
   assert.deepEqual(signatures.list.sort(), expected.sort())
 })
 
+/** The change of the treasury in N2 */
+let earlier: any
 test('N2: an operator cannot block their own removal with a re-encoded vote', async () => {
-  const proposal = await addProposal('HIVE', 'remove-signer', 'op8')
+  // The vote of who is removed doesn't count
+  const voters = ['op8', 'op1', 'op2', 'op3']
+  const proposal = await addProposal('HIVE', 'remove-signer:op8', voters)
+  earlier = proposal
   const { proposalKey } = proposal.start
-  for (const name of ['op8', 'op1', 'op2']) {
+  for (const name of voters) {
     const signature = keyOf(name)
       .sign(proposal.trx.digest().digest)
       .customToString()
-    const form = name === 'op8' ? highS(signature) : signature
+    const form = name === 'op1' ? highS(signature) : signature
     receive('GOVERNANCE', {
       proposalKey,
       operator: name,
@@ -114,7 +120,7 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
   await receive('REQUEST_GOVERNANCE', { proposalKey })
   assert.deepEqual(
     sent.map(({ type, data }) => [type, data.operator]),
-    ['op8', 'op1', 'op2'].map((name) => ['GOVERNANCE', name])
+    ['op1', 'op2', 'op3'].map((name) => ['GOVERNANCE', name])
   )
 })
 
@@ -251,11 +257,18 @@ test('two operators with the same key block neither payouts nor treasury changes
   await until('the payout', () =>
     hive.payouts.some(([, , memo]) => memo === `ETH:${id}:0`)
   )
+  // Newer than the other removal, and the loop has seen that it is executed
+  travel(60_000)
+  await until('its end', () => earlier.hasEnded)
   const { active } = hive.accounts.bridge4
-  const removal = await addProposal('HIVE', 'remove-signer', 'op7')
+  const removal = await addProposal(
+    'HIVE',
+    'remove-signer:op4',
+    Object.keys(keys)
+  )
   for (const [name, key] of Object.entries(keys)) {
     const { digest } = removal.trx.digest()
-    await removal.vote(name, key.sign(digest).customToString())
+    await removal.addSignature(name, key.sign(digest).customToString())
   }
   await until('the removal', () => hive.accounts.bridge4.active !== active)
 })

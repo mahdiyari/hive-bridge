@@ -179,7 +179,7 @@ const searchBlockNum = async (node: string, target: number) => {
 export const isHiveUsername = (username: string) =>
   /^[a-z0-9.-]{3,16}$/.test(username)
 
-interface Authority {
+export interface Authority {
   account_auths: [string, number][]
   key_auths: [string, number][]
   weight_threshold: number

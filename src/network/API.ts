@@ -219,11 +219,16 @@ export const API = (app: Express) => {
   })
 
   app.get('/proposals', (_req, res) => {
-    const result = [...governance.proposals.values()].map((proposal) => ({
+    // Everyone can send a memo, but only the ones of the signers are proposals
+    const proposals = [...governance.proposals.values()].filter((p) => p.status)
+    const result = proposals.map((proposal) => ({
       ...proposal.start,
+      status: proposal.status,
       // With createdAt / 1000 and the signatures this is what the contract needs
       args: proposal.args,
-      votes_collected: proposal.signatures.size,
+      replaces: proposal.replaces,
+      voters: proposal.voters,
+      votes_collected: proposal.votes.length,
       votes_required: proposal.requiredVotes,
       signatures: Object.fromEntries(
         [...proposal.signatures].map(([name, { signature }]) => [
