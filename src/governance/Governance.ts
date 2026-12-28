@@ -52,10 +52,19 @@ export class Governance {
       return
     }
     const [, chain, action, change, number] = memo.match(MEMO) ?? []
-    // Also the old ones, otherwise a node would accept other memos after a restart
-    const isAllowed = !change || this.countMemo(from, timestamp)
+    // Count the expired ones too, otherwise a node would accept other memos after a restart
+    const isTooMany = !!change && !this.countMemo(from, timestamp)
     // Also a vote, because it is never older than its proposal
-    if (!isAllowed || isExpired(timestamp)) {
+    if (isExpired(timestamp)) {
+      return
+    }
+    const isOurs = !!ACTIVE_KEY && from === USERNAME
+    // Our own pause always works on our node, also if a thief of our key sends many. But
+    // all the nodes must count the same votes for the treasury
+    if (isTooMany && (!isOurs || chain === 'HIVE')) {
+      if (isOurs) {
+        logger.warning(`Your memo ${memo} does nothing: too many on this day`)
+      }
       return
     }
     const block = action === 'start' ? blockNum : Number(number)
@@ -80,15 +89,16 @@ export class Governance {
       this.early.set(key, senders)
     }
     // Only our own memo is worth a request at once, because everyone can send one
-    if (from !== USERNAME || !ACTIVE_KEY) {
+    if (!isOurs) {
       return
     }
     if (proposal && !proposal.hasEnded) {
       this.process(proposal)
     } else {
-      const reason =
-        proposal?.status ?? 'it is wrong or its start is not known yet'
-      logger.warning(`Your memo ${memo} does nothing: ${reason}`)
+      const reason = proposal
+        ? `: ${proposal.status}`
+        : ' yet: it is wrong or we miss its start'
+      logger.warning(`Your memo ${memo} does nothing${reason}`)
     }
   }
 
@@ -97,8 +107,7 @@ export class Governance {
     const id = `${from}:${new Date(timestamp).toISOString().slice(0, 10)}`
     const count = (this.memoCounts.get(id) ?? 0) + 1
     this.memoCounts.set(id, count)
-    // Our own pause always works on our node, also if a thief of our key sends many
-    return count <= this.MEMOS_PER_DAY || from === USERNAME
+    return count <= this.MEMOS_PER_DAY
   }
 
   private open(proposalKey: ProposalKey, transfer: TransferBody) {

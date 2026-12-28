@@ -434,7 +434,10 @@ test('a wrong memo of our operator is told, and is nothing', async () => {
     'ETHHIVE:start:pause:op1:0',
   ]
   for (const memo of memos) send('op1', memo)
-  await until('the hints', () => logged('does nothing').length === memos.length)
+  await until(
+    'the hints',
+    () => logged('does nothing yet').length === memos.length
+  )
   assert.equal(governance.proposals.size, 0)
   // Others see it in their own log
   send('op2', memos[0])
@@ -620,6 +623,10 @@ test('nobody can keep the nodes busy with many memos, except for our own', () =>
     if (i % 2) send('op2', start, time + 9000)
   }
   assert.deepEqual(['op1', 'eve', 'op2'].map(countOf), [101, 100, 100])
+  // The others don't count this one, and then we would wait for another change than they
+  send('op1', 'HIVE:start:add-signer:eve:0', midnight + 101 * MINUTE)
+  assert.equal(countOf('op1'), 101)
+  assert.equal(logged('add-signer:eve:0 does nothing: too many').length, 1)
   // The ones which are too old count too, so it is the same after a restart
   for (let i = 0; i < 100; i++) send('op3', start, midnight - DAY + i * MINUTE)
   send('op3', start, midnight - MINUTE)
