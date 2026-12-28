@@ -10,7 +10,7 @@ await startMocks(new HiveMock(['op1'], 1), new EthMock())
 const { buildAccountUpdate, buildPayout } = await import('@/utils/hive.utils')
 const { addedChainServices } = await import('@/blockchain')
 
-test('F35: the bytes of an unwrap are the same in every version', async () => {
+test('the bytes of an unwrap are the same in every version', async () => {
   const memo = 'ETH:0x' + 'ab'.repeat(32)
   const trx = await buildPayout(
     { to: 'alice', amount: '16.001 HIVE', memo },
@@ -19,7 +19,7 @@ test('F35: the bytes of an unwrap are the same in every version', async () => {
   assert.equal(trx.digest().txId, '591727b69d2cc161c0e0461c9275cc4bc843d616')
 })
 
-test('F35: the bytes of a signer change are the same in every version', async () => {
+test('the bytes of a signer change are the same in every version', async () => {
   const accounts = { 'a-b': 1, 'a.bc': 1, abc: 1, bridge2: 1, bridge5: 1, z1: 1 }
   const active = authority(2, accounts, { direct: 1 })
   const trx = await buildAccountUpdate(

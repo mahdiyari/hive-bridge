@@ -45,7 +45,7 @@ const receive = (type: string, data: any) =>
     peer
   )
 
-test('F17: a re-encoded Hive signature does not block the payout', async () => {
+test('a re-encoded Hive signature does not block the payout', async () => {
   const { key, digest } = (await addPayout(txHash('f17'), 'alice')).payout!
   for (const name of names.slice(0, 3)) {
     const signature = keyOf(name).sign(digest).customToString()
@@ -64,7 +64,7 @@ test('F17: a re-encoded Hive signature does not block the payout', async () => {
   await until('the payout', () => hive.payouts.length === 1)
 })
 
-test('F17: only signatures the contract accepts are stored and served', async () => {
+test('only signatures the contract accepts are stored and served', async () => {
   const { msgHash, signatures } = await addWrap('f17')
   const forms: ((s: ethers.Signature) => string)[] = [
     (s) => s.serialized,
@@ -92,9 +92,9 @@ test('F17: only signatures the contract accepts are stored and served', async ()
   assert.deepEqual(signatures.list.sort(), expected.sort())
 })
 
-/** The change of the treasury in N2 */
+/** The change of the treasury in the next test */
 let earlier: any
-test('N2: an operator cannot block their own removal with a re-encoded vote', async () => {
+test('an operator cannot block their own removal with a re-encoded vote', async () => {
   // The vote of who is removed doesn't count
   const voters = ['op8', 'op1', 'op2', 'op3']
   const proposal = await addProposal('HIVE', 'remove-signer:op8', voters)
@@ -123,7 +123,7 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
   )
 })
 
-test('F4: signatures of unknown operators cost no CPU', async () => {
+test('signatures of unknown operators cost no CPU', async () => {
   const { key, digest } = (await addPayout(txHash('f4'), 'alice')).payout!
   const { msgHash } = await addWrap('f4')
   const hiveSignature = keyOf('evil').sign(digest).customToString()
@@ -147,7 +147,7 @@ test('F4: signatures of unknown operators cost no CPU', async () => {
   assert.ok(ms < 300, `${Math.round(ms)} ms of CPU for 800 junk signatures`)
 })
 
-test('F5: nothing is kept for unknown items', async () => {
+test('nothing is kept for unknown items', async () => {
   const timers = () =>
     process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length
   const before = timers()
@@ -172,7 +172,7 @@ test('F5: nothing is kept for unknown items', async () => {
   assert.ok(timers() - before < 20, `${timers() - before} timers left behind`)
 })
 
-test('F39: one signature per operator and only of current signers', async (t) => {
+test('one signature per operator and only of current signers', async (t) => {
   const recover = t.mock.method(addedChainServices.ETHHIVE, 'recoverSignature')
   const wrap = await addWrap('f39')
   const { msgHash, signatures } = wrap
@@ -211,7 +211,7 @@ test('F39: one signature per operator and only of current signers', async (t) =>
   assert.deepEqual(signatures.operators, ['op1', 'op3'])
 })
 
-test('F40: a request is answered only when there are signatures', async () => {
+test('a request is answered only when there are signatures', async () => {
   const wrap = await addWrap('f40')
   const { msgHash } = wrap
   const answers = () => sent.filter((m) => m.type === 'WRAP_SIGNATURES')
@@ -227,7 +227,7 @@ test('F40: a request is answered only when there are signatures', async () => {
   )
 })
 
-test('F4: verifying a signature never waits for the RPC', async () => {
+test('verifying a signature never waits for the RPC', async () => {
   const wrap = await addWrap('slow')
   // Much later, so nothing remembers a recent reply
   const now = Date.now

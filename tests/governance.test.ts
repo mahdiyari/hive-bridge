@@ -167,7 +167,7 @@ afterEach(async () => {
   assert.deepEqual(crashes, [])
 })
 
-test('F27: errors and refused broadcasts lose nothing, and each one is logged once', async () => {
+test('errors and refused broadcasts lose nothing, and each one is logged once', async () => {
   let failReads = 12
   let failBroadcasts = 9
   hive.handler = (method, params) => {
@@ -266,7 +266,7 @@ test('the same start again in the same block is a vote', async () => {
   assert.deepEqual([...get(key).memos.keys()], ['op1', 'op2'])
 })
 
-test('F25: only the first Hive change with enough votes is signed, also after a restart', async () => {
+test('only the first Hive change with enough votes is signed, also after a restart', async () => {
   // After a restart we read our own start before anything about the other one
   const removal = start('op1', 'HIVE', 'remove-signer:op5')
   const addition = start('op3', 'HIVE', 'add-signer:eve')
@@ -353,7 +353,7 @@ test('the next Hive change follows when the first one is refused or a day old', 
   assert.equal(logged(`${first} is a day old: has 1 of 3 signatures`).length, 1)
 })
 
-test('F24: after a restart only what is still valid is signed', async () => {
+test('after a restart only what is still valid is signed', async () => {
   const old = start('op1', 'HIVE', 'add-signer:third', DAY + 5 * MINUTE)
   const added = await execute('add-signer:eve')
   const removed = await execute('remove-signer:eve')
@@ -383,7 +383,7 @@ test('a change in the block of the last one or before it is not signed', async (
   assert.ok(!isSigned(key))
 })
 
-test('F26: a change which opens or locks the treasury is never signed', async () => {
+test('a change which opens or locks the treasury is never signed', async () => {
   // op1 could sign for both of them
   hive.accounts.eve.active = authority(1, { op1: 1 })
   hive.accounts.third.active = authority(1, { op1: 1 }, { third: 1 })

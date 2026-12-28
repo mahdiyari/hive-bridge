@@ -112,7 +112,7 @@ afterEach(async () => {
   start = hive.payouts.length
 })
 
-test('F11: every burn of a transaction is paid once', async () => {
+test('every burn of a transaction is paid once', async () => {
   const tx = txHash('batch')
   burn(1, 'alice', { tx })
   burn(2, 'alice', { tx })
@@ -132,7 +132,7 @@ test('F11: every burn of a transaction is paid once', async () => {
   )
 })
 
-test('F15: a burn which is paid by any other transaction is not paid again', async () => {
+test('a burn which is paid by any other transaction is not paid again', async () => {
   const shared = mock.method(messageList, 'HIVE_SIGNATURES')
   // Before we know the burn, and after we signed it
   await payByOthers(`${txHash(22)}:22`)
@@ -352,7 +352,7 @@ test('a burn is not signed while the contract is paused', async () => {
   await until('the payout', () => payouts().length === 2)
 })
 
-test('F15: a burn which can be paid already in an unknown way is not paid', async () => {
+test('a burn which can be paid already in an unknown way is not paid', async () => {
   const tooOld = 'too old, check if it was paid in another way and pay by hand'
   const warning = mock.method(logger, 'warning')
   const add = (n: number, days: number) =>
@@ -574,7 +574,7 @@ test('the public status does not tell which Hive nodes we use, but the log does'
   assert.match(lines.at(-1), /localhost:1: /)
 })
 
-test('F23: a payout is broadcasted until it is in a block', async () => {
+test('a payout is broadcasted until it is in a block', async () => {
   // One node accepts everything and never shares it
   const silent = await serve((method, params) =>
     method.endsWith('broadcast_transaction') ? {} : real(method, params)
@@ -585,7 +585,7 @@ test('F23: a payout is broadcasted until it is in a block', async () => {
   await until('the payout', () => payouts().length === 1)
 })
 
-test('F13: no burn is skipped after a long outage', async () => {
+test('no burn is skipped after a long outage', async () => {
   eth.handler = () => {
     throw badGateway
   }
@@ -601,7 +601,7 @@ test('F13: no burn is skipped after a long outage', async () => {
   assert.ok(eth.ranges.every(([from, to]) => to - from < 1000))
 })
 
-test('F14: an expired payout is signed again but never paid twice', async () => {
+test('an expired payout is signed again but never paid twice', async () => {
   const count = (n: number) =>
     memos().filter((m) => m.includes(txHash(n))).length
   op2Online = false
@@ -645,7 +645,7 @@ test('F14: an expired payout is signed again but never paid twice', async () => 
   await until('nothing pending', () => pending().length === 0)
 })
 
-test('F12: an old burn is paid even if Hive was down for a day after the start', async () => {
+test('an old burn is paid even if Hive was down for a day after the start', async () => {
   travel(30 * HOUR)
   ;(addedChainServices.ETHHIVE as any).listeners[0]({
     blockTime: Math.floor((startedAt - 7 * 24 * HOUR) / 1000),

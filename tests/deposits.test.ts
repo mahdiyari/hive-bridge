@@ -23,7 +23,7 @@ const { addChainService } = await import('@/core/addChainService')
 const { pendingWraps } = await import('@/core/Wraps')
 const { logger } = await import('@/utils/logger')
 
-test('F1: no deposit can stop the node or the deposits after it', async () => {
+test('no deposit can stop the node or the deposits after it', async () => {
   const warning = mock.method(logger, 'warning')
   // For a contract which was replaced
   const old = hive.transfer('alice', '40.000 HIVE', `ETH:${ADDRESS}`)

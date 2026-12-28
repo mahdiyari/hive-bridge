@@ -36,7 +36,7 @@ const recipients = () =>
     .map(({ payout }) => (payout!.trx.transaction as any).operations[0][1].to)
     .sort()
 
-test('F3, F12: bad burns and RPC errors neither stop polling nor lose other burns', async () => {
+test('bad burns and RPC errors neither stop polling nor lose other burns', async () => {
   burn(1, null)
   burn(2, 'x'.repeat(512))
   burn(3, 'nobody-here')

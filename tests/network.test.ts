@@ -150,7 +150,7 @@ const pendingPayout = async (name: string) => {
 const signaturesIn = (messages: any[]) =>
   messages.filter((m) => m.type === 'HIVE_SIGNATURES')
 
-test('F7: one machine cannot take all the connections', () => {
+test('one machine cannot take all the connections', () => {
   const open = (address: (i: number) => string, count: number) =>
     Array.from({ length: count }, (_, i) => fakeConnection(address(i))).filter(
       isOpen
@@ -181,7 +181,7 @@ test('F7: one machine cannot take all the connections', () => {
   assert.ok(isOpen(fakeConnection(KNOWN)), 'a known peer must have room')
 })
 
-test('F7: a refused connection cannot stop the node', async () => {
+test('a refused connection cannot stop the node', async () => {
   const { hasRoomFor } = network
   network.hasRoomFor = () => false
   const errors: Error[] = []
@@ -215,7 +215,7 @@ test('F7: a refused connection cannot stop the node', async () => {
   assert.deepEqual(errors, [])
 })
 
-test('F7: known peers are never pruned and always redialed', async () => {
+test('known peers are never pruned and always redialed', async () => {
   const known = fakeConnection(KNOWN)
   const others = Array.from({ length: 36 }, (_, i) =>
     fakeConnection(`203.0.113.${i}`)
@@ -369,7 +369,7 @@ test('only an address which can be reached from the internet is public', async (
   assert.equal(peers.getAllPeers()[0].isPublic, false)
 })
 
-test('F4: invalid signatures use up the rate limit of the sender', async (t) => {
+test('invalid signatures use up the rate limit of the sender', async (t) => {
   const { mock: penalties } = t.mock.method(p2pNetwork, 'penalize')
   const { sign, message } = await pendingPayout('f4')
   const attacker = await connect()
@@ -515,14 +515,14 @@ test('missing signatures are requested slower than the rate limit', async (t) =>
   assert.ok(rate < config.network.p2p.messageRateLimit, `${rate} per second`)
 })
 
-test('F5: a peer which does not read is removed', () => {
+test('a peer which does not read is removed', () => {
   const { ws } = fakeConnection('203.0.113.5')
   ws.bufferedAmount = 2 * 1024 * 1024
   p2pNetwork.sendMessage({ type: 'REQUEST_PEERS', private: true })
   assert.equal(ws.readyState, 3)
 })
 
-test('F10: peer lists cannot cause a flood of connections', async () => {
+test('peer lists cannot cause a flood of connections', async () => {
   const peer = await connect()
   dialed.length = 0
   for (let i = 0; i < 20; i++) {
@@ -551,7 +551,7 @@ test('F10: peer lists cannot cause a flood of connections', async () => {
   )
 })
 
-test('F6: the reply of /status is limited in size and time and not redirected', async () => {
+test('the reply of /status is limited in size and time and not redirected', async () => {
   let sent = 0
   let open = 0
   const server = https.createServer(

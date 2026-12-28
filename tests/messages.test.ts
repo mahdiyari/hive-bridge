@@ -29,7 +29,7 @@ const receive = (type: string, data: any) =>
     { id: 'peer' }
   )
 
-test('F2: malformed messages do not stop the node', async (t) => {
+test('malformed messages do not stop the node', async (t) => {
   await startOperators()
   const wrap = await addWrap('aa')
   const { msgHash } = wrap

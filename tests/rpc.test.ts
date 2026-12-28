@@ -26,7 +26,7 @@ const payout = { to: 'a', amount: '1.000 HIVE', memo: 'x' }
 
 const honestHive = () => serve((m, p) => hive.handler(m, p))
 
-test('F16: two colluding Hive nodes cannot forge a deposit or an account', async () => {
+test('two colluding Hive nodes cannot forge a deposit or an account', async () => {
   const fake = new HiveMock(['mallory'], 1)
   fake.transfer('mallory', '9000000.000 HIVE', 'ETH:0x' + '11'.repeat(20))
   config.hive.nodes = await Promise.all([
@@ -50,7 +50,7 @@ test('F16: two colluding Hive nodes cannot forge a deposit or an account', async
   assert.equal(forged, 0)
 })
 
-test('F15: a node which is behind neither changes nor stops the payouts', async () => {
+test('a node which is behind neither changes nor stops the payouts', async () => {
   const stale = new HiveMock(['op1', 'op2'], 2)
   stale.headOffsetMs = -8 * 3_600_000
   let calls = 0
@@ -193,7 +193,7 @@ test('only more than half of the asked nodes can tell that the credits are used 
   assert.ok(!((await errorOf(empty, poor, poor)) instanceof NoCreditsError))
 })
 
-test('F16: a repeated or missing node in .env does not weaken the majority', async () => {
+test('a repeated or missing node in .env does not weaken the majority', async () => {
   const read = (HIVE_NODES: string) => {
     const code = `import('@/core/config').then(({ config }) => console.log(config.hive.nodes.length))`
     const env = { ...process.env, HIVE_NODES }
