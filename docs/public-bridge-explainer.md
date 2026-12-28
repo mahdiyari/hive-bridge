@@ -22,9 +22,8 @@ flowchart LR
     N2 <--> |P2P signatures| N3
     N1 <--> |P2P signatures| N3
 
-    N1 -->|Share signed payload| ETHC[Wrapped Token Contract]
-    N2 -->|Share signed payload| ETHC
-    N3 -->|Share signed payload| ETHC
+    N1 -->|Enough signatures, from any node| U1
+    U1 -->|Claim with the signatures| ETHC[Wrapped Token Contract]
 
     U2[Ethereum User] -->|Burn wrapped token| ETHC
     ETHC -->|Unwrap event| N1
@@ -46,7 +45,7 @@ flowchart LR
    - The address must be your own wallet, because only that address can claim the tokens. Never use the deposit address of an exchange.
    - Claim within 30 days. The nodes stop showing the deposit an hour before the end. After that the contract refuses it, and the operators have to pay the deposit back by hand.
 2. Operators detect the transfer and independently sign the same request.
-3. When enough signatures are collected, the signed payload can be submitted to the Ethereum contract.
+3. When enough signatures are collected, the user claims with them on the Ethereum contract. The nodes never send anything to Ethereum.
 4. The contract verifies signatures on-chain and then mints wrapped tokens.
 
 ### B) Move from Ethereum to Hive
@@ -76,3 +75,5 @@ flowchart LR
 - `GET /proposals` governance proposals of the last day, with their votes and how they ended
 
 The pending lists have pages with `limit` (100, at most 500), `offset` and `sort` (`desc` or `asc`). `X-Total-Count` is the number of all.
+
+To claim a deposit, call `wrap` with `amount`, `trxId`, `opInTrx` and `deadline` from its `data`, and its `signatures`. All times are in milliseconds, only `deadline` is in seconds.
