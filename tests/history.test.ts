@@ -477,6 +477,7 @@ test('a node with an endless history is left, but not one with a big history', a
     await start(3)
     // Every page is valid and new, and there is always one before it
     let next = 9e15
+    const timestamp = isoNow()
     nodes[2].change = (page, [, start, limit]) => {
       const last = start === -1 ? next : start
       return Array.from({ length: limit }, (_, i) => {
@@ -494,7 +495,7 @@ test('a node with an endless history is left, but not one with a big history', a
             ...item,
             op: ['transfer', body],
             trx_id: `${id}`,
-            timestamp: isoNow(),
+            timestamp,
           },
         ]
       })
