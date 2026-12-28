@@ -207,6 +207,20 @@ export const noCredits = (credits: number) =>
 const HALF_N = ethers.N / 2n
 const isoTime = (ms: number) => new Date(ms).toISOString().slice(0, -5)
 
+/** Members are names with their weight. Keys are the ones of publicKeyOf() */
+export const authority = (
+  threshold: number,
+  accounts: Record<string, number>,
+  keys: Record<string, number> = {}
+) => ({
+  weight_threshold: threshold,
+  account_auths: Object.entries(accounts),
+  key_auths: Object.entries(keys).map(([name, w]): [string, number] => [
+    publicKeyOf(name),
+    w,
+  ]),
+})
+
 export class HiveMock {
   private static count = 0
   accounts: Record<string, any> = {}
@@ -233,32 +247,17 @@ export class HiveMock {
   constructor(operators: string[], threshold: number, users: string[] = []) {
     for (const name of [...operators, ...users]) this.addAccount(name)
     this.addAccount('bridge4')
-    this.accounts.bridge4.active = {
-      weight_threshold: threshold,
-      account_auths: operators.map((o) => [o, 1]),
-      key_auths: [],
-    }
+    const members = Object.fromEntries(operators.map((name) => [name, 1]))
+    this.accounts.bridge4.active = authority(threshold, members)
   }
 
   addAccount(name: string) {
     this.accounts[name] = {
       name,
       memo_key: publicKeyOf(name),
-      posting: {
-        weight_threshold: 1,
-        account_auths: [],
-        key_auths: [[publicKeyOf(name), 1]],
-      },
-      owner: {
-        weight_threshold: 1,
-        account_auths: [],
-        key_auths: [[publicKeyOf(name), 1]],
-      },
-      active: {
-        weight_threshold: 1,
-        account_auths: [],
-        key_auths: [[publicKeyOf(name), 1]],
-      },
+      owner: authority(1, {}, { [name]: 1 }),
+      active: authority(1, {}, { [name]: 1 }),
+      posting: authority(1, {}, { [name]: 1 }),
       last_account_update: '2020-01-01T00:00:00',
     }
   }

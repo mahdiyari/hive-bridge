@@ -3,27 +3,20 @@ import { afterEach, mock, test } from 'node:test'
 import { config } from '@/core/config'
 import { logger } from '@/utils/logger'
 import {
+  authority,
   badGateway,
   EthMock,
   HiveMock,
   publicKeyOf,
-  speedUp,
   startMocks,
   until,
   wait,
 } from './mock'
 
-/** Members are names with their weight */
-const authority = (threshold: number, accounts: object, keys: object = {}) => ({
-  weight_threshold: threshold,
-  account_auths: Object.entries(accounts),
-  key_auths: Object.entries(keys).map(([name, w]) => [publicKeyOf(name), w]),
-})
 const ALL = { op1: 1, op2: 1, op3: 1 }
 const names = Object.keys(ALL)
 
-// The operators are updated every 200 ms
-speedUp(300)
+config.network.operators.updateInterval = 20
 const hive = new HiveMock(names, 2)
 await startMocks(hive, new EthMock())
 config.eth.testing = false
@@ -123,8 +116,8 @@ test('a slow update cannot bring back a removed operator', async () => {
   }
   await until('the request for the keys', () => requested.includes('op3'))
   requested.length = 0
-  // Time for three more updates, which must wait for the slow one
-  await wait(600)
+  // Time for many more updates, which must wait for the slow one
+  await wait(200)
   assert.ok(!requested.includes('bridge4'))
   answer()
   await until('the next update', () => requested.includes('bridge4'))

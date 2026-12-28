@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { EthMock, HiveMock, publicKeyOf, startMocks } from './mock'
+import { authority, EthMock, HiveMock, publicKeyOf, startMocks } from './mock'
 
 /**
  * Operators must build identical transactions, also when they run different versions.
@@ -20,13 +20,8 @@ test('F35: the bytes of an unwrap are the same in every version', async () => {
 })
 
 test('F35: the bytes of a signer change are the same in every version', async () => {
-  const active = {
-    weight_threshold: 2,
-    account_auths: ['a-b', 'a.bc', 'abc', 'bridge2', 'bridge5', 'z1'].map(
-      (name): [string, number] => [name, 1]
-    ),
-    key_auths: [[publicKeyOf('direct'), 1]] as [string, number][],
-  }
+  const accounts = { 'a-b': 1, 'a.bc': 1, abc: 1, bridge2: 1, bridge5: 1, z1: 1 }
+  const active = authority(2, accounts, { direct: 1 })
   const trx = await buildAccountUpdate(
     active,
     publicKeyOf('memo'),

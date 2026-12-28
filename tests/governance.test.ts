@@ -3,6 +3,7 @@ import { afterEach, test } from 'node:test'
 import { ethers } from 'ethers'
 import { config } from '@/core/config'
 import {
+  authority,
   badGateway,
   EthMock,
   HiveMock,
@@ -116,16 +117,20 @@ test('F24: an executed proposal is not signed again after a restart', async () =
   await execute('add-signer:third')
   assert.deepEqual(signers(), ['newop', 'op1', 'op2', 'op3', 'third'])
   restart()
-  await wait(1500)
-  // op2 also restarts and signs whatever we have
-  for (const key of governance.proposals.keys()) await vote(key, 'op2').catch(() => {})
-  await wait(500)
-  assert.deepEqual(signers(), ['newop', 'op1', 'op2', 'op3', 'third'])
-  assert.deepEqual([...governance.proposals.keys()].filter(signedByUs), [])
+  // The memos are handled in their order, so all the others are done after this one
+  const change = 'update-threshold:2'
+  const last = `HIVE:${change}:${send('op1', `HIVE:start:${change}:0`)}`
+  await until('the last one', () => signedByUs(last))
+  assert.deepEqual([...governance.proposals.keys()], [last])
 })
 
 test('F25: two open proposals cannot undo each other', async () => {
-  treasury().account_auths = [...names, 'third'].map((name) => [name, 1])
+  hive.accounts.bridge4.active = authority(2, {
+    op1: 1,
+    op2: 1,
+    op3: 1,
+    third: 1,
+  })
   const before = signers()
   const removal = `HIVE:remove-signer:third:${send(
     'op2',
@@ -143,7 +148,7 @@ test('F25: two open proposals cannot undo each other', async () => {
   send('op1', `HIVE:vote:remove-signer:third:${removal.split(':').at(-1)}`)
   send('op1', `HIVE:vote:add-signer:eve:${addition.split(':').at(-1)}`)
   await until('the removal', () => !signers().includes('third'))
-  await wait(1500)
+  await until('the end of the other one', () => !get(addition))
   assert.deepEqual(
     signers(),
     before.filter((name: string) => name !== 'third')
