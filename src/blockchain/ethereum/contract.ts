@@ -8,6 +8,7 @@ export const wrappedHive = new ethers.Interface([
   'function getAllSigners() view returns (tuple(string username, address addr)[])',
   'function multisigThreshold() view returns (uint8)',
   'function paused() view returns (bool)',
+  'function DOMAIN_SEPARATOR() view returns (bytes32)',
   'function lastProposal(bytes32 subject) view returns (uint256)',
 ])
 

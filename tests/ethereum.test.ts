@@ -222,12 +222,39 @@ test('without a majority we stop at once and say why', async () => {
   assert.deepEqual(seen, [])
   assert.match(
     warnings()[0],
-    /(: its events have no blockTimestamp.*){2}no answer/
+    /(: it has no events .* or no blockTimestamp.*){2}no answer/
   )
   const unsynced: Handler = (method, params) =>
     method === 'eth_getBlockByNumber' ? null : good(method, params)
   await (await follow(unsynced, unsynced, good)).service.poll()
   assert.match(warnings()[1], /is it synced/)
+})
+
+test('wrong nodes and addresses are found before anything is read', async () => {
+  const change =
+    (name: string, answer: (params: any) => any): Handler =>
+    (method, params) =>
+      (method === name && answer(params)) || good(method, params)
+  const otherChain = change('eth_call', ([{ to, data }]) => {
+    const { selector } = wrappedHive.getFunction('DOMAIN_SEPARATOR')!
+    return data === selector && ethers.id(`${to} on another chain`)
+  })
+  // Nodes which have deleted the old events don't say so
+  const pruned = change('eth_getLogs', () => [])
+  burn(9900)
+  const start = async (node: Handler, symbol = 'HIVE') => {
+    const { service, seen } = await follow(node, node, good)
+    service.symbol = symbol
+    await service.poll()
+    assert.deepEqual([seen, service.lastPolledAt], [[], 0])
+    return warnings().at(-1)!
+  }
+  const isOther = /^.* 0xc27F\w+ is not the contract of wHIVE on the chain 11155111$/
+  assert.match(await start(otherChain), isOther)
+  assert.match(await start(good, 'HBD'), /0xc27F\w+ is not .* of wHBD/)
+  const empty = change('eth_call', () => '0x')
+  assert.match(await start(empty), /there is no contract at 0xc27F/)
+  assert.match(await start(pruned), /no events from 30 days ago/)
 })
 
 test('a proposal is compared with the last one about the same subject', async () => {
@@ -420,8 +447,9 @@ test('a pause in the middle of a long read is noticed after the range', async (t
   service.onUnwrap(() => void states.push(service.paused))
   await service.poll()
   assert.deepEqual(states, [false, false, true])
-  // Three values at the start and three after a minute, not after each of the 10 ranges
-  assert.equal(calls, 6)
+  // The domain and three values at the start, and three after a minute, not after each of
+  // the 10 ranges
+  assert.equal(calls, 7)
 })
 
 test('an operator whose key does not count is told once', async () => {
@@ -515,6 +543,6 @@ test('we read what the compiled contract writes', () => {
   wrappedHive.forEachFunction(({ selector }) => selectors.push(selector))
   assert.equal(
     selectors.sort().join(),
-    '0x44dd8426,0x5c975abb,0x8c75ec80,0xd42f2f35'
+    '0x3644e515,0x44dd8426,0x5c975abb,0x8c75ec80,0xd42f2f35'
   )
 })

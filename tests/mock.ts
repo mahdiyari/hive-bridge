@@ -121,6 +121,9 @@ export class EthMock {
         }
       case 'eth_call': {
         const fn = wrappedHive.getFunction(params[0].data.slice(0, 10))!
+        if (fn.name === 'DOMAIN_SEPARATOR') {
+          return this.getDomain(params[0].to)
+        }
         // A view with arguments is written as name:argument:argument
         const args = wrappedHive.decodeFunctionData(fn, params[0].data)
         const key = [fn.name, ...args].join(':')
@@ -132,6 +135,8 @@ export class EthMock {
         const { address, topics } = params[0]
         const from = Number(params[0].fromBlock)
         const to = Number(params[0].toBlock)
+        // Without an address it is about everything in the block
+        if (!address) return [this.log({ ...OTHER, block: from })]
         this.ranges.push([from, to])
         if (to > this.finalized + 80) {
           throw new Error('block range extends beyond current head block')
@@ -159,6 +164,18 @@ export class EthMock {
       }
     }
     throw new Error(`unsupported ${method} ${params}`)
+  }
+
+  private getDomain(verifyingContract: string) {
+    const { chainId, contract } = config.eth.sepolia
+    const token = verifyingContract === contract.hbd ? 'HBD' : 'HIVE'
+    const name = `Wrapped ${token}`
+    return ethers.TypedDataEncoder.hashDomain({
+      name,
+      version: '1',
+      chainId,
+      verifyingContract,
+    })
   }
 
   private getLogs(from: number, to: number) {

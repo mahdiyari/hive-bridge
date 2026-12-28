@@ -154,7 +154,9 @@ export class EthereumService implements ChainService {
   private async readEvents() {
     const { number, time } = await this.getFinalizedBlock()
     if (!this.lastPolledBlock) {
-      this.lastPolledBlock = Math.max(0, number - this.historyDepth)
+      const start = Math.max(0, number - this.historyDepth)
+      await this.checkNodes(start)
+      this.lastPolledBlock = start
       logger.info(
         `Reading the claims and burns of w${this.symbol} after block ${this.lastPolledBlock}, about 30 days ago`
       )
@@ -174,6 +176,37 @@ export class EthereumService implements ChainService {
       const date = new Date(time).toISOString()
       throw new Error(`the newest finalized block ${number} is from ${date}`)
     }
+  }
+
+  /**
+   * Nodes of another chain, the contract of the other token and nodes which have deleted
+   * the old events all give good looking answers, so nothing else would tell
+   */
+  private async checkNodes(start: number) {
+    const { contractAddress, symbol, network } = this
+    const { chainId } = network
+    // The contract makes it from its name, address and chain
+    const domain = ethers.TypedDataEncoder.hashDomain({
+      name: `Wrapped ${symbol}`,
+      version: '1',
+      chainId,
+      verifyingContract: contractAddress,
+    })
+    if ((await this.read('DOMAIN_SEPARATOR')) !== domain) {
+      throw new Error(
+        `${contractAddress} is not the contract of w${symbol} on the chain ${chainId}`
+      )
+    }
+    // A block has events of someone. A rare one is empty, so the next try asks for another
+    const block = ethers.toQuantity(start + Math.floor(Math.random() * 100))
+    const filter = { fromBlock: block, toBlock: block }
+    await askMajority(this.nodes, 'the old events', async (node, signal) => {
+      const [log] = await callNode(node, 'eth_getLogs', [filter], { signal })
+      if (!log?.blockTimestamp) {
+        throw new Error('it has no events from 30 days ago or no blockTimestamp')
+      }
+      return true
+    })
   }
 
   private getFinalizedBlock() {
@@ -292,6 +325,9 @@ export class EthereumService implements ChainService {
     const result = await askMajority(this.nodes, name, (node, signal) =>
       callNode(node, 'eth_call', call, { signal })
     )
+    if (result === '0x') {
+      throw new Error(`there is no contract at ${this.contractAddress}`)
+    }
     return wrappedHive.decodeFunctionResult(name, result)[0]
   }
 
