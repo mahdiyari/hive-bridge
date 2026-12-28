@@ -9,8 +9,6 @@
     "test": "node --import tsx --test --test-force-exit \"tests/*.test.ts\""
   },
   "dependencies": {
-    "@noble/curves": "^2.0.1",
-    "@noble/hashes": "^2.0.1",
     "axios": "^1.13.5",
     "dotenv": "17.2.2",
     "ethers": "6.15.0",
@@ -29,8 +27,5 @@
   },
   "keywords": [],
   "author": "",
-  "license": "",
-  "optionalDependencies": {
-    "bufferutil": "^4.1.0"
-  }
+  "license": ""
 }

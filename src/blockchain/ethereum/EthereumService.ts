@@ -3,7 +3,6 @@ import { ChainName, ChainService, UnwrapEvent } from '@/types/chain.types'
 import { PrivateKey, PublicKey } from 'hive-tx'
 import { logger, warnOnce } from '@/utils/logger'
 import { config } from '@/core/config'
-import { bytesToHex } from '@noble/hashes/utils.js'
 import { checkThreshold, operators } from '@/network/Operators'
 import { askMajority, callNode } from '@/utils/rpc.utils'
 import { ContractArgs, Method } from '@/types/governance.types'
@@ -374,12 +373,10 @@ export class EthereumService implements ChainService {
 
   /** Convert Hive public key to ETH address */
   toAddress(publicKey: string) {
-    let address = this.addresses.get(publicKey)
-    if (!address) {
-      const pkey = PublicKey.from(publicKey)
-      address = ethers.computeAddress('0x' + bytesToHex(pkey.key))
-      this.addresses.set(publicKey, address)
-    }
+    const address =
+      this.addresses.get(publicKey) ??
+      ethers.computeAddress(ethers.hexlify(PublicKey.from(publicKey).key))
+    this.addresses.set(publicKey, address)
     return address
   }
 

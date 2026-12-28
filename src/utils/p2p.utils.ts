@@ -1,5 +1,4 @@
-import { sha256 } from '@noble/hashes/sha2.js'
-import { utf8ToBytes } from '@noble/hashes/utils.js'
+import { createHash } from 'node:crypto'
 import axios from 'axios'
 import { Agent } from 'https'
 import { BlockList, isIPv6 } from 'net'
@@ -25,7 +24,8 @@ export const checkPeerStatus = async (
   }
 }
 
-export const sha256String = (data: string) => sha256(utf8ToBytes(data))
+export const sha256String = (data: string) =>
+  createHash('sha256').update(data).digest()
 
 // Ranges which are not reachable from the internet
 const privateRanges = new BlockList()

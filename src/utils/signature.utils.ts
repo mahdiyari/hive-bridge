@@ -1,7 +1,5 @@
-import { secp256k1 } from '@noble/curves/secp256k1.js'
+import { ethers } from 'ethers'
 import { Signature } from 'hive-tx'
-
-const N = secp256k1.Point.Fn.ORDER
 
 /**
  * Verify a Hive signature.
@@ -16,9 +14,10 @@ export const verifyHiveSignature = (
 ) => {
   try {
     let { data, recovery } = Signature.from(signature)
-    const { r, s } = secp256k1.Signature.fromBytes(data, 'compact')
-    if (s > N / 2n) {
-      data = new secp256k1.Signature(r, N - s).toBytes('compact')
+    const s = ethers.toBigInt(data.slice(32))
+    if (s > ethers.N / 2n) {
+      const low = ethers.toBeHex(ethers.N - s, 32)
+      data = ethers.getBytes(ethers.concat([data.slice(0, 32), low]))
       recovery ^= 1
     }
     const canonical = new Signature(data, recovery)
