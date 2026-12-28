@@ -66,7 +66,7 @@ flowchart LR
 ## Governance (How Rules Change)
 
 - Operators can propose signer/threshold changes through governance memos.
-- Votes are signed by operators and shared over P2P.
+- The votes are memos on Hive too. The nodes sign and share the signatures over P2P, for the treasury only after enough votes.
 - Hive-side governance transactions are broadcast by the node once threshold is met.
 - For Ethereum-side governance, signatures are collected and then submitted on-chain by a transaction sender.
 - One operator can pause the Ethereum contracts at once. The end of a pause needs the threshold. The others can remove an operator during a pause, so nobody can keep the bridge paused alone.
@@ -77,4 +77,4 @@ flowchart LR
 - `GET /pending-hive-wraps` pending wrap queue
 - `GET /pending-hive-unwraps` burns which are not paid yet, and why
 - `GET /peers` connected peer nodes
-- `GET /proposals` active governance proposals
+- `GET /proposals` governance proposals of the last day, with their votes and how they ended

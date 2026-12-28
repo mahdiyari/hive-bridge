@@ -43,6 +43,32 @@ One operator is enough, and it stops all claims, burns and transfers. There are 
 
 If there is a new danger during a pause, do the same again at once: it stops the older votes for the end. What to do after that is in the [README of the contract](https://github.com/mahdiyari/hive-bridge-eth).
 
+### Changing the operators, a key or the threshold:
+
+The operators vote three times about every change: for `HIVE` (the treasury), `ETHHIVE` and `ETHHBD` (the contracts). To vote, send 0.001 HIVE from your operator account to `bridge4` with a memo, not encrypted:
+
+- Start, which is also your vote: `governance:HIVE:start:add-signer:alice:0`
+- Vote for it within a day: `governance:HIVE:vote:add-signer:alice:<blockNum>`, with the `blockNum` from `/proposals`
+
+The others are `remove-signer:alice`, `update-threshold:3` and, only for the contracts, `unpause:null`. How many votes are needed is in the [README of the contract](https://github.com/mahdiyari/hive-bridge-eth), and the nodes use the same rules for the treasury. `status` in `/proposals` tells what is missing and how a vote ended.
+
+- `HIVE`: the nodes do the change after enough votes. Start only one at a time, because all the others end with it and must be started again.
+- Contracts: when `status` is `ready`, send it like a pause, but with `addSigner`, `removeSigner`, `updateMultisigThreshold` or `unpause`, everything from `args`, and all the `signatures`.
+
+Keep the threshold at more than half of the operators, but not all of them, in all three places. Otherwise half of them can act alone, or one lost key blocks everything. The nodes only log a warning about it.
+
+**Add an operator:** they need one active key, which no other operator has, and nothing else in the active authority. Vote `add-signer`. They start their node, and when `GET /` shows them as `CONNECTED`, vote for a higher threshold if it isn't more than half anymore. To replace an operator, first add the new one.
+
+**Remove an operator:** vote `remove-signer`. The votes change only the active authority of the treasury. If the operator is also in its owner or posting authority, the nodes log a warning, and you have to change that by hand.
+
+**Replace a key:**
+
+1. Change the active key on Hive. Keep the node with the old key, and start a second one with the new key and another `PORT`. So both the treasury and the contracts still get the signatures.
+2. When `GET /` shows the operator as `CONNECTED`, ask them outside of Hive if it was them. Then vote `add-signer` with the same name, only for the two contracts. `replaces` in `/proposals` is the old address.
+3. After both are executed, stop the old node.
+
+**Stolen key:** first pause both contracts. Change the key with the owner key and go on as above without the old node, or remove the operator. End the pause only after that.
+
 ### Paying a burn by hand:
 
 `status` in `/pending-hive-unwraps` tells why a burn is not paid yet. The nodes go on by themselves when that is solved, so pay only the ones with `pay by hand`. The list has pages of up to 500 burns (`?limit=500&offset=500`), and `X-Total-Count` is the number of all.
