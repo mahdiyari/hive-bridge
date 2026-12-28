@@ -7,14 +7,7 @@ This bridge lets people move value between Hive and Ethereum:
 - `HIVE/HBD -> Ethereum`: users receive wrapped tokens.
 - `Ethereum -> HIVE/HBD`: users burn wrapped tokens and receive native tokens back on Hive.
 
-No single operator can move funds alone. Multiple independent operators must approve each action, except for an emergency pause.
-
-## Why It Is Trust-Reduced
-
-- `Multi-operator approvals`: every wrap/unwrap requires a threshold of signatures.
-- `On-chain verification`: signatures are verified before minting or releasing funds.
-- `Public operator set`: operator list and threshold come from Hive treasury authority.
-- `Event-driven checks`: both chains are monitored continuously for expected events.
+No single operator can move funds alone. Multiple independent operators must approve each action, except for an emergency pause. The operators and their threshold are public: they are the active authority of the treasury account on Hive.
 
 ## Simple System View
 
@@ -58,7 +51,7 @@ flowchart LR
 
 ### B) Move from Ethereum to Hive
 
-1. User burns wrapped tokens in the Ethereum bridge contract.
+1. User burns wrapped tokens in the Ethereum bridge contract, at least 1 HIVE or 1 HBD.
 2. Operators detect the burn event and prepare a Hive transfer.
 3. When enough signatures are collected, a signed Hive transaction is broadcast to release funds.
 4. The memo of that transfer is `ETH:<transaction hash>:<log index>` of the burn, so every payout can be checked against its burn. To settle a burn by hand, operators must follow the steps in the README, otherwise it can be paid twice.
@@ -71,10 +64,15 @@ flowchart LR
 - For Ethereum-side governance, signatures are collected and then submitted on-chain by a transaction sender.
 - One operator can pause the Ethereum contracts at once. The end of a pause needs the threshold. The others can remove an operator during a pause, so nobody can keep the bridge paused alone.
 
-## Public API Surface (for transparency dashboards)
+## Public API
 
-- `GET /` overall health, operators, threshold, and pending counts
-- `GET /pending-hive-wraps` pending wrap queue
+- `GET /` health, operators, thresholds, contracts and pending counts. `HEALTHY` means that users can claim and burn both tokens now
+- `GET /status` only the health
+- `GET /config` contracts, thresholds, treasury and the minimum
+- `GET /pending-hive-wraps` deposits which can be claimed, with their signatures
+- `GET /pending-hive-wraps/<Hive username or Ethereum address>` only the ones of a user
 - `GET /pending-hive-unwraps` burns which are not paid yet, and why
 - `GET /peers` connected peer nodes
 - `GET /proposals` governance proposals of the last day, with their votes and how they ended
+
+The pending lists have pages with `limit` (100, at most 500), `offset` and `sort` (`desc` or `asc`). `X-Total-Count` is the number of all.

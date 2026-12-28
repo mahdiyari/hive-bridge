@@ -27,8 +27,6 @@ const getNodes = (name: string) => {
 /** More than half of the nodes must agree, so a few bad ones can't lie to us */
 export const majority = (nodes: string[]) => Math.floor(nodes.length / 2) + 1
 
-// Operators should set their own nodes: if everyone asks the same nodes then
-// whoever controls those can fool all the operators at once
 const hiveNodes = getNodes('HIVE_NODES')
 const ethNodes = getNodes('ETH_NODES')
 
@@ -53,7 +51,6 @@ export const config = {
   },
   hive: {
     treasury: 'bridge4',
-    // The majority must agree
     nodes: hiveNodes ?? [
       'https://api.hive.blog',
       'https://rpc.mahdiyari.info',
@@ -74,29 +71,20 @@ export const config = {
   },
   eth: {
     testing: true,
-    // Nodes must:
-    // - have the events of the last 33 days
-    // - allow at least 1,000 blocks per request. With less a start can take hours
-    // - have a blockTimestamp in the events (Geth 1.16, Nethermind 1.35, Besu 25.11,
-    //   Erigon 3.2.2 or newer)
-    // Testing on sepolia
+    // What the nodes must be able to do is in .env.example
     sepolia: {
       chainId: 11155111,
       contract: {
-        // Deposits and proposals of a contract from before its genesis are ignored. To
-        // replace a contract, first pause the old one for good. Only then set the new
-        // address, with the newest Hive block as genesis. Otherwise a deposit can be
-        // claimed on both, because the old nodes still sign for the old one. Then settle by
-        // hand what is still open on the old one: its deposits, and the last burns, which
-        // wait for the end of the pause in /pending-hive-unwraps
-        // The node doesn't start until all of it is set
+        // The node doesn't start until all of it is set. To replace a contract, follow the
+        // steps in the README, because with only a new address a deposit can be claimed on
+        // the old and the new one
         hive: '0x0000',
         hiveGenesis: Infinity,
         hbd: '0x0000',
         hbdGenesis: Infinity,
       },
-      // The majority must agree. The one of pocket sometimes refuses requests or old
-      // blocks, but the other free ones refuse much more or allow only 100 blocks
+      // The one of pocket sometimes refuses requests or old blocks, but the other free ones
+      // refuse much more or allow only 100 blocks
       nodes: ethNodes ?? [
         'https://sepolia.gateway.tenderly.co',
         'https://eth-sepolia-testnet.api.pocket.network',
@@ -112,8 +100,7 @@ export const config = {
         hbd: '0x0000',
         hbdGenesis: Infinity,
       },
-      // The majority must agree, so dead nodes in this list make it weaker
-      // There are also other free rpc nodes like Infura but require registration
+      // Dead nodes agree with nobody, so they make the majority weaker
       nodes: ethNodes ?? [
         'https://mainnet.gateway.tenderly.co',
         'https://eth.api.pocket.network',
