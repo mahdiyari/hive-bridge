@@ -470,17 +470,6 @@ test('memos of other people cost no request', async () => {
   assert.equal(status(other), '')
 })
 
-test('nobody can keep the nodes busy with many starts, except for our own', async () => {
-  const from = (name: string) =>
-    [...governance.proposals.values()].filter(({ memos }) => memos.has(name))
-  for (let i = 0; i < 40; i++) {
-    send('op2', 'ETHHBD:start:update-threshold:4:0')
-    send('op1', 'ETHHBD:start:update-threshold:4:0')
-  }
-  await until('ours', () => from('op1').length === 40)
-  assert.equal(from('op2').length, 30)
-})
-
 test('a pause is signed at once, whatever else is slow or fails', async () => {
   // A round of the loop never ends, because the nodes of both chains are silent
   const silent = new Promise(() => {})
@@ -574,6 +563,69 @@ test('a change is never built on the treasury from before the last one', async (
   treasury().last_account_update = new Date(before).toISOString().slice(0, -5)
   await quiet.process(change)
   assert.ok(change.signatures.has('op1'))
+})
+
+test('a vote counts also if the nodes agree about the start only after it', () => {
+  const { quiet, send } = createQuiet()
+  for (const name of ['op2', 'op3', 'op4']) send(name, 'HIVE', 'add-signer:eve')
+  const other = send('op2', 'HIVE', 'add-signer:third', true)
+  for (const name of ['op3', 'op4']) send(name, 'HIVE', 'add-signer:third')
+  const change = send('alice', 'HIVE', 'add-signer:eve', true)
+  assert.deepEqual([...change.memos.keys()].sort(), [
+    'alice',
+    'op2',
+    'op3',
+    'op4',
+  ])
+  // The other one can be signed already, so this one must not come before it
+  assert.ok(Math.min(...change.memos.values()) > Math.max(...other.memos.values()))
+  // A vote for a block in the future could wait there for longer than a day
+  const blockNum = Math.floor(Date.now() / 3000) - 5
+  const timestamp = blockNum * 3000
+  const vote = `governance:ETHHIVE:vote:pause:null:${blockNum + 1}`
+  quiet.addTransfer({ from: 'op2', memo: vote, blockNum, timestamp })
+  const start = 'governance:ETHHIVE:start:pause:null:0'
+  quiet.addTransfer({ from: 'op3', memo: start, blockNum: blockNum + 1, timestamp })
+  const pause = quiet.proposals.get(`ETHHIVE:pause:null:${blockNum + 1}`)
+  assert.deepEqual([...pause.memos.keys()], ['op3'])
+})
+
+test('a stranger with the same start in the same block does not stop a pause', async () => {
+  const { send } = createQuiet()
+  send('eve', 'ETHHIVE', 'pause:null', true)
+  const pause = send('op1', 'ETHHIVE', 'pause:null', true)
+  await until('ours', () => pause.signatures.has('op1'))
+  assert.deepEqual(pause.voters, ['op1'])
+})
+
+test('nobody can keep the nodes busy with many memos, except for our own', () => {
+  // Noon, so everything of this day is still valid
+  travel(DAY * 1.5 - (Date.now() % DAY))
+  const midnight = Date.now() - DAY / 2
+  const { quiet } = createQuiet()
+  const send = (from: string, memo: string, timestamp: number) => {
+    const blockNum = timestamp / 3000
+    quiet.addTransfer({ from, memo: `governance:${memo}`, blockNum, timestamp })
+  }
+  const start = 'ETHHBD:start:update-threshold:4:0'
+  const countOf = (name: string) =>
+    [...quiet.proposals.values()].filter(({ memos }) => memos.has(name)).length
+  for (let i = 0; i < 101; i++) {
+    const time = midnight + i * MINUTE
+    send('op1', start, time)
+    // op2 votes for the starts of others and starts some too
+    send('eve', start, time + 3000)
+    const block = (time + 3000) / 3000
+    send('op2', `ETHHBD:vote:update-threshold:4:${block}`, time + 6000)
+    if (i % 2) send('op2', start, time + 9000)
+  }
+  assert.deepEqual(['op1', 'eve', 'op2'].map(countOf), [101, 100, 100])
+  // The ones which are too old count too, so it is the same after a restart
+  for (let i = 0; i < 100; i++) send('op3', start, midnight - DAY + i * MINUTE)
+  send('op3', start, midnight - MINUTE)
+  assert.equal(countOf('op3'), 0)
+  send('op3', start, midnight)
+  assert.equal(countOf('op3'), 1)
 })
 
 test('an ended proposal costs no more requests', async (t) => {

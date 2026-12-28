@@ -28,10 +28,14 @@ const { username: USERNAME, activeKey: ACTIVE_KEY } = config.hive.operator
 /** Changes of the signers, the threshold and the pause by the memos of the operators */
 export class Governance {
   private readonly INTERVAL = 10_000
-  /** Per sender, so nobody can keep the nodes busy with thousands of cheap memos */
-  private readonly MAX_STARTS = 30
+  /** Per sender and day, so nobody can keep the nodes busy, also not with a stolen key */
+  private readonly MEMOS_PER_DAY = 100
   /** All of the last day, also the ones which have ended */
   readonly proposals: Map<ProposalKey, Proposal> = new Map()
+  /** By sender and day */
+  private readonly memoCounts: Map<string, number> = new Map()
+  /** Who voted before the start came, because the Hive nodes didn't agree about it at once */
+  private readonly early: Map<ProposalKey, Set<string>> = new Map()
   private memoCount = 0
 
   constructor() {
@@ -44,19 +48,36 @@ export class Governance {
    */
   addTransfer(transfer: TransferBody) {
     const { from, memo, blockNum, timestamp } = transfer
-    // Also a vote, because it is never older than its proposal
-    if (!memo.startsWith('governance:') || isExpired(timestamp)) {
+    if (!memo.startsWith('governance:')) {
       return
     }
     const [, chain, action, change, number] = memo.match(MEMO) ?? []
+    // Also the old ones, otherwise a node would accept other memos after a restart
+    const isAllowed = !change || this.countMemo(from, timestamp)
+    // Also a vote, because it is never older than its proposal
+    if (!isAllowed || isExpired(timestamp)) {
+      return
+    }
     const block = action === 'start' ? blockNum : Number(number)
     const key = `${chain}:${change}:${block}` as ProposalKey
     if (action === 'start' && !this.proposals.has(key)) {
       this.open(key, transfer)
     }
     const proposal = this.proposals.get(key)
-    if (proposal && !proposal.memos.has(from)) {
-      proposal.memos.set(from, this.memoCount++)
+    const senders = this.early.get(key) ?? new Set()
+    senders.add(from)
+    if (proposal) {
+      this.early.delete(key)
+      for (const name of senders) {
+        if (!proposal.memos.has(name)) {
+          // The number is not from before the start, because now another proposal with
+          // enough votes can be signed already
+          proposal.memos.set(name, this.memoCount++)
+        }
+      }
+    } else if (block <= blockNum) {
+      // Nobody can vote for a start in the future
+      this.early.set(key, senders)
     }
     // Only our own memo is worth a request at once, because everyone can send one
     if (from !== USERNAME || !ACTIVE_KEY) {
@@ -65,20 +86,23 @@ export class Governance {
     if (proposal && !proposal.hasEnded) {
       this.process(proposal)
     } else {
-      const reason = proposal?.status ?? 'it is wrong or about nothing open'
+      const reason =
+        proposal?.status ?? 'it is wrong or its start is not known yet'
       logger.warning(`Your memo ${memo} does nothing: ${reason}`)
     }
   }
 
+  /** Returns false if the sender has sent too many on that day */
+  private countMemo(from: string, timestamp: number) {
+    const id = `${from}:${new Date(timestamp).toISOString().slice(0, 10)}`
+    const count = (this.memoCounts.get(id) ?? 0) + 1
+    this.memoCounts.set(id, count)
+    // Our own pause always works on our node, also if a thief of our key sends many
+    return count <= this.MEMOS_PER_DAY || from === USERNAME
+  }
+
   private open(proposalKey: ProposalKey, transfer: TransferBody) {
-    const { from, blockNum, timestamp: createdAt } = transfer
-    const started = [...this.proposals.values()].filter(
-      ({ memos }) => memos.keys().next().value === from
-    )
-    // Our own pause always works on our node, also if a thief of our key starts many
-    if (started.length >= this.MAX_STARTS && from !== USERNAME) {
-      return
-    }
+    const { blockNum, timestamp: createdAt } = transfer
     const parts = proposalKey.split(':') as [ChainSymbolKey, Method, string]
     const [chain, method, target] = parts
     const start = { proposalKey, chain, method, target, blockNum, createdAt }
