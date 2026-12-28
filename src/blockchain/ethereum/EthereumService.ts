@@ -21,7 +21,7 @@ const PROPOSALS: Record<
   },
   'remove-signer': {
     name: 'removeSigner',
-    types: ['address'],
+    types: ['string'],
     subject: 'signer',
   },
   'update-threshold': {
@@ -117,7 +117,7 @@ export class EthereumService implements ChainService {
   private async readState() {
     const [threshold, paused, signers] = await Promise.all([
       this.read('multisigThreshold').then(Number),
-      this.isPaused(),
+      this.read('paused'),
       this.readSigners(),
     ])
     if (threshold !== this.multisigThreshold) {
@@ -296,17 +296,13 @@ export class EthereumService implements ChainService {
     return signers
   }
 
-  /** Asks now, because a vote can come right after a pause or a restart */
-  isPaused(): Promise<boolean> {
-    return this.read('paused')
-  }
-
   /** Start time in ms of the last executed one about the same signer, threshold or pause */
-  async getLastProposal(method: Method, [address]: ContractArgs) {
+  async getLastProposal(method: Method, args: ContractArgs) {
     const { subject } = PROPOSALS[method]
+    const username = args.at(-1) as string
     const key =
       subject === 'signer'
-        ? ethers.zeroPadValue(address as string, 32)
+        ? ethers.id(username)
         : ethers.encodeBytes32String(subject)
     return Number(await this.read('lastProposal', key)) * 1000
   }

@@ -30,6 +30,19 @@ npm run start
 
 ---
 
+### Pausing in an emergency:
+
+One operator is enough, and it stops all claims, burns and transfers. There are two contracts, so do every step for both.
+
+1. From your operator account send 0.001 HIVE to `bridge4` twice, with these memos, not encrypted:
+   - `governance:ETHHIVE:start:pause:null:0`
+   - `governance:ETHHBD:start:pause:null:0`
+2. Some seconds later `/proposals` of your node has both. Copy `createdAt` and your signature from `signatures`.
+3. Open the contract on Etherscan (the addresses are in `/config`), then Contract, Write Contract, `pause`. `startedAt` is `createdAt` without the last three zeros, and `signatures` is `["0x..."]`. Any wallet with some ETH can send it. If it is refused with `InvalidProposalTime`, wait 15 seconds and try again.
+4. Check that `paused` in Read Contract says true, on both contracts.
+
+If there is a new danger during a pause, do the same again at once: it stops the older votes for the end. What to do after that is in the [README of the contract](https://github.com/mahdiyari/hive-bridge-eth).
+
 ### Paying a burn by hand:
 
 `status` in `/pending-hive-unwraps` tells why a burn is not paid yet. The nodes go on by themselves when that is solved, so pay only the ones with `pay by hand`. The list has pages of up to 500 burns (`?limit=500&offset=500`), and `X-Total-Count` is the number of all.

@@ -212,13 +212,21 @@ test('a proposal has the threshold of its chain and plain signatures', async () 
   // The time of a block is in whole seconds
   const time = Math.floor(Date.now() / 1000) * 1000
   const pause = new Proposal('ETHHIVE', 'pause', time, 5, 'null')
-  const threshold = new Proposal('ETHHIVE', 'update-threshold', time, 5, '1')
+  // The contracts need as many for a higher one as it asks for
+  const [lower, higher] = ['1', '3'].map(
+    (target) => new Proposal('ETHHIVE', 'update-threshold', time, 5, target)
+  )
   const update = new Proposal('HIVE', 'add-signer', time, 5, 'alice')
   await pause.build()
-  await threshold.build()
+  const signers = eth.signers
+  eth.signers = ['op1', 'op2', 'op3'].map((name) => [name, ethers.ZeroAddress])
+  await lower.build()
+  await higher.build()
+  eth.signers = signers
+  await (addedChainServices.ETHHIVE as any).readState()
   const signature = ethKey.sign(pause.msgHash!).serialized
   await pause.vote('op1', signature)
-  for (const p of [pause, threshold, update]) proposals.set(p.proposalKey, p)
+  for (const p of [pause, lower, higher, update]) proposals.set(p.proposalKey, p)
   assert.deepEqual(
     (await get('/proposals')).map((p: any) => [
       p.chain,
@@ -230,6 +238,7 @@ test('a proposal has the threshold of its chain and plain signatures', async () 
       // One operator is enough for a pause
       ['ETHHIVE', 1, [], { op1: signature }],
       ['ETHHIVE', 2, [1], {}],
+      ['ETHHIVE', 3, [3], {}],
       ['HIVE', 1, [], {}],
     ]
   )

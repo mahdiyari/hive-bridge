@@ -204,43 +204,38 @@ test('F27: a node which accepts but never shares a broadcast is left', async () 
 })
 
 test('F29: votes and removals use the signers of the contract', async () => {
-  // op1 changed the key and is in the contract twice
   const service: any = addedChainServices.ETHHIVE
-  const old = ['op1', addressOf('old-op1')] as [string, string]
   eth.signers = [
     ['op1', addressOf('op1')],
     ['op2', addressOf('op2')],
     ['op3', addressOf('other-op3')],
-    old,
+    // Not an operator on Hive anymore
+    ['op4', addressOf('op4')],
   ]
   // The service never polled, and a proposal must not use an old list
   service.signers = []
-  const ambiguous = `ETHHIVE:remove-signer:op1:${send(
-    'op1',
-    'ETHHIVE:start:remove-signer:op1:0'
-  )}`
-  const exact = `ETHHIVE:remove-signer:${old[1]}:${send(
-    'op1',
-    `ETHHIVE:start:remove-signer:${old[1]}:0`
-  )}`
-  await until('the proposal signed by us', () => signedByUs(exact))
-  assert.equal(get(ambiguous), undefined)
+  const start = (change: string) =>
+    `ETHHIVE:${change}:${send('op1', `ETHHIVE:start:${change}:0`)}`
+  const unknown = start('remove-signer:eve')
+  const removal = start('remove-signer:op4')
+  await until('the removal signed by us', () => signedByUs(removal))
+  assert.equal(get(unknown), undefined)
   service.signers = []
-  const all = `ETHHIVE:update-threshold:4:${send(
-    'op1',
-    'ETHHIVE:start:update-threshold:4:0'
-  )}`
-  await until('the threshold signed by us', () => signedByUs(all))
-  const { createdAt } = get(exact)!
-  const msgHash = service.hashProposal('remove-signer', createdAt, [old[1]])
-  assert.equal((get(exact) as any).msgHash, msgHash)
+  const threshold = start('update-threshold:4')
+  await until('the threshold signed by us', () => signedByUs(threshold))
+  const { args, msgHash, signatures } = get(removal)!
+  assert.deepEqual(args, ['op4'])
+  const vote = (name: string, key = name) =>
+    get(removal)!.vote(
+      name,
+      new ethers.SigningKey(keyOf(key).key).sign(msgHash!).serialized
+    )
   // The Hive key of op3 is not the signer in the contract
-  const sign = (name: string) =>
-    new ethers.SigningKey(keyOf(name).key).sign(msgHash).serialized
-  await get(exact)!.vote('op3', sign('op3'))
-  assert.ok(!get(exact)!.signatures.has('op3'))
-  await get(exact)!.vote('op3', sign('other-op3'))
-  assert.ok(get(exact)!.signatures.has('op3'))
+  assert.equal(await vote('op3'), 'invalid')
+  assert.equal(await vote('op3', 'other-op3'), 'added')
+  // The contract doesn't count the vote of who is removed
+  assert.equal(await vote('op4'), 'ignored')
+  assert.deepEqual(signatures.operators, ['op1', 'op3'])
 })
 
 test('a proposal for an old contract is not signed for the new one', async (t) => {
@@ -263,7 +258,7 @@ test('only a proposal which is newer than the last executed one is signed', asyn
     `ETHHIVE:${change}:${send('op1', `ETHHIVE:start:${change}:0`, agoMs)}`
   // Only another one about the same signer, the threshold or the pause counts
   const [signer, threshold, pause] = [
-    ethers.zeroPadValue(addressOf('op2'), 32),
+    ethers.id('op2'),
     ethers.encodeBytes32String('threshold'),
     ethers.encodeBytes32String('pause'),
   ].map((subject) => `lastProposal:${subject}`)
@@ -295,21 +290,14 @@ test('only a proposal which is newer than the last executed one is signed', asyn
   }
 })
 
-test('F28: a signature which is useless now is not made', async () => {
-  const unpause = `ETHHIVE:unpause:null:${send(
-    'op1',
-    'ETHHIVE:start:unpause:null:0'
-  )}`
+test('a pause is also signed during a pause', async () => {
+  eth.views.paused = true
+  const service: any = addedChainServices.ETHHIVE
+  await service.readState()
   const pause = `ETHHIVE:pause:null:${send(
     'op1',
     'ETHHIVE:start:pause:null:0'
   )}`
   await until('the pause signed by us', () => signedByUs(pause))
-  await wait(300)
-  assert.ok(!signedByUs(unpause))
-  // The service never polled, like right after a restart. It must not stop the vote
-  eth.views.paused = true
-  const block = send('op1', 'ETHHIVE:start:unpause:null:0')
-  await until('the unpause', () => signedByUs(`ETHHIVE:unpause:null:${block}`))
   eth.views.paused = false
 })

@@ -66,7 +66,6 @@ export class Governance {
     // "governance:chain:vote:method:target:blockNum" - blockNum of the start transfer
     // e.g. "governance:HIVE:start:add-signer:mahdiyari:0"
     // e.g. "governance:ETHHIVE:vote:add-signer:mahdiyari:50000000"
-    // remove-signer on other chains accepts an address as the target too
     const memoParts = transfer.memo.split(':')
     if (memoParts.length !== 6 || memoParts[0] !== 'governance') {
       return
@@ -143,7 +142,7 @@ export class Governance {
     const proposalKey: ProposalKey = proposal.proposalKey
     if ((await proposal.vote(USERNAME!, signature)) !== 'added') {
       logger.warning(
-        `Your vote was not counted, already voted or your key is not a signer: ${proposalKey}`
+        `Your vote was not counted, already voted, about your own removal or your key is not a signer: ${proposalKey}`
       )
       return
     }

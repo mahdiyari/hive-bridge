@@ -15,6 +15,6 @@ export type Method =
 
 /**
  * What the function of the contract takes, besides the time and the signatures.
- * add-signer: address, username - remove-signer: address - update-threshold: threshold
+ * add-signer: address, username - remove-signer: username - update-threshold: threshold
  */
 export type ContractArgs = (string | number)[]

@@ -146,6 +146,10 @@ export class Proposal {
   async vote(operator: string, signature: string): Promise<SignatureResult> {
     const { chain, msgHash, trx, signatures } = this
     if (chain !== 'HIVE') {
+      // The contract doesn't count it, because the others must be enough without them
+      if (this.method === 'remove-signer' && operator === this.target) {
+        return 'ignored'
+      }
       const service = addedChainServices[chain]
       return msgHash
         ? signatures.addForChain(service, msgHash, operator, signature)
@@ -173,9 +177,14 @@ export class Proposal {
     if (this.method === 'pause') {
       return 1
     }
-    return this.chain === 'HIVE'
-      ? hiveMultisigThreshold
-      : addedChainServices[this.chain].multisigThreshold
+    if (this.chain === 'HIVE') {
+      return hiveMultisigThreshold
+    }
+    const { multisigThreshold } = addedChainServices[this.chain]
+    // The contract wants as many for a higher threshold as it asks for
+    return this.method === 'update-threshold'
+      ? Math.max(multisigThreshold, Number(this.target))
+      : multisigThreshold
   }
 
   hasEnoughVotes(): boolean {

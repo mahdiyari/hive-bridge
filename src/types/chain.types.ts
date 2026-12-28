@@ -41,7 +41,6 @@ export interface ChainService {
    * The contract refuses it and older ones
    */
   getLastProposal(method: Method, args: ContractArgs): Promise<number>
-  isPaused(): Promise<boolean>
   /** As of the last poll */
   getSigners(): Promise<[username: string, address: string][]>
   /** Asks now, because a proposal which was rejected by an old list stays rejected */
@@ -53,7 +52,7 @@ export interface ChainService {
   lastPolledAt: number
   /** Infinity until it is known */
   multisigThreshold: number
-  /** As of the last poll, isPaused() asks now */
+  /** As of the last poll */
   paused?: boolean
   name: ChainName
   symbol: 'HIVE' | 'HBD'

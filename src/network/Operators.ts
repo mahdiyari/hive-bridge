@@ -121,7 +121,7 @@ const updateOperators = async () => {
         operators.set(username, new Operator(publicKey))
       } else if (op.publicKey !== publicKey) {
         logger.warning(
-          `Operator ${username} changed their active key! The contracts still have the old one, replace it with the proposals remove-signer and add-signer`
+          `Operator ${username} changed their active key! The contracts still have the old one, replace it with the proposal add-signer`
         )
         op.publicKey = publicKey
       }

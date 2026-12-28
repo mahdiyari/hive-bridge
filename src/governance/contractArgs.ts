@@ -18,18 +18,10 @@ export const getContractArgs = async (
       }
       return [chain.toAddress(pubKeys[0]), target]
     case 'remove-signer':
-      // The target is the username or the address. An operator who changed their key
-      // can be in the contract twice and only the address tells which one to remove
-      const matches = (await chain.readSigners()).filter(
-        ([username, address]) =>
-          username === target || address.toLowerCase() === target.toLowerCase()
-      )
-      if (matches.length !== 1) {
-        throw new InvalidProposal(
-          `${target} is ${matches.length} signers of the contract. If more than one, use the address`
-        )
+      if (!(await chain.readSigners()).some(([name]) => name === target)) {
+        throw new InvalidProposal(`${target} is not a signer of the contract`)
       }
-      return [matches[0][1]]
+      return [target]
     case 'update-threshold':
       const threshold = parseThreshold(target)
       if (threshold > (await chain.readSigners()).length) {
@@ -38,10 +30,8 @@ export const getContractArgs = async (
       return [threshold]
     case 'pause':
     case 'unpause':
-      // The contract refuses it now, but the signatures can be used later on the same day
-      if ((await chain.isPaused()) === (method === 'pause')) {
-        throw new InvalidProposal(`the contract is already ${method}d`)
-      }
+      // Also a pause during a pause, because it stops the older votes for the end. And
+      // signatures for an end without a pause are useless after the next pause starts
       return []
   }
 }
