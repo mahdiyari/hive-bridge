@@ -18,6 +18,8 @@ const { operators, startOperators } = await import('@/network/Operators')
 const { startListening } = await import('@/network/startListening')
 const { startHeartbeat } = await import('@/network/heartbeat')
 const { logger } = await import('@/utils/logger')
+const { addedChainServices } = await import('@/blockchain')
+const { hiveService } = await import('@/blockchain/hive/HiveService')
 startListening()
 await startOperators()
 
@@ -42,8 +44,14 @@ const digestOf = ({ operator, peerId, timestamp }: any) =>
     `{"operator":"${operator}","peerId":"${peerId}","timestamp":${timestamp}}`
   )
 
-test('an operator sends heartbeats only with the key which counts', async () => {
+test('an operator sends heartbeats only if it can sign and with the key which counts', async () => {
   const op1 = operators.get('op1')!
+  const { ETHHIVE, ETHHBD } = addedChainServices
+  // The others would count on us, but we don't know the burns of HBD yet
+  hiveService.knownUntil = ETHHIVE.lastPolledAt = Date.now()
+  beat()
+  assert.deepEqual([other.sent, op1.status()], [[], 'WAITING'])
+  ETHHBD.lastPolledAt = Date.now()
   beat()
   const [heartbeat] = other.sent
   const { signature } = heartbeat.data

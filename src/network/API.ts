@@ -5,7 +5,7 @@ import { ethers } from 'ethers'
 import { ErrorRequestHandler, Express, Request, Response } from 'express'
 import { peers } from './Peers'
 import { hiveMultisigThreshold, operators, operatorsReadAt } from './Operators'
-import { addedChainServices } from '@/blockchain'
+import { addedChainServices, isUpToDate, MAX_POLL_AGE } from '@/blockchain'
 import { hiveService } from '@/blockchain/hive/HiveService'
 import { version } from '../../package.json'
 import { governance } from '@/governance/Governance'
@@ -17,7 +17,6 @@ import { ChainService } from '@/types/chain.types'
 
 const startedAt = Date.now()
 const MAX_QUERY_LIMIT = 500
-const MAX_POLL_AGE = 5 * 60 * 1000
 // Ethereum needs about 15 minutes to finalize a burn, and the payout a minute
 const MAX_PAYOUT_AGE = 60 * 60 * 1000
 
@@ -86,16 +85,14 @@ const getHealth = () => {
     last_polls[key] = chain.lastPolledAt
     canSign &&= isUsable(chain)
   }
-  const isUpToDate = Object.values(last_polls).every(
-    (time) => Date.now() - time < MAX_POLL_AGE
-  )
+  const knowsAll = isUpToDate() && Date.now() - operatorsReadAt < MAX_POLL_AGE
   // Anyone can burn to an account which doesn't exist
   const paysInTime = [...pendingUnwraps.getAllBurns().values()].every(
     ({ byHand, time }) => byHand || Date.now() - time < MAX_PAYOUT_AGE
   )
   return {
     bridge_health:
-      canSign && isUpToDate && paysInTime ? 'HEALTHY' : 'UNKNOWN',
+      canSign && knowsAll && paysInTime ? 'HEALTHY' : 'UNKNOWN',
     last_polls,
   }
 }
