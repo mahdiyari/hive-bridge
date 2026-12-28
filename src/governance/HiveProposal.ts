@@ -87,7 +87,10 @@ export class HiveProposal extends Proposal {
     const threshold = Number(target)
     const others = active.account_auths.filter(([name]) => name !== target)
     const isSigner = others.length < active.account_auths.length
-    if (method === 'update-threshold' && threshold !== active.weight_threshold) {
+    if (
+      method === 'update-threshold' &&
+      threshold !== active.weight_threshold
+    ) {
       return { ...active, weight_threshold: threshold }
     }
     if (method === 'remove-signer' && isSigner) {

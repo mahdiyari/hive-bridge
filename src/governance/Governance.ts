@@ -11,6 +11,8 @@ import { ContractProposal } from './ContractProposal'
 import { HiveProposal } from './HiveProposal'
 import { isExpired, Proposal, ProposalEnd } from './Proposal'
 
+const CHAINS = ['HIVE', ...Object.keys(addedChainServices)].join('|')
+
 /**
  * The number is the block of the start transfer, or 0 in the start itself, e.g.
  * governance:HIVE:start:add-signer:mahdiyari:0
@@ -18,7 +20,7 @@ import { isExpired, Proposal, ProposalEnd } from './Proposal'
  * With threshold 1 every operator could do everything alone, so it is from 2 to 99
  */
 const MEMO = new RegExp(
-  `^governance:(HIVE|${Object.keys(addedChainServices).join('|')}):(start|vote)` +
+  `^governance:(${CHAINS}):(start|vote)` +
     ':((?:add|remove)-signer:[a-z0-9.-]{3,16}|(?:un)?pause:null' +
     '|update-threshold:(?:[2-9]|[1-9]\\d)):(\\d+)$'
 )

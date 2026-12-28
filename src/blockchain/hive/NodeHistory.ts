@@ -98,7 +98,9 @@ export class NodeHistory {
 const pastTime = (timestamp: string) => {
   const time = hiveTime(timestamp)
   if (time > Date.now() + OVERLAP) {
-    throw new Error('a time is in the future, or the clock of this server is wrong')
+    throw new Error(
+      'a time is in the future, or the clock of this server is wrong'
+    )
   }
   return time
 }

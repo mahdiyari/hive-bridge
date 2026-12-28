@@ -252,7 +252,8 @@ test('wrong nodes and addresses are found before anything is read', async () => 
     assert.deepEqual([seen, service.lastPolledAt], [[], 0])
     return warnings().at(-1)!
   }
-  const isOther = /^.* 0xc27F\w+ is not the contract of wHIVE on the chain 11155111$/
+  const isOther =
+    /^.* 0xc27F\w+ is not the contract of wHIVE on the chain 11155111$/
   assert.match(await start(otherChain), isOther)
   assert.match(await start(good, 'HBD'), /0xc27F\w+ is not .* of wHBD/)
   const empty = change('eth_call', () => '0x')

@@ -203,7 +203,9 @@ export class EthereumService implements ChainService {
     await askMajority(this.nodes, 'the old events', async (node, signal) => {
       const [log] = await callNode(node, 'eth_getLogs', [filter], { signal })
       if (!log?.blockTimestamp) {
-        throw new Error('it has no events from 30 days ago or no blockTimestamp')
+        throw new Error(
+          'it has no events from 30 days ago or no blockTimestamp'
+        )
       }
       return true
     })
@@ -298,8 +300,9 @@ export class EthereumService implements ChainService {
   }
 
   private async readSigners() {
-    const signers: [username: string, address: string][] =
-      await this.read('getAllSigners')
+    const signers: [username: string, address: string][] = await this.read(
+      'getAllSigners'
+    )
     this.signers = signers
     return signers
   }

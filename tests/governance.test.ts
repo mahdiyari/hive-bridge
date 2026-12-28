@@ -280,7 +280,10 @@ test('only the first Hive change with enough votes is signed, also after a resta
     await until('the first', () => isSigned(addition))
     await rounds()
     assert.ok(!isSigned(removal))
-    assert.equal(status(removal), `waits, ${addition} had enough votes before it`)
+    assert.equal(
+      status(removal),
+      `waits, ${addition} had enough votes before it`
+    )
   }
   await check()
   // The requests about the first one fail
@@ -496,7 +499,12 @@ const createQuiet = () => {
   const quiet: any = new Governance()
   quiet.processAll = () => {}
   const blockNum = Math.floor(Date.now() / 3000) - 5
-  const send = (from: string, chain: string, change: string, isStart = false) => {
+  const send = (
+    from: string,
+    chain: string,
+    change: string,
+    isStart = false
+  ) => {
     const end = isStart ? `start:${change}:0` : `vote:${change}:${blockNum}`
     const memo = `governance:${chain}:${end}`
     quiet.addTransfer({ from, memo, blockNum, timestamp: blockNum * 3000 })
@@ -581,14 +589,21 @@ test('a vote counts also if the nodes agree about the start only after it', () =
     'op4',
   ])
   // The other one can be signed already, so this one must not come before it
-  assert.ok(Math.min(...change.memos.values()) > Math.max(...other.memos.values()))
+  assert.ok(
+    Math.min(...change.memos.values()) > Math.max(...other.memos.values())
+  )
   // A vote for a block in the future could wait there for longer than a day
   const blockNum = Math.floor(Date.now() / 3000) - 5
   const timestamp = blockNum * 3000
   const vote = `governance:ETHHIVE:vote:pause:null:${blockNum + 1}`
   quiet.addTransfer({ from: 'op2', memo: vote, blockNum, timestamp })
   const start = 'governance:ETHHIVE:start:pause:null:0'
-  quiet.addTransfer({ from: 'op3', memo: start, blockNum: blockNum + 1, timestamp })
+  quiet.addTransfer({
+    from: 'op3',
+    memo: start,
+    blockNum: blockNum + 1,
+    timestamp,
+  })
   const pause = quiet.proposals.get(`ETHHIVE:pause:null:${blockNum + 1}`)
   assert.deepEqual([...pause.memos.keys()], ['op3'])
 })
@@ -644,8 +659,9 @@ test('only a signature which counts is shared', async () => {
 })
 
 test('an ended proposal costs no more requests', async (t) => {
-  eth.views[`lastProposal:${ethers.encodeBytes32String('pause')}`] =
-    Math.floor(Date.now() / 1000)
+  eth.views[`lastProposal:${ethers.encodeBytes32String('pause')}`] = Math.floor(
+    Date.now() / 1000
+  )
   const { ETHHIVE } = addedChainServices
   const { mock: ask } = t.mock.method(ETHHIVE, 'getLastProposal')
   const pause = start('op2', 'ETHHIVE', 'pause:null')
@@ -709,7 +725,8 @@ test('who was just removed can be added again', async () => {
   const held = new Promise<void>((resolve) => (answer = resolve))
   // The next update of our list of operators has to wait
   hive.handler = async (method, params) => {
-    if (method.endsWith('get_accounts') && params[0][0] !== 'bridge4') await held
+    if (method.endsWith('get_accounts') && params[0][0] !== 'bridge4')
+      await held
     return realHive(method, params)
   }
   await execute('remove-signer:op5')
@@ -731,7 +748,9 @@ test('the signature of a removed operator is dropped on Hive too', async () => {
 test('a new key in a contract shows the old one, and waits for slow nodes', async () => {
   // Most Hive nodes still show the old key, which the contract has
   const same = start('op1', 'ETHHIVE', 'add-signer:op3')
-  await until('it waits', () => status(same)?.includes('already the one of op3'))
+  await until('it waits', () =>
+    status(same)?.includes('already the one of op3')
+  )
   assert.ok(!isSigned(same))
   hive.accounts.op3.active = authority(1, {}, { 'new-op3': 1 })
   await until('ours', () => isSigned(same))

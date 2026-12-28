@@ -2,13 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mock, test } from 'node:test'
 import { verifyHiveSignature } from '@/utils/signature.utils'
-import {
-  EthMock,
-  HiveMock,
-  keyOf,
-  publicKeyOf,
-  startMocks,
-} from './mock'
+import { EthMock, HiveMock, keyOf, publicKeyOf, startMocks } from './mock'
 
 await startMocks(new HiveMock(['op1', 'op2'], 2), new EthMock(), 'op1')
 

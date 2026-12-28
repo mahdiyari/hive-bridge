@@ -67,8 +67,9 @@ test('a node which starts misses nothing from before the start', async () => {
   assert.match(first.arguments.join(' '), /running as operator by: op1$/)
 
   const signed = async (path: string) => (await get(path))[0]?.signatures
-  await until('the deposit', async () =>
-    (await signed('/pending-hive-wraps'))?.length
+  await until(
+    'the deposit',
+    async () => (await signed('/pending-hive-wraps'))?.length
   )
   await until('the vote', async () => (await signed('/proposals'))?.op1)
   const memo = `ETH:${burn.tx}:0`

@@ -5,11 +5,7 @@ import { createServer as createSecureServer } from 'node:https'
 import { WebSocketServer, WebSocket } from 'ws'
 import { config } from '@/core/config'
 import { Peer, peers } from './Peers'
-import {
-  isPrivateIP,
-  isSameNetwork,
-  normalizeIP,
-} from '@/utils/p2p.utils'
+import { isPrivateIP, isSameNetwork, normalizeIP } from '@/utils/p2p.utils'
 import { logger, warnOnce } from '@/utils/logger'
 import { generateSelfSignedCert } from '@/utils/ssl.utils'
 import { IncomingMessage } from 'node:http'

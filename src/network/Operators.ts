@@ -99,9 +99,7 @@ const readKeys = async (usernames: string[]) => {
   for (const { name, active } of accounts) {
     const { key_auths, account_auths, weight_threshold } = active
     // Another key can't sign for the operator
-    const key = key_auths.find(
-      ([, weight]) => weight >= weight_threshold
-    )?.[0]
+    const key = key_auths.find(([, weight]) => weight >= weight_threshold)?.[0]
     if (
       !key ||
       // Hive gives up on a payout after looking at 125 accounts, also these
@@ -131,7 +129,9 @@ const updateOperators = async () => {
     if (weaknesses && (starting || !testing)) {
       const message = `${treasury.name} is not safe for real funds: ${weaknesses}`
       if (starting && !testing) {
-        throw new Error(`${message}. The node waits until this is fixed on Hive`)
+        throw new Error(
+          `${message}. The node waits until this is fixed on Hive`
+        )
       }
       // A running node must follow the changes, because Hive does it too
       logger.error(message)

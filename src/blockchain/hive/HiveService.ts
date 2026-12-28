@@ -89,7 +89,9 @@ export class HiveService {
       (node) => node.knownUntil >= needed && !node.payoutMemos.has(memo)
     )
     if (!isUnpaid) {
-      const error = new Error(`The Hive nodes can't tell yet if ${memo} is paid`)
+      const error = new Error(
+        `The Hive nodes can't tell yet if ${memo} is paid`
+      )
       // Normal after a start, and many burns can wait. The log needs one line for each
       delete error.stack
       throw error
@@ -214,8 +216,7 @@ export class HiveService {
   /** True if the majority doesn't have it, and not only because of late servers */
   private isMissing({ first, votes }: Deposit) {
     return this.isMajority(
-      (node) =>
-        node.knownUntil - OVERLAP >= first.timestamp && !votes.has(node)
+      (node) => node.knownUntil - OVERLAP >= first.timestamp && !votes.has(node)
     )
   }
 

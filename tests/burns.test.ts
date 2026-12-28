@@ -51,7 +51,9 @@ test('bad burns and RPC errors neither stop polling nor lose other burns', async
   hive.handler = (method, params) => {
     const name = method.split('.')[1]
     if (failures[name]-- > 0)
-      throw name === 'get_block_header' ? new Error('Internal Error') : badGateway
+      throw name === 'get_block_header'
+        ? new Error('Internal Error')
+        : badGateway
     return real(method, params)
   }
   addChainService(hiveService, addedChainServices.ETHHIVE)

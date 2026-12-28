@@ -242,7 +242,9 @@ test('the fields which others read are still there', async () => {
     [settings.chains[0], 'key chain symbol contract multisig_threshold'],
     [wrap, 'msgHash data operators signatures timestamp expiration'],
   ]) {
-    const missing = fields.split(' ').filter((name: string) => !(name in answer))
+    const missing = fields
+      .split(' ')
+      .filter((name: string) => !(name in answer))
     assert.deepEqual(missing, [])
   }
   // Nothing more, because everyone can read it

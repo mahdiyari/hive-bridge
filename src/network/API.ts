@@ -91,8 +91,7 @@ const getHealth = () => {
     ({ byHand, time }) => byHand || Date.now() - time < MAX_PAYOUT_AGE
   )
   return {
-    bridge_health:
-      canSign && knowsAll && paysInTime ? 'HEALTHY' : 'UNKNOWN',
+    bridge_health: canSign && knowsAll && paysInTime ? 'HEALTHY' : 'UNKNOWN',
     last_polls,
   }
 }

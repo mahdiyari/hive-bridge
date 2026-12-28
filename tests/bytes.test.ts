@@ -20,13 +20,16 @@ test('the bytes of an unwrap are the same in every version', async () => {
 })
 
 test('the bytes of a signer change are the same in every version', async () => {
-  const accounts = { 'a-b': 1, 'a.bc': 1, abc: 1, bridge2: 1, bridge5: 1, z1: 1 }
+  const accounts = {
+    'a-b': 1,
+    'a.bc': 1,
+    abc: 1,
+    bridge2: 1,
+    bridge5: 1,
+    z1: 1,
+  }
   const active = authority(2, accounts, { direct: 1 })
-  const trx = await buildAccountUpdate(
-    active,
-    publicKeyOf('memo'),
-    598_900_000
-  )
+  const trx = await buildAccountUpdate(active, publicKeyOf('memo'), 598_900_000)
   assert.equal(trx.digest().txId, '7540b85141985e556b7085b9835afeb797b8c708')
 })
 

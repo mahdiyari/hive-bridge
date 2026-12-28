@@ -17,7 +17,9 @@ const getNodes = (name: string) => {
   for (const node of getList(name)) {
     // Without https:// the part before a port is read as the protocol
     if (!/^https?:/i.test(node) || !URL.canParse(node)) {
-      throw new Error(`${name} in .env has a node which is not a http(s):// URL`)
+      throw new Error(
+        `${name} in .env has a node which is not a http(s):// URL`
+      )
     }
     nodes.set(new URL(node).host, node)
   }
