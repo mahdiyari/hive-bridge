@@ -26,9 +26,9 @@ export class NodeHistory {
   /**
    * Read from the newest item back to what is already known - throws on errors
    * @param start Nothing before this is needed
-   * @param onTransfer Can be called again for the same transfer
+   * @param onPage Gets the transfers of a page, some of them again. Can throw to stop
    */
-  async read(start: number, onTransfer: (transfer: TransferBody) => void) {
+  async read(start: number, onPage: (transfers: TransferBody[]) => void) {
     const since = Math.max(start, this.knownUntil - OVERLAP)
     // Without new items only a block can prove that there is nothing new. Ask for it
     // before the items, so they are at least as new
@@ -38,11 +38,7 @@ export class NodeHistory {
     let page = await this.getPage(-1, limit)
     const newestTime = pastTime(page.at(-1)![1].timestamp)
     while (true) {
-      for (const transfer of page.map(toTransfer)) {
-        if (transfer) {
-          onTransfer(transfer)
-        }
-      }
+      onPage(page.map(toTransfer).filter((transfer) => !!transfer))
       const oldest = page[0]
       const [id, { timestamp }] = oldest
       // Only this is the end. A short page doesn't prove that there is nothing before it

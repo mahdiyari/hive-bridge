@@ -453,6 +453,52 @@ test('the transfers of a block are handled in their order', async () => {
   )
 })
 
+test('a node with an endless history is left, but not one with a big history', async () => {
+  // The last node starts after the others are done
+  const pollInOrder = async () => {
+    service.MAX_ALONE = 2000
+    for (const node of service.nodes) await service.poll(node)
+  }
+  for (const from of ['alice', 'bridge4']) {
+    warning.mock.resetCalls()
+    const big = Array.from({ length: 5000 }, (_, i) =>
+      from === 'alice' ? deposit(9 * HOUR - i * 3000) : payout(9 * HOUR - i * 3000)
+    )
+    const seen = await start(3)
+    // This one hides all of it, so nothing is decided until the last node is done
+    nodes[0].change = () => hive.history.slice(0, 1)
+    await pollInOrder()
+    if (from === 'alice') assert.equal(seen.length, 5000)
+    assert.ok(service.nodes.every((node: any) => node.error === ''))
+    assert.ok(from === 'alice' || service.isPaid(big[0], 0))
+
+    await start(3)
+    // Every page is valid and new, and there is always one before it
+    let next = 9e15
+    nodes[2].change = (page, [, start, limit]) => {
+      const last = start === -1 ? next : start
+      return Array.from({ length: limit }, (_, i) => {
+        const id = (next = last - limit + 1 + i)
+        const [, item] = structuredClone(page.at(-1)!)
+        const body = { from, to: 'bridge4', memo: `ETH:${id}`, amount: '1.000 HIVE' }
+        return [id, { ...item, op: ['transfer', body], trx_id: `${id}`, timestamp: isoNow() }]
+      })
+    }
+    await pollInOrder()
+    const { length } = nodes[2].calls
+    assert.ok(length < 20, `${length} requests`)
+    const lines = warning.mock.calls.map(({ arguments: [line] }) => line)
+    assert.deepEqual(lines, [
+      `${hosts(2, 3)} invents transfers, so we don't read it anymore. Replace it in HIVE_NODES`,
+    ])
+    // The others go on
+    await watch()
+    const memo = payout()
+    await until('the payout', () => service.hasPayout(memo))
+    hive.history.length = 1
+  }
+})
+
 test('more than half of an even number of nodes must agree', async () => {
   const seen = await start(4)
   const amount = deposit(HOUR)

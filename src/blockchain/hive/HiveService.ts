@@ -28,6 +28,8 @@ interface Deposit {
  */
 export class HiveService {
   private readonly POLLING_INTERVAL = 5_000
+  /** Transfers which only one node shows. An honest one has only some from the last minutes */
+  private readonly MAX_ALONE = 100_000
   private readonly TREASURY = config.hive.treasury
   private readonly event = new EventTarget()
   private readonly nodes = config.hive.nodes.map(
@@ -99,16 +101,44 @@ export class HiveService {
 
   private async poll(node: NodeHistory) {
     try {
-      await node.read(this.payoutsSince, (transfer) =>
-        this.addTransfer(node, transfer)
-      )
+      await node.read(this.payoutsSince, (transfers) => {
+        transfers.forEach((transfer) => this.addTransfer(node, transfer))
+        if (this.isEndless(node)) {
+          throw new Error('endless history')
+        }
+      })
       node.error = ''
     } catch (e) {
       node.error = (e as Error).message
       logger.debug(`Failed to read ${nodeName(node.node)}:`, node.error)
     }
+    if (this.isEndless(node)) {
+      node.error = "invents transfers, so we don't read it anymore"
+      logger.warning(
+        `${nodeName(node.node)} ${node.error}. Replace it in HIVE_NODES`
+      )
+      return
+    }
     this.countVotes()
     setTimeout(() => this.poll(node), this.POLLING_INTERVAL)
+  }
+
+  /**
+   * A node could invent a history without an end and fill the memory. The real one can be
+   * big too, but then the others show the same, so first wait until most of them are done
+   */
+  private isEndless(node: NodeHistory) {
+    const others = this.nodes.filter((other) => other !== node)
+    const done = others.filter((n) => Date.now() - n.knownUntil <= MAX_DELAY)
+    if (done.length < this.majority) {
+      return false
+    }
+    const deposits = [...this.deposits.values()].filter(
+      ({ votes }) => votes.size === 1 && votes.has(node)
+    )
+    const payouts = Math.max(...others.map((n) => n.payoutMemos.size))
+    const alone = deposits.length + node.payoutMemos.size - payouts
+    return alone > this.MAX_ALONE
   }
 
   private addTransfer(node: NodeHistory, transfer: TransferBody) {
