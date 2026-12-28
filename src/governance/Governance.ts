@@ -36,7 +36,8 @@ export class Governance {
   private readonly memoCounts: Map<string, number> = new Map()
   /** Who voted before the start came, because the Hive nodes didn't agree about it at once */
   private readonly early: Map<ProposalKey, Set<string>> = new Map()
-  private memoCount = 0
+  /** Of the next vote, so all of them have an order */
+  private nextNumber = 0
 
   constructor() {
     setTimeout(() => this.processAll(), this.INTERVAL)
@@ -47,13 +48,13 @@ export class Governance {
    * and doesn't look at who can vote, so every node remembers the same
    */
   addTransfer(transfer: TransferBody) {
-    const { from, memo, blockNum, timestamp } = transfer
+    const { from, memo, timestamp } = transfer
     if (!memo.startsWith('governance:')) {
       return
     }
-    const [, chain, action, change, number] = memo.match(MEMO) ?? []
+    const parts = memo.match(MEMO)
     // Count the expired ones too, otherwise a node would accept other memos after a restart
-    const isTooMany = !!change && !this.countMemo(from, timestamp)
+    const isTooMany = !!parts && !this.countMemo(from, timestamp)
     // Also a vote, because it is never older than its proposal
     if (isExpired(timestamp)) {
       return
@@ -61,12 +62,31 @@ export class Governance {
     const isOurs = !!ACTIVE_KEY && from === USERNAME
     // Our own pause always works on our node, also if a thief of our key sends many. But
     // all the nodes must count the same votes for the treasury
-    if (isTooMany && (!isOurs || chain === 'HIVE')) {
-      if (isOurs) {
-        logger.warning(`Your memo ${memo} does nothing: too many on this day`)
-      }
+    const isDropped = isTooMany && (!isOurs || parts[1] === 'HIVE')
+    const proposal =
+      parts && !isDropped ? this.addVote(parts, transfer) : undefined
+    // Only our own memo is worth a request at once, because everyone can send one
+    if (!isOurs) {
       return
     }
+    if (proposal && !proposal.hasEnded) {
+      this.process(proposal)
+      return
+    }
+    const reason = isDropped
+      ? ': too many on this day'
+      : proposal
+      ? `: ${proposal.status}`
+      : ' yet: it is wrong or we miss its start'
+    logger.warning(`Your memo ${memo} does nothing${reason}`)
+  }
+
+  /** The start is a vote too. Returns undefined if we don't know the start yet */
+  private addVote(
+    [, chain, action, change, number]: string[],
+    transfer: TransferBody
+  ) {
+    const { from, blockNum } = transfer
     const block = action === 'start' ? blockNum : Number(number)
     const key = `${chain}:${change}:${block}` as ProposalKey
     if (action === 'start' && !this.proposals.has(key)) {
@@ -75,31 +95,22 @@ export class Governance {
     const proposal = this.proposals.get(key)
     const senders = this.early.get(key) ?? new Set()
     senders.add(from)
-    if (proposal) {
-      this.early.delete(key)
-      for (const name of senders) {
-        if (!proposal.memos.has(name)) {
-          // The number is not from before the start, because now another proposal with
-          // enough votes can be signed already
-          proposal.memos.set(name, this.memoCount++)
-        }
-      }
-    } else if (block <= blockNum) {
+    if (!proposal) {
       // Nobody can vote for a start in the future
-      this.early.set(key, senders)
+      if (block <= blockNum) {
+        this.early.set(key, senders)
+      }
+      return undefined
     }
-    // Only our own memo is worth a request at once, because everyone can send one
-    if (!isOurs) {
-      return
+    this.early.delete(key)
+    for (const name of senders) {
+      if (!proposal.memos.has(name)) {
+        // The number is not from before the start, because now another proposal with
+        // enough votes can be signed already
+        proposal.memos.set(name, this.nextNumber++)
+      }
     }
-    if (proposal && !proposal.hasEnded) {
-      this.process(proposal)
-    } else {
-      const reason = proposal
-        ? `: ${proposal.status}`
-        : ' yet: it is wrong or we miss its start'
-      logger.warning(`Your memo ${memo} does nothing${reason}`)
-    }
+    return proposal
   }
 
   /** Returns false if the sender has sent too many on that day */
