@@ -5,7 +5,8 @@ import { sleep } from '@/utils/time.utils'
 
 const { testing } = config.eth
 const operatorTimeout = config.network.operators.timeout
-export let hiveMultisigThreshold = 1
+/** Infinity until it is known, like the ones of the contracts */
+export let hiveMultisigThreshold = Infinity
 /** Last time when the operators were read and the treasury was safe */
 export let operatorsReadAt = 0
 

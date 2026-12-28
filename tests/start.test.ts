@@ -55,6 +55,8 @@ test('a node which starts misses nothing from before the start', async () => {
   // The operator can see already that something is wrong
   const status = await until('the API', () => get('/status').catch(() => null))
   assert.equal(status.bridge_health, 'UNKNOWN')
+  // Not 1, which would look like a treasury with a single owner
+  assert.equal((await get('/')).multisig_threshold, null)
   // The payouts and deposits wait, because on mainnet an unsafe treasury must stop them
   await wait(300)
   assert.deepEqual(eth.ranges, [])

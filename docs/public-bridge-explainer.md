@@ -76,4 +76,4 @@ flowchart LR
 
 The pending lists have pages with `limit` (100, at most 500), `offset` and `sort` (`desc` or `asc`). `X-Total-Count` is the number of all.
 
-To claim a deposit, call `wrap` with `amount`, `trxId`, `opInTrx` and `deadline` from its `data`, and its `signatures`. All times are in milliseconds, only `deadline` is in seconds.
+To claim a deposit, call `wrap` with `amount`, `trxId`, `opInTrx` and `deadline` from its `data`, and its `signatures`. All times are in milliseconds, only `deadline` is in seconds. What a node doesn't know yet after a start is `null` or missing.
