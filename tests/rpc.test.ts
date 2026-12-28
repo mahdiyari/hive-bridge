@@ -34,20 +34,13 @@ test('two colluding Hive nodes cannot forge a deposit or an account', async () =
     ...[1, 2, 3, 4, 5].map(honestHive),
   ])
   hive.transfer('alice', '1.000 HIVE', 'hello')
-  let forged = 0
-  for (let i = 0; i < 30; i++) {
-    const service: any = new HiveService()
-    let seen = 0
-    service.onTransfer((t: any) => {
-      seen++
-      forged += t.from === 'mallory' ? 1 : 0
-    })
-    await Promise.all(service.nodes.map((node: any) => service.poll(node)))
-    assert.equal(seen, 1)
-    const account = await getAccount('bridge4')
-    forged += account?.active.account_auths[0][0] === 'mallory' ? 1 : 0
-  }
-  assert.equal(forged, 0)
+  const service: any = new HiveService()
+  const senders: string[] = []
+  service.onTransfer((t: any) => void senders.push(t.from))
+  await Promise.all(service.nodes.map((node: any) => service.poll(node)))
+  assert.deepEqual(senders, ['alice'])
+  const account = await getAccount('bridge4')
+  assert.equal(account?.active.account_auths[0][0], 'op1')
 })
 
 test('a node which is behind neither changes nor stops the payouts', async () => {

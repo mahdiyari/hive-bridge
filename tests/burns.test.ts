@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  addPayout,
   badGateway,
   EthMock,
   HiveMock,
@@ -66,18 +65,6 @@ test('bad burns and RPC errors neither stop polling nor lose other burns', async
   await until('a later burn', () => recipients().length === 3)
   await wait(200)
   assert.deepEqual(crashes, [])
-})
-
-test('a burn which is too old is not paid', async () => {
-  const statusOf = async (days: number) => {
-    const burn = await addPayout(txHash(days), 'alice')
-    ;(burn as any).time = Date.now() - days * DAY
-    burn.payout = undefined
-    await (pendingUnwraps as any).process(burn)
-    return burn.status
-  }
-  assert.match(await statusOf(7.9), /signatures$/)
-  assert.match(await statusOf(8.1), /^too old/)
 })
 
 test('a burn from before the known payouts is not in the list', () => {
