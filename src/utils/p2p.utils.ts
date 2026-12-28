@@ -1,6 +1,6 @@
 import axios from 'axios'
-import { Agent } from 'https'
-import { BlockList, isIPv6 } from 'net'
+import { Agent } from 'node:https'
+import { BlockList, isIPv6 } from 'node:net'
 
 /** Return true if the peer address is accessible at /status
  * - the peer controls the reply, so limit its time and size and don't follow redirects

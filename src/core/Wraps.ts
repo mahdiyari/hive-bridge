@@ -1,7 +1,7 @@
 import { sleep } from '@/utils/time.utils'
 import { config } from '@/core/config'
-import { messageList } from '../network/messageList'
-import { logger } from '../utils/logger'
+import { messageList } from '@/network/messageList'
+import { logger } from '@/utils/logger'
 import { Wrap } from './Wrap'
 
 const USERNAME = config.hive.operator.username

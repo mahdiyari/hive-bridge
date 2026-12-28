@@ -1,7 +1,7 @@
 import { WebSocket } from 'ws'
 import { logger } from '@/utils/logger'
 import { checkPeerStatus, isPrivateIP } from '@/utils/p2p.utils'
-import { isIPv6 } from 'net'
+import { isIPv6 } from 'node:net'
 
 /** A connection after the handshake */
 export class Peer {
