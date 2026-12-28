@@ -93,7 +93,7 @@ export class EthereumService implements ChainService {
       this.lastPolledAt = Date.now()
     } catch (e) {
       logger.warning(
-        `The burns of w${this.symbol} are not up to date (will retry). If this stays, replace the bad nodes in ETH_NODES:`,
+        `The burns of w${this.symbol} are not up to date (will retry). If this stays, replace the bad nodes in ETH_NODES or correct the clock of this server:`,
         (e as Error).message
       )
     }

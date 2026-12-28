@@ -206,7 +206,7 @@ export class HiveService {
       return `${nodeName(node)}: ${error || `has the history until ${time}`}`
     })
     logger.warning(
-      `${problem}. If this stays, replace the bad ones in HIVE_NODES:`,
+      `${problem}. If this stays, replace the bad ones in HIVE_NODES or correct the clock of this server:`,
       states.join(', ')
     )
   }

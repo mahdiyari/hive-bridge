@@ -25,6 +25,9 @@ const { logger } = await import('@/utils/logger')
 
 test('F1: no deposit can stop the node or the deposits after it', async () => {
   const warning = mock.method(logger, 'warning')
+  // For a contract which was replaced
+  const old = hive.transfer('alice', '40.000 HIVE', `ETH:${ADDRESS}`)
+  Object.assign(addedChainServices.ETHHIVE, { genesis: old + 1 })
   // Not a whole number after * 1000
   hive.transfer('alice', '16.001 HIVE', `ETH:${ADDRESS}`)
   hive.transfer('alice', '16.100 HIVE', `eth: ${ADDRESS} `)
@@ -56,6 +59,7 @@ test('F1: no deposit can stop the node or the deposits after it', async () => {
     .map((message) => message.replace(/deposit \w{40}:0 /, ''))
   warning.mock.restore()
   assert.deepEqual(ignored, [
+    'Ignored of 40.000 HIVE from alice: it is from before the genesis of the contract',
     'Ignored of 20.000 HIVE from alice: invalid address ""',
     'Ignored of 20.000 HIVE from alice: invalid address ""',
     'Ignored of 20.000 HIVE from alice: memo without a chain name',

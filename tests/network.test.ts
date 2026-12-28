@@ -271,6 +271,43 @@ test('the wrong clock of a known peer is reported', (t) => {
   assert.match(String(warning.calls[0]?.arguments), /clock/)
 })
 
+test('a known peer with an old version is reported once', (t) => {
+  const { mock: warning } = t.mock.method(logger, 'warning', () => {})
+  const version = '1.0.0-beta.2'
+  fakeConnection('203.0.113.5', { version })
+  assert.equal(warning.callCount(), 0)
+  for (let i = 0; i < 2; i++) fakeConnection(KNOWN, { version })
+  assert.equal(warning.callCount(), 1)
+  assert.match(
+    String(warning.calls[0].arguments),
+    /beta\.2 of 198\.51\.100\.7 is too old/
+  )
+})
+
+test('a known peer which refuses us is reported once', async (t) => {
+  const { mock: warning } = t.mock.method(logger, 'warning', () => {})
+  const probe = https.createServer()
+  await once(probe.listen(0, '127.0.0.1'), 'listening')
+  const { port } = probe.address() as AddressInfo
+  probe.close()
+  const handle = t.mock.method(network, 'handleConnection').mock
+  /** Dial and wait for the end of the connection */
+  const dial = async (known: boolean) => {
+    connectToPeer.call(network, `127.0.0.1:${port}`, known)
+    const [ws] = handle.calls.at(-1)!.arguments as [WebSocket]
+    await new Promise((r) => ws.once('close', r))
+  }
+  await dial(false)
+  assert.equal(warning.callCount(), 0)
+  await dial(true)
+  await dial(true)
+  assert.equal(warning.callCount(), 1)
+  assert.match(
+    String(warning.calls[0].arguments),
+    new RegExp(`the known peer 127.0.0.1:${port}: connect ECONNREFUSED`)
+  )
+})
+
 test('the node dials a peer and checks who answers', async (t) => {
   const server = https.createServer(await generateSelfSignedCert())
   const wss = new WebSocketServer({ server })

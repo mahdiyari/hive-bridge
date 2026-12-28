@@ -34,9 +34,10 @@ const ethNodes = getNodes('ETH_NODES')
 
 export const config = {
   general: {
-    logLevel: getEnv('LOG_LEVEL') || 'info',
+    logLevel: getEnv('LOG_LEVEL')?.toLowerCase(),
     host: getEnv('HOST') || '::',
-    port: Number(getEnv('PORT')) || 3018,
+    // Something else than a number stops the node when it opens the port
+    port: Number(getEnv('PORT') || 3018),
     knownPeers: getList('PEERS'),
     minimumWrapAmount: 10, // 10 HIVE/HBD
     // A deposit can be claimed for this long. The operators sign the end of it, so all of

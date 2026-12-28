@@ -29,17 +29,16 @@ export const addChainService = (
 const addDeposit = async (chain: ChainService, transfer: TransferBody) => {
   const { trxId, opInTrx, from, memo } = transfer
   const [value, symbol] = transfer.amount.split(' ')
-  if (
-    symbol !== chain.symbol ||
-    transfer.blockNum < chain.genesis ||
-    memo.startsWith('governance:')
-  ) {
+  if (symbol !== chain.symbol || memo.startsWith('governance:')) {
     return
   }
   const deposit = `deposit ${trxId}:${opInTrx} of ${transfer.amount} from ${from}`
   logger.debug(`Detected ${deposit}: ${memo}`)
   const ignore = (reason: string) =>
     logger.warning(`Ignored ${deposit}: ${reason}`)
+  if (transfer.blockNum < chain.genesis) {
+    return ignore('it is from before the genesis of the contract')
+  }
   // Convert decimal into integer - 16.001 * 1000 = 16001.000000000002
   const amount = Math.round(Number(value) * 1000)
   if (amount < config.general.minimumWrapAmount * 1000) {

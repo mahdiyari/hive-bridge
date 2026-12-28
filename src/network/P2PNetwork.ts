@@ -10,7 +10,7 @@ import {
   isSameNetwork,
   normalizeIP,
 } from '@/utils/p2p.utils'
-import { logger } from '@/utils/logger'
+import { logger, warnOnce } from '@/utils/logger'
 import { generateSelfSignedCert } from '@/utils/ssl.utils'
 import { IncomingMessage } from 'node:http'
 import { isIP } from 'node:net'
@@ -194,18 +194,24 @@ class P2PNetwork {
     port?: number
   ) {
     let peer: Peer | undefined
+    let problem = ''
     const handshakeTimer = setTimeout(() => {
-      if (known && port) {
-        logger.warning(`Known peer ${ip}:${port} doesn't answer`)
-      }
+      problem = 'no answer'
       ws.terminate()
     }, cfg.handshakeTimeout)
     // ws closes after an error
-    ws.on('error', (e) => logger.debug(e))
+    ws.on('error', (e) => {
+      // It has no message if a name has several addresses
+      problem ||= e.message || 'no connection'
+      logger.debug(e)
+    })
     ws.on('close', () => {
       clearTimeout(handshakeTimer)
       if (peer) {
         peers.removePeer(peer)
+      } else if (known && port && problem) {
+        // We try again every minute
+        warnOnce(`Can't connect to the known peer ${ip}:${port}: ${problem}`)
       }
     })
     ws.on('pong', () => {
@@ -248,8 +254,15 @@ class P2PNetwork {
     if (message.type !== (port ? 'HELLO_ACK' : 'HELLO')) {
       throw new Error(`Got ${message.type} before the handshake`)
     }
-    const { peerId } = message.data
-    checkVersion(message.data.version)
+    const { peerId, version: peerVersion } = message.data
+    // Reject older versions after a breaking change
+    if (!semver.gte(peerVersion, '1.0.0-beta.3')) {
+      const problem = `The version ${peerVersion} of ${ip} is too old`
+      if (known) {
+        warnOnce(`${problem}. Tell this operator to update`)
+      }
+      throw new Error(problem)
+    }
     if (message.type === 'HELLO_ACK' && message.data.remoteId !== this.myId) {
       throw new Error('Got the HELLO_ACK of another node')
     }
@@ -404,13 +417,6 @@ const encode = (message: Message | FullMessage) =>
 
 /** Peers which share their address with others */
 const getPublicPeers = () => peers.getAllPeers().filter((p) => p.isPublic)
-
-/** Reject older versions after a breaking change */
-const checkVersion = (version: string) => {
-  if (!semver.gte(version, '1.0.0-beta.3')) {
-    throw new Error(`Version ${version} is too old`)
-  }
-}
 
 /** Split ip:port or host:port - returns undefined for bad input */
 const parseAddress = (address: string) => {
