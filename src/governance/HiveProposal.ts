@@ -35,13 +35,18 @@ export class HiveProposal extends Proposal {
     const { active, memo_key, last_account_update } = await getTreasury()
     const decidedAt = this.findDecision(active)
     // Hive writes the time of the block before the update
-    changedAt = Math.max(changedAt, hiveTime(last_account_update))
+    const updatedAt = hiveTime(last_account_update)
+    changedAt = Math.max(changedAt, updatedAt)
     if (changedAt >= createdAt) {
       throw new ProposalEnd(
         describe(active) === this.signersAfter
           ? 'executed'
           : 'too late, the treasury has changed after the start'
       )
+    }
+    // A change of the signers from before the last update would undo that one
+    if (updatedAt < changedAt) {
+      throw new Error('the Hive nodes show an old state of the treasury')
     }
     if (this.trx) {
       this.signatures.prune(getHiveSigners())

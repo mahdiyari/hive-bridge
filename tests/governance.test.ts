@@ -381,7 +381,6 @@ test('a change in the block of the last one or before it is not signed', async (
   vote(key, 'op2', 'op3')
   await until('its end', () => get(key)?.hasEnded)
   assert.ok(!isSigned(key))
-  treasury().last_account_update = '2020-01-01T00:00:00'
 })
 
 test('F26: a change which opens or locks the treasury is never signed', async () => {
@@ -558,7 +557,23 @@ test('an old answer which comes late neither signs a change nor hides its end', 
   await until('the end', () => change.hasEnded)
   assert.ok(!change.signatures.has('op1'))
   assert.equal(pause.status, 'executed')
-  treasury().last_account_update = '2020-01-01T00:00:00'
+})
+
+test('a change is never built on the treasury from before the last one', async () => {
+  const { quiet, send } = createQuiet()
+  const { last_account_update: old } = treasury()
+  const before = Math.floor(Date.now() / 3000) * 3000 - 60_000
+  treasury().last_account_update = new Date(before).toISOString().slice(0, -5)
+  const change = send('op1', 'HIVE', 'add-signer:eve', true)
+  await until('the last change is seen', () => change.status)
+  treasury().last_account_update = old
+  for (const name of ['op2', 'op3']) send(name, 'HIVE', 'add-signer:eve')
+  await quiet.process(change)
+  assert.match(change.status, /old state/)
+  assert.ok(!change.signatures.has('op1'))
+  treasury().last_account_update = new Date(before).toISOString().slice(0, -5)
+  await quiet.process(change)
+  assert.ok(change.signatures.has('op1'))
 })
 
 test('an ended proposal costs no more requests', async (t) => {
