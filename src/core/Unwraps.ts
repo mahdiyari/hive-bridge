@@ -13,7 +13,7 @@ import {
 import { isNewReason, toReason } from '@/utils/reason.utils'
 import { sleep } from '@/utils/time.utils'
 import { governance } from '@/governance/Governance'
-import { Burn, getAttempt, Payout } from './Unwrap'
+import { Burn, getAttempt, Payout, WAITS_FOR_TURN } from './Unwrap'
 
 const USERNAME = config.hive.operator.username
 const ACTIVE_KEY = config.hive.operator.activeKey
@@ -62,6 +62,8 @@ class Unwraps {
       // A smaller payout would take the next resource credits of the treasury, so try only
       // this one until Hive accepts it
       if (!(await this.process(burn))) {
+        const others = due.slice(due.indexOf(burn) + 1)
+        others.forEach((other) => (other.status = WAITS_FOR_TURN))
         break
       }
     }
@@ -132,6 +134,9 @@ class Unwraps {
     if (signatures.size < hiveMultisigThreshold) {
       messageList.REQUEST_HIVE_SIGNATURES(key)
       await sleep(50)
+    }
+    // Again, because the answers can come during the sleep
+    if (signatures.size < hiveMultisigThreshold) {
       return `has ${signatures.size} of ${hiveMultisigThreshold} signatures`
     }
     // Otherwise many burns use up the resource credits first. It doesn't stop a thief with a

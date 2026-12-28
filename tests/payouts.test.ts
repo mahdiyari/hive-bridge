@@ -389,6 +389,17 @@ test('there is a pause after every message, because peers drop more than 100 per
   assert.deepEqual(events, ['ours', 'pause', 'request', 'pause'])
 })
 
+test('a payout goes on if the missing signatures come directly after the request', async () => {
+  op2Online = false
+  mock.method(messageList, 'REQUEST_HIVE_SIGNATURES', (key: string) => {
+    const payout = pendingUnwraps.getPayout(key)!
+    payout.addSignature('op2', signatureOf('op2', payout))
+  })
+  const burn = await addPayout(txHash('answer'), 'alice')
+  assert.equal(burn.status, 'sent to Hive, waits until it is irreversible')
+  assert.equal(payouts().length, 1)
+})
+
 test('a burn rests longer after every step, until the next attempt', async () => {
   op2Online = false
   const burn = await addPayout(txHash('rest'), 'alice')
@@ -494,6 +505,24 @@ test('the biggest burn gets the first resource credits of the treasury', async (
   assert.deepEqual(memos(), [`ETH:${txHash(34)}:34`])
   credits = Infinity
   await until('the others', () => payouts().length === 3)
+})
+
+test('a burn behind one without resource credits says that it waits for its turn', async () => {
+  op2Online = false
+  hive.handler = (method, params) => {
+    if (method.endsWith('broadcast_transaction')) throw new Error(noCredits(1))
+    return real(method, params)
+  }
+  const small = await addPayout(txHash('small'), 'alice')
+  const big = await addPayout(txHash('big'), 'alice')
+  assert.equal(small.status, 'has 1 of 2 signatures')
+  Object.assign(big, { value: 2 })
+  big.payout!.addSignature('op2', signatureOf('op2', big.payout!))
+  small.restsUntil = big.restsUntil = 0
+  await until('the big one', () => big.status.includes(' RC, needs '))
+  await until('the small one', () =>
+    small.status.startsWith('waits for its turn')
+  )
 })
 
 test('a payout which Hive refuses does not hold back the smaller ones', async () => {

@@ -4,6 +4,8 @@ import { ChainService, UnwrapEvent } from '@/types/chain.types'
 import { hiveTime } from '@/utils/hive.utils'
 import { Signatures } from './Signatures'
 
+export const WAITS_FOR_TURN = 'waits for its turn, the biggest burns are first'
+
 /** A burn on another chain which must be paid once on Hive */
 export class Burn {
   /** Unique id of the burn - transaction hash:log index */
@@ -21,7 +23,7 @@ export class Burn {
   /** The current attempt to pay it */
   payout?: Payout
   /** Why it isn't paid yet */
-  status = 'waits for its turn, the biggest burns are first'
+  status = WAITS_FOR_TURN
   /** The node will not pay it */
   byHand = false
   /** The loop skips it until then. By performance.now(), because the clock can jump */
