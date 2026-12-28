@@ -5,16 +5,31 @@ import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { askMajority, callNode } from '@/utils/rpc.utils'
-import { Method } from '@/types/governance.types'
+import { ContractArgs, Method } from '@/types/governance.types'
 import { ContractLog, getContractLogs, wrappedHive } from './contract'
 
-/** Every kind of proposal has its own nonce in the contract */
-const NONCES: Record<Method, string> = {
-  'add-signer': 'nonceAddSigner',
-  'remove-signer': 'nonceRemoveSigner',
-  'update-threshold': 'nonceUpdateThreshold',
-  pause: 'noncePause',
-  unpause: 'nonceUnpause',
+/** The function of the contract for every kind of proposal, and what it is about */
+const PROPOSALS: Record<
+  Method,
+  { name: string; types: string[]; subject: 'signer' | 'threshold' | 'pause' }
+> = {
+  'add-signer': {
+    name: 'addSigner',
+    types: ['address', 'string'],
+    subject: 'signer',
+  },
+  'remove-signer': {
+    name: 'removeSigner',
+    types: ['address'],
+    subject: 'signer',
+  },
+  'update-threshold': {
+    name: 'updateMultisigThreshold',
+    types: ['uint8'],
+    subject: 'threshold',
+  },
+  pause: { name: 'pause', types: [], subject: 'pause' },
+  unpause: { name: 'unpause', types: [], subject: 'pause' },
 }
 
 /**
@@ -272,13 +287,19 @@ export class EthereumService implements ChainService {
     return this.read('paused')
   }
 
-  async getNonce(method: Method) {
-    return Number(await this.read(NONCES[method]))
+  /** Start time in ms of the last executed one about the same signer, threshold or pause */
+  async getLastProposal(method: Method, [address]: ContractArgs) {
+    const { subject } = PROPOSALS[method]
+    const key =
+      subject === 'signer'
+        ? ethers.zeroPadValue(address as string, 32)
+        : ethers.encodeBytes32String(subject)
+    return Number(await this.read('lastProposal', key)) * 1000
   }
 
   /** Call a view function of the contract */
-  private async read(name: string) {
-    const data = wrappedHive.encodeFunctionData(name)
+  private async read(name: string, ...args: string[]) {
+    const data = wrappedHive.encodeFunctionData(name, args)
     const call = [{ to: this.contractAddress, data }, 'latest']
     const result = await askMajority(this.nodes, name, (node, signal) =>
       callNode(node, 'eth_call', call, { signal })
@@ -334,7 +355,6 @@ export class EthereumService implements ChainService {
 
   /** Hash wrap;address;amount;trx_id;op_in_trx;contract;chain_id */
   hashWrapMsg(address: string, amount: number, trxId: string, opInTrx: number) {
-    // https://github.com/mahdiyari/hive-bridge-eth/blob/0294e02ef8f621ab48e8d7ecf7ac3d88254dd5ed/contracts/WrappedHive.sol#L283
     return this.hasher(
       ['string', 'wrap'],
       ['address', address],
@@ -344,38 +364,14 @@ export class EthereumService implements ChainService {
     )
   }
 
-  hashUpdateMultisigThresholdMsg(newThreshold: number, nonce: number) {
-    // updateMultisigThreshold;{newThreshold};{nonceUpdateThreshold};{contract};{chainId}
+  /** Hash name;value;value;startedAt;contract;chain_id */
+  hashProposal(method: Method, startedAt: number, args: ContractArgs) {
+    const { name, types } = PROPOSALS[method]
     return this.hasher(
-      ['string', 'updateMultisigThreshold'],
-      ['uint8', newThreshold],
-      ['uint256', nonce]
+      ['string', name],
+      ...types.map((type, i): [string, string | number] => [type, args[i]]),
+      ['uint256', startedAt / 1000]
     )
-  }
-  hashAddSignerMsg(username: string, address: string, nonce: number) {
-    // addSigner;{addr};{username};{nonceAddSigner};{contract};{chainId}
-    return this.hasher(
-      ['string', 'addSigner'],
-      ['address', address],
-      ['string', username],
-      ['uint256', nonce]
-    )
-  }
-  hashRemoveSignerMsg(address: string, nonce: number) {
-    // removeSigner;{addr};{nonceRemoveSigner};{contract};{chainId}
-    return this.hasher(
-      ['string', 'removeSigner'],
-      ['address', address],
-      ['uint256', nonce]
-    )
-  }
-  hashPauseMsg(nonce: number) {
-    // pause;{noncePause};{contract};{chainId}
-    return this.hasher(['string', 'pause'], ['uint256', nonce])
-  }
-  hashUnPauseMsg(nonce: number) {
-    // unpause;{nonceUnpause};{contract};{chainId}
-    return this.hasher(['string', 'unpause'], ['uint256', nonce])
   }
 
   /**

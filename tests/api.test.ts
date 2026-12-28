@@ -205,21 +205,28 @@ test('the fields which others read are still there', async () => {
 })
 
 test('a proposal has the threshold of its chain and plain signatures', async () => {
-  const pause = new Proposal('ETHHIVE', 'pause', Date.now(), 5, 'null', 0)
-  const update = new Proposal('HIVE', 'add-signer', Date.now(), 5, 'alice', 0)
+  // The time of a block is in whole seconds
+  const time = Math.floor(Date.now() / 1000) * 1000
+  const pause = new Proposal('ETHHIVE', 'pause', time, 5, 'null')
+  const threshold = new Proposal('ETHHIVE', 'update-threshold', time, 5, '1')
+  const update = new Proposal('HIVE', 'add-signer', time, 5, 'alice')
   await pause.build()
+  await threshold.build()
   const signature = ethKey.sign(pause.msgHash!).serialized
   await pause.vote('op1', signature)
-  for (const p of [pause, update]) proposals.set(p.proposalKey, p)
+  for (const p of [pause, threshold, update]) proposals.set(p.proposalKey, p)
   assert.deepEqual(
     (await get('/proposals')).map((p: any) => [
       p.chain,
       p.votes_required,
+      p.args,
       p.signatures,
     ]),
     [
-      ['ETHHIVE', 2, { op1: signature }],
-      ['HIVE', 1, {}],
+      // One operator is enough for a pause
+      ['ETHHIVE', 1, [], { op1: signature }],
+      ['ETHHIVE', 2, [1], {}],
+      ['HIVE', 1, [], {}],
     ]
   )
 })

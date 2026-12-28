@@ -99,8 +99,7 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
     'remove-signer',
     Date.now(),
     hive.headBlock - 5,
-    'op8',
-    0
+    'op8'
   )
   await proposal.build()
   proposals.set(proposal.proposalKey, proposal)
@@ -266,8 +265,7 @@ test('two operators with the same key block neither payouts nor treasury changes
     'remove-signer',
     Date.now(),
     hive.headBlock - 5,
-    'op7',
-    0
+    'op7'
   )
   await removal.build()
   for (const [name, key] of Object.entries(keys)) {

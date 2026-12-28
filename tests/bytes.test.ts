@@ -37,6 +37,7 @@ test('F35: the bytes of a signer change are the same in every version', async ()
 })
 
 test('the hashes are the same as in the contract', () => {
+  // The same ones are in test/WrappedHive.ts of hive-bridge-eth
   const { ETHHIVE, ETHHBD } = addedChainServices
   const address = '0x' + '11'.repeat(20)
   const trxId = 'ab'.repeat(20)
@@ -44,11 +45,11 @@ test('the hashes are the same as in the contract', () => {
     [
       ETHHIVE.hashWrapMsg(address, 16001, trxId, 3),
       ETHHBD.hashWrapMsg(address, 16001, trxId, 3),
-      ETHHBD.hashAddSignerMsg('alice', address, 7),
-      ETHHBD.hashRemoveSignerMsg(address, 7),
-      ETHHBD.hashUpdateMultisigThresholdMsg(3, 7),
-      ETHHBD.hashPauseMsg(7),
-      ETHHBD.hashUnPauseMsg(7),
+      ETHHBD.hashProposal('add-signer', 7000, [address, 'alice']),
+      ETHHBD.hashProposal('remove-signer', 7000, [address]),
+      ETHHBD.hashProposal('update-threshold', 7000, [3]),
+      ETHHBD.hashProposal('pause', 7000, []),
+      ETHHBD.hashProposal('unpause', 7000, []),
     ],
     [
       '0x9afac8189c2b6c354b5bc39254f160061065157167b4b25fae28ec2df221c689',

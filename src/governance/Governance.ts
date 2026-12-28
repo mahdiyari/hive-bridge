@@ -62,7 +62,7 @@ export class Governance {
     ) {
       return
     }
-    // "governance:chain:start:method:target:nonce" - nonce is 0 for HIVE
+    // "governance:chain:start:method:target:0" - the 0 is not used
     // "governance:chain:vote:method:target:blockNum" - blockNum of the start transfer
     // e.g. "governance:HIVE:start:add-signer:mahdiyari:0"
     // e.g. "governance:ETHHIVE:vote:add-signer:mahdiyari:50000000"
@@ -75,19 +75,17 @@ export class Governance {
     const action = memoParts[2] as ProposalAction
     const method = memoParts[3] as Method
     const target = memoParts[4]
-    // It is nonce when action = start and blockNum when vote
-    const nonceOrBlockNum = Number(memoParts[5])
+    const blockNum =
+      action === 'start' ? transfer.blockNum : Number(memoParts[5])
     if (
       !chains.includes(chain) ||
       !proposalActions.includes(action) ||
       !methods.includes(method) ||
-      isNaN(nonceOrBlockNum)
+      isNaN(blockNum)
     ) {
       return
     }
-    const blockNum = action === 'start' ? transfer.blockNum : nonceOrBlockNum
-    // Otherwise the pause of an old contract would also be signed for the new one, which
-    // starts with the same nonces
+    // Otherwise the pause of an old contract would also be signed for the new one
     if (chain !== 'HIVE' && blockNum < addedChainServices[chain].genesis) {
       return
     }
@@ -95,14 +93,7 @@ export class Governance {
     let proposal = proposals.get(proposalKey)
     if (action === 'start' && !proposal) {
       proposal = await this.startProposal(
-        new Proposal(
-          chain,
-          method,
-          transfer.timestamp,
-          transfer.blockNum,
-          target,
-          nonceOrBlockNum
-        )
+        new Proposal(chain, method, transfer.timestamp, blockNum, target)
       )
     }
     // Starting a proposal is also a vote. Sign only if this is from our operator
@@ -118,7 +109,7 @@ export class Governance {
 
   /** Returns undefined if the proposal is invalid or done - throws on RPC errors */
   private async startProposal(proposal: Proposal) {
-    const { chain, method, target, nonce, proposalKey } = proposal
+    const { chain, method, target, proposalKey } = proposal
     try {
       if (method === 'pause' || method === 'unpause') {
         if (target !== 'null') {
@@ -127,13 +118,11 @@ export class Governance {
           )
         }
       }
-      // skip already executed proposals on chains
-      const currentNonce =
-        chain === 'HIVE' ? 0 : await addedChainServices[chain].getNonce(method)
-      if (currentNonce !== nonce) {
-        throw new InvalidProposal(`nonce must be ${currentNonce}`)
-      }
       await proposal.build()
+      // skip already executed proposals on chains
+      if (chain !== 'HIVE' && (await proposal.isDone())) {
+        throw new InvalidProposal('it or a newer one is already executed')
+      }
     } catch (e) {
       if (!(e instanceof InvalidProposal)) {
         throw e

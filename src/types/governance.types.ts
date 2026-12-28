@@ -12,3 +12,9 @@ export type Method =
   | 'update-threshold'
   | 'pause'
   | 'unpause'
+
+/**
+ * What the function of the contract takes, besides the time and the signatures.
+ * add-signer: address, username - remove-signer: address - update-threshold: threshold
+ */
+export type ContractArgs = (string | number)[]

@@ -224,7 +224,8 @@ export const API = (app: Express) => {
       chain: proposal.chain,
       method: proposal.method,
       target: proposal.target,
-      nonce: proposal.nonce,
+      // With createdAt / 1000 and the signatures this is what the contract needs
+      args: proposal.args,
       blockNum: proposal.blockNum,
       createdAt: proposal.createdAt,
       votes_collected: proposal.signatures.size,

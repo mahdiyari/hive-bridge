@@ -112,8 +112,11 @@ export class EthMock {
         }
       case 'eth_call': {
         const fn = wrappedHive.getFunction(params[0].data.slice(0, 10))!
+        // A view with an argument is written as name:argument
+        const [arg] = wrappedHive.decodeFunctionData(fn, params[0].data)
+        const key = arg ? `${fn.name}:${arg}` : fn.name
         const value =
-          fn.name === 'getAllSigners' ? this.signers : this.views[fn.name] ?? 0
+          fn.name === 'getAllSigners' ? this.signers : this.views[key] ?? 0
         return wrappedHive.encodeFunctionResult(fn, [value])
       }
       case 'eth_getLogs': {

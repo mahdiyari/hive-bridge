@@ -8,11 +8,7 @@ export const wrappedHive = new ethers.Interface([
   'function getAllSigners() view returns (tuple(string username, address addr)[])',
   'function multisigThreshold() view returns (uint8)',
   'function paused() view returns (bool)',
-  'function nonceAddSigner() view returns (uint256)',
-  'function nonceRemoveSigner() view returns (uint256)',
-  'function nonceUpdateThreshold() view returns (uint256)',
-  'function noncePause() view returns (uint256)',
-  'function nonceUnpause() view returns (uint256)',
+  'function lastProposal(bytes32 subject) view returns (uint256)',
 ])
 
 const EVENTS = ['Unwrap', 'Wrap'].map((e) => wrappedHive.getEvent(e)!.topicHash)

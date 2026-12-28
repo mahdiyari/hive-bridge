@@ -1,4 +1,4 @@
-import { Method } from './governance.types'
+import { ContractArgs, Method } from './governance.types'
 
 /**
  * All blockchain services (except HiveService) must satisfy this interface
@@ -23,17 +23,18 @@ export interface ChainService {
   signMsgHash(msgHash: string): Promise<string>
   isAddress(address: string): boolean
   toAddress(publicKey: string): string
-  hashUpdateMultisigThresholdMsg(newThreshold: number, nonce: number): string
-  hashAddSignerMsg(username: string, address: string, nonce: number): string
-  hashRemoveSignerMsg(address: string, nonce: number): string
-  hashPauseMsg(nonce: number): string
-  hashUnPauseMsg(nonce: number): string
+  /** @argument startedAt Time of the Hive block with the start in ms */
+  hashProposal(method: Method, startedAt: number, args: ContractArgs): string
   /** Returns undefined for a badly formatted signature */
   recoverSignature(
     msgHash: string,
     signature: string
   ): { signer: string; signature: string } | undefined
-  getNonce(method: Method): Promise<number>
+  /**
+   * Start time in ms of the last executed one about the same signer, threshold or pause.
+   * The contract refuses it and older ones
+   */
+  getLastProposal(method: Method, args: ContractArgs): Promise<number>
   isPaused(): Promise<boolean>
   /** As of the last poll */
   getSigners(): Promise<[username: string, address: string][]>

@@ -35,7 +35,8 @@ test('F2: malformed messages do not stop the node', async (t) => {
   await until('operators', () => operators.size === 2)
   const wrap = await addWrap('aa')
   const { msgHash } = wrap
-  const proposal = new Proposal('ETHHIVE', 'pause', Date.now(), 5, 'null', 0)
+  const time = Math.floor(Date.now() / 1000) * 1000
+  const proposal = new Proposal('ETHHIVE', 'pause', time, 5, 'null')
   await (proposal as any).build?.()
   proposals.set(proposal.proposalKey, proposal)
 

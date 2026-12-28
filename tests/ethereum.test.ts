@@ -222,18 +222,25 @@ test('without a majority we stop at once and say why', async () => {
   assert.match(warnings()[1], /is it synced/)
 })
 
-test('every kind of proposal has its own nonce', async () => {
+test('a proposal is compared with the last one about the same subject', async () => {
   const { service } = await follow(good, good, good)
-  const nonces = {
-    'add-signer': 'nonceAddSigner',
-    'remove-signer': 'nonceRemoveSigner',
-    'update-threshold': 'nonceUpdateThreshold',
-    pause: 'noncePause',
-    unpause: 'nonceUnpause',
+  const address = '0x' + 'aB'.repeat(20)
+  const signer = '0x' + '00'.repeat(12) + 'ab'.repeat(20)
+  const text = (hex: string) => '0x' + hex.padEnd(64, '0')
+  // The same as in the contract
+  const subjects = {
+    'add-signer': signer,
+    'remove-signer': signer,
+    'update-threshold': text('7468726573686f6c64'),
+    pause: text('7061757365'),
+    unpause: text('7061757365'),
   }
-  Object.values(nonces).forEach((name, i) => (eth.views[name] = i + 1))
-  for (const [method, name] of Object.entries(nonces)) {
-    assert.equal(await service.getNonce(method), eth.views[name])
+  ;[...new Set(Object.values(subjects))].forEach(
+    (subject, i) => (eth.views[`lastProposal:${subject}`] = i + 1)
+  )
+  for (const [method, subject] of Object.entries(subjects)) {
+    const last = await service.getLastProposal(method, [address, 'alice'])
+    assert.equal(last, eth.views[`lastProposal:${subject}`] * 1000)
   }
 })
 
@@ -480,6 +487,6 @@ test('we read what the compiled contract writes', () => {
   wrappedHive.forEachFunction(({ selector }) => selectors.push(selector))
   assert.equal(
     selectors.sort().join(),
-    '0x5c975abb,0x7bb48ecf,0x8c75ec80,0xc23e5a19,0xd42f2f35,0xe504e260,0xf273811f,0xf7a8db3a'
+    '0x44dd8426,0x5c975abb,0x8c75ec80,0xd42f2f35'
   )
 })

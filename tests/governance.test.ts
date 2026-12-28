@@ -231,7 +231,8 @@ test('F29: votes and removals use the signers of the contract', async () => {
     'ETHHIVE:start:update-threshold:4:0'
   )}`
   await until('the threshold signed by us', () => signedByUs(all))
-  const msgHash = service.hashRemoveSignerMsg(old[1], 0)
+  const { createdAt } = get(exact)!
+  const msgHash = service.hashProposal('remove-signer', createdAt, [old[1]])
   assert.equal((get(exact) as any).msgHash, msgHash)
   // The Hive key of op3 is not the signer in the contract
   const sign = (name: string) =>
@@ -246,7 +247,7 @@ test('a proposal for an old contract is not signed for the new one', async (t) =
   const warning = t.mock.method(logger, 'warning')
   const pause = 'ETHHBD:start:pause:null:0'
   const old = send('op1', pause, 60_000)
-  // The new contract has the same nonces, and its operators can vote for the old proposal
+  // The operators of the new contract can vote for the old proposal
   Object.assign(addedChainServices.ETHHBD, { genesis: old + 1 })
   send('op1', `ETHHBD:vote:pause:null:${old}`)
   const first = `ETHHBD:pause:null:${send('op1', pause, 0)}`
@@ -255,6 +256,43 @@ test('a proposal for an old contract is not signed for the new one', async (t) =
   // The vote is not tried again for a day
   const lines = warning.mock.calls.map(({ arguments: args }) => args.join(' '))
   assert.ok(!lines.some((line) => line.includes('unknown proposal')))
+})
+
+test('only a proposal which is newer than the last executed one is signed', async () => {
+  const start = (change: string, agoMs: number) =>
+    `ETHHIVE:${change}:${send('op1', `ETHHIVE:start:${change}:0`, agoMs)}`
+  // Only another one about the same signer, the threshold or the pause counts
+  const [signer, threshold, pause] = [
+    ethers.zeroPadValue(addressOf('op2'), 32),
+    ethers.encodeBytes32String('threshold'),
+    ethers.encodeBytes32String('pause'),
+  ].map((subject) => `lastProposal:${subject}`)
+  const changes = {
+    'remove-signer:op2': signer,
+    'update-threshold:1': threshold,
+    'pause:null': pause,
+  }
+  for (const [change, view] of Object.entries(changes)) {
+    const older = start(change, 6 * MINUTE)
+    const executed = start(change, 5 * MINUTE)
+    const others = Object.keys(changes)
+      .filter((other) => other !== change)
+      .map((other) => start(other, 7 * MINUTE))
+    const all = [older, executed, ...others]
+    await until('all signed by us', () => all.every(signedByUs))
+    eth.views[view] = get(executed)!.createdAt / 1000
+    const areDone = () => Promise.all(all.map((key) => get(key)!.isDone()))
+    assert.deepEqual(await areDone(), [true, true, false, false])
+    restart()
+    const newer = start(change, MINUTE)
+    await until('the newer one', () =>
+      [newer, ...others].every((key) => signedByUs(key))
+    )
+    assert.deepEqual([...proposals.keys()].sort(), [newer, ...others].sort())
+    eth.views[view] = 0
+    travel(25 * 60 * MINUTE)
+    proposals.clear()
+  }
 })
 
 test('F28: a signature which is useless now is not made', async () => {

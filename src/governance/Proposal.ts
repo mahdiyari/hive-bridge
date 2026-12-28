@@ -1,6 +1,11 @@
 import { addedChainServices } from '@/blockchain'
 import { config } from '@/core/config'
-import { ChainSymbolKey, Method, ProposalKey } from '@/types/governance.types'
+import {
+  ChainSymbolKey,
+  ContractArgs,
+  Method,
+  ProposalKey,
+} from '@/types/governance.types'
 import {
   broadcast,
   buildAccountUpdate,
@@ -10,7 +15,7 @@ import {
 } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
 import { Transaction } from 'hive-tx'
-import { getChainMessageHash } from './msgHash'
+import { getContractArgs } from './contractArgs'
 import { getHiveSigners, hiveMultisigThreshold } from '@/network/Operators'
 import { SignatureResult, Signatures } from '@/core/Signatures'
 import { messageList } from '@/network/messageList'
@@ -25,13 +30,14 @@ export class Proposal {
   chain: ChainSymbolKey
   method: Method
   target: string
-  nonce: number
   blockNum: number
   createdAt: number
   signatures = new Signatures()
   /** What the operators sign - the transaction on Hive or the hash on other chains */
   trx?: Transaction
   msgHash?: string
+  /** Empty on Hive */
+  args: ContractArgs = []
   proposalKey: ProposalKey
 
   constructor(
@@ -39,13 +45,11 @@ export class Proposal {
     method: Method,
     timestamp: number,
     blockNum: number,
-    target: string,
-    nonce: number
+    target: string
   ) {
     this.chain = chain
     this.method = method
     this.target = target
-    this.nonce = nonce
     this.blockNum = blockNum
     this.createdAt = timestamp
     this.proposalKey = `${chain}:${method}:${target}:${blockNum}`
@@ -59,9 +63,12 @@ export class Proposal {
     if (this.chain === 'HIVE') {
       this.trx = await this.buildTransaction()
     } else {
-      this.msgHash = await getChainMessageHash(
-        addedChainServices[this.chain],
-        this
+      const service = addedChainServices[this.chain]
+      this.args = await getContractArgs(service, this)
+      this.msgHash = service.hashProposal(
+        this.method,
+        this.createdAt,
+        this.args
       )
     }
   }
@@ -163,6 +170,9 @@ export class Proposal {
   }
 
   get requiredVotes() {
+    if (this.method === 'pause') {
+      return 1
+    }
     return this.chain === 'HIVE'
       ? hiveMultisigThreshold
       : addedChainServices[this.chain].multisigThreshold
@@ -177,8 +187,9 @@ export class Proposal {
     if (this.chain === 'HIVE') {
       return this.isOutdated((await getTreasury()).last_account_update)
     }
-    const nonce = await addedChainServices[this.chain].getNonce(this.method)
-    return nonce > this.nonce
+    const service = addedChainServices[this.chain]
+    const last = await service.getLastProposal(this.method, this.args)
+    return last >= this.createdAt
   }
 
   /**

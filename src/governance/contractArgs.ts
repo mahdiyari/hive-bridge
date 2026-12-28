@@ -1,12 +1,13 @@
 import { ChainService } from '@/types/chain.types'
+import { ContractArgs } from '@/types/governance.types'
 import { InvalidProposal, parseThreshold, Proposal } from './Proposal'
 import { getPublicActiveKeys, isHiveUsername } from '@/utils/hive.utils'
 
 /** @throws InvalidProposal or RPC errors */
-export const getChainMessageHash = async (
+export const getContractArgs = async (
   chain: ChainService,
-  { method, target, nonce }: Proposal
-): Promise<string> => {
+  { method, target }: Proposal
+): Promise<ContractArgs> => {
   switch (method) {
     case 'add-signer':
       const pubKeys = isHiveUsername(target)
@@ -15,7 +16,7 @@ export const getChainMessageHash = async (
       if (pubKeys?.length !== 1) {
         throw new InvalidProposal(`${target} must have one active key`)
       }
-      return chain.hashAddSignerMsg(target, chain.toAddress(pubKeys[0]), nonce)
+      return [chain.toAddress(pubKeys[0]), target]
     case 'remove-signer':
       // The target is the username or the address. An operator who changed their key
       // can be in the contract twice and only the address tells which one to remove
@@ -28,21 +29,19 @@ export const getChainMessageHash = async (
           `${target} is ${matches.length} signers of the contract. If more than one, use the address`
         )
       }
-      return chain.hashRemoveSignerMsg(matches[0][1], nonce)
+      return [matches[0][1]]
     case 'update-threshold':
       const threshold = parseThreshold(target)
       if (threshold > (await chain.readSigners()).length) {
         throw new InvalidProposal(`threshold ${threshold} is more than signers`)
       }
-      return chain.hashUpdateMultisigThresholdMsg(threshold, nonce)
+      return [threshold]
     case 'pause':
     case 'unpause':
-      // Signatures never expire on the contract, so a useless one can be used later
+      // The contract refuses it now, but the signatures can be used later on the same day
       if ((await chain.isPaused()) === (method === 'pause')) {
         throw new InvalidProposal(`the contract is already ${method}d`)
       }
-      return method === 'pause'
-        ? chain.hashPauseMsg(nonce)
-        : chain.hashUnPauseMsg(nonce)
+      return []
   }
 }

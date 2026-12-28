@@ -7,7 +7,7 @@ This bridge lets people move value between Hive and Ethereum:
 - `HIVE/HBD -> Ethereum`: users receive wrapped tokens.
 - `Ethereum -> HIVE/HBD`: users burn wrapped tokens and receive native tokens back on Hive.
 
-No single operator can move funds alone. Multiple independent operators must approve each action.
+No single operator can move funds alone. Multiple independent operators must approve each action, except for an emergency pause.
 
 ## Why It Is Trust-Reduced
 
@@ -69,6 +69,7 @@ flowchart LR
 - Votes are signed by operators and shared over P2P.
 - Hive-side governance transactions are broadcast by the node once threshold is met.
 - For Ethereum-side governance, signatures are collected and then submitted on-chain by a transaction sender.
+- One operator can pause the Ethereum contracts at once. The end of a pause needs the threshold. The others can remove an operator during a pause, so nobody can keep the bridge paused alone.
 
 ## Public API Surface (for transparency dashboards)
 
