@@ -21,7 +21,6 @@ await startMocks(hive, eth)
 
 const { config } = await import('@/core/config')
 const DAY = 24 * 3_600_000
-config.general.burnCutoff = 30 * DAY
 const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
 const { addChainService } = await import('@/core/addChainService')
@@ -69,7 +68,7 @@ test('F3, F12: bad burns and RPC errors neither stop polling nor lose other burn
   assert.deepEqual(crashes, [])
 })
 
-test('a burn from before the known history is not paid', async () => {
+test('a burn which is too old is not paid', async () => {
   const statusOf = async (days: number) => {
     const burn = await addPayout(txHash(days), 'alice')
     ;(burn as any).time = Date.now() - days * DAY

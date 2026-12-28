@@ -34,10 +34,10 @@ export class HiveService {
     (node) => new NodeHistory(node)
   )
   private readonly majority = majority(config.hive.nodes)
-  /** The nodes know all the payouts after this time */
-  // One more day because the payout of a burn can't be older than the burn, but
-  // the age of a burn is only estimated from its block number
-  readonly payoutsSince = Date.now() - config.general.wrapCutoff - 86_400_000
+  /** The nodes know all the transfers after this time */
+  // The payout of a burn can't be older than the burn
+  readonly payoutsSince =
+    Date.now() - Math.max(config.general.claimPeriod, config.general.burnCutoff)
   /** The majority showed us all the transfers until this time */
   knownUntil = 0
   /** Undecided ones, by transaction and position in it, like in the contract */
@@ -172,7 +172,7 @@ export class HiveService {
     if (ignored.length > 0) {
       const [{ first, votes }] = ignored
       logger.warning(
-        `Ignored ${ignored.length} transfers to ${this.TREASURY} which most Hive nodes don't have. Look up ${first.trxId} on a block explorer. If it is real, restart this node within 7 days after the transfer to read it again. Only these nodes have it:`,
+        `Ignored ${ignored.length} transfers to ${this.TREASURY} which most Hive nodes don't have. Look up ${first.trxId} on a block explorer. If it is real, restart this node within 30 days after the transfer to read it again. Only these nodes have it:`,
         [...votes.keys()].map(({ node }) => nodeName(node)).join(', ')
       )
     }

@@ -112,9 +112,9 @@ export class EthMock {
         }
       case 'eth_call': {
         const fn = wrappedHive.getFunction(params[0].data.slice(0, 10))!
-        // A view with an argument is written as name:argument
-        const [arg] = wrappedHive.decodeFunctionData(fn, params[0].data)
-        const key = arg ? `${fn.name}:${arg}` : fn.name
+        // A view with arguments is written as name:argument:argument
+        const args = wrappedHive.decodeFunctionData(fn, params[0].data)
+        const key = [fn.name, ...args].join(':')
         const value =
           fn.name === 'getAllSigners' ? this.signers : this.views[key] ?? 0
         return wrappedHive.encodeFunctionResult(fn, [value])
@@ -441,7 +441,14 @@ export const addWrap = async (trxId: string, timestamp = Date.now()) => {
   const { ETHHIVE } = addedChainServices
   await ETHHIVE.hasMinted(trxId, 0)
   const address = '0x' + 'ab'.repeat(20)
-  const deposit = { trxId, opInTrx: 0, from: 'alice', timestamp }
+  // The time of a block is in whole seconds
+  const seconds = Math.floor(timestamp / 1000)
+  const deposit = {
+    trxId,
+    opInTrx: 0,
+    from: 'alice',
+    timestamp: seconds * 1000,
+  }
   const wrap = new Wrap(ETHHIVE, address, 10_000, deposit as TransferBody)
   pendingWraps.addWrap(wrap)
   return wrap

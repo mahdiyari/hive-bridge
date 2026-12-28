@@ -120,7 +120,7 @@ test('the lists of wraps have pages, the newest first', async () => {
   const address = '0x' + 'ab'.repeat(20)
   // The other contract can be read first
   const now = Date.now()
-  for (const i of [2, 1, 3]) await addWrap(`trx${i}`, now + i)
+  for (const i of [2, 1, 3]) await addWrap(`trx${i}`, now + (i - 4) * 1000)
   const page = async (path: string) => {
     const res = await fetch(`${url}/pending-hive-wraps${path}`)
     const wraps: any = await res.json()
@@ -154,7 +154,10 @@ test('a wrap has everything to claim it', async () => {
   const wrap = await addWrap('newest')
   const signature = ethKey.sign(wrap.msgHash).serialized
   await wrap.addSignature('op1', signature)
-  const [{ data, signatures }] = await get('/pending-hive-wraps/alice')
+  const [{ data, signatures, expiration }] = await get(
+    '/pending-hive-wraps/alice'
+  )
+  assert.equal(expiration, 'in 30 days')
   assert.deepEqual(signatures, [signature])
   assert.deepEqual(data, {
     chainName: 'ETH',
@@ -163,6 +166,7 @@ test('a wrap has everything to claim it', async () => {
     amount: 10_000,
     trxId: 'newest',
     opInTrx: 0,
+    deadline: wrap.timestamp / 1000 + 30 * 86_400,
     contract: addedChainServices.ETHHIVE.contractAddress,
     username: 'alice',
   })

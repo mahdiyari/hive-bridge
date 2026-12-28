@@ -11,14 +11,20 @@ export interface ChainService {
    * Still false for some time after the claim
    */
   hasMinted(trxId: string, opInTrx: number): Promise<boolean>
-  /** All the claims after this time are known. Infinity until the first read */
+  /** Asks the contract, for a deposit from before claimsSince */
+  askMinted(trxId: string, opInTrx: number): Promise<boolean>
+  /** hasMinted() knows all the claims after this time. Infinity until the first read */
   claimsSince: number
-  /** @argument amount Amount without decimals i.e. "1.123 HIVE" => 1123 */
+  /**
+   * @argument amount Amount without decimals i.e. "1.123 HIVE" => 1123
+   * @argument deadline Last second for the claim, as a Unix time in seconds
+   */
   hashWrapMsg(
     address: string,
     amount: number,
     trxId: string,
-    opInTrx: number
+    opInTrx: number,
+    deadline: number
   ): string
   signMsgHash(msgHash: string): Promise<string>
   isAddress(address: string): boolean

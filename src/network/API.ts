@@ -55,7 +55,7 @@ const sendWraps = (
       operators: wrap.signatures.operators,
       signatures: wrap.signatures.list,
       timestamp: wrap.timestamp,
-      expiration: timeUntil(wrap.timestamp + config.general.wrapCutoff),
+      expiration: timeUntil(wrap.expiresAt),
     }))
   )
 }

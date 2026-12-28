@@ -462,6 +462,37 @@ test('the claims are read together with the burns', async () => {
   assert.equal(await service.hasMinted('abc', 0), false)
 })
 
+test('the contract is asked about old deposits one after the other', async () => {
+  let open = 0
+  let most = 0
+  const node: Handler = async (method, params) => {
+    most = Math.max(most, ++open)
+    await wait(5)
+    open--
+    return good(method, params)
+  }
+  const { service } = await follow(node, node, node)
+  eth.views['hasMinted:a:1'] = true
+  eth.views['hasMinted:c:0'] = true
+  const ids = ['a', 'b', 'c', 'd', 'e'].map((id) => service.askMinted(id, 0))
+  assert.deepEqual(await Promise.all(ids), [false, false, true, false, false])
+  // One question for each of the three nodes
+  assert.ok(most <= 3, `${most} at once`)
+  // An error doesn't stop the ones after it, but they wait
+  const real = service.read.bind(service)
+  service.read = async (name: string, ...args: string[]) => {
+    if (args[0] === 'bad') throw new Error('down')
+    return real(name, ...args)
+  }
+  const bad = service.askMinted('bad', 0)
+  const after = service.askMinted('a', 1)
+  await assert.rejects(bad, /down/)
+  const failedAt = Date.now()
+  assert.equal(await after, true)
+  // 10 seconds
+  assert.ok(Date.now() - failedAt > 190)
+})
+
 test('we read what the compiled contract writes', () => {
   // From WrappedHive.sol on a local chain, because the mock uses our own definitions
   const user =
@@ -487,6 +518,6 @@ test('we read what the compiled contract writes', () => {
   wrappedHive.forEachFunction(({ selector }) => selectors.push(selector))
   assert.equal(
     selectors.sort().join(),
-    '0x44dd8426,0x5c975abb,0x8c75ec80,0xd42f2f35'
+    '0x44dd8426,0x5c975abb,0x8c75ec80,0xd42f2f35,0xd9c8f9ab'
   )
 })

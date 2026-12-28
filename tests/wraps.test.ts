@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import { ethers } from 'ethers'
+import { wrappedHive } from '@/blockchain/ethereum/contract'
 import { config } from '@/core/config'
 import {
   EthMock,
@@ -31,8 +32,12 @@ const deposit = (amount: string, agoMs = 0) => {
   return hive.history.at(-1)![1]
 }
 // The mock needs the oldest ones first
-const tooOld = deposit('20.000 HIVE', 7.02 * DAY)
-// The claims are known until 7 days before the newest finalized block
+// Less than an hour is left for the claim
+const tooOld = deposit('20.000 HIVE', 29.97 * DAY)
+// The events show only the claims since 7 days before the newest finalized block
+const oldest = deposit('21.000 HIVE', 29.94 * DAY)
+const oldAndClaimed = deposit('20.000 HIVE', 8 * DAY)
+eth.views[`hasMinted:${oldAndClaimed.trx_id}:0`] = true
 const old = deposit('21.000 HIVE', 7.005 * DAY)
 // The contract of HBD was replaced
 const claimedBefore = deposit('20.000 HBD', 6 * DAY)
@@ -54,8 +59,14 @@ const read = Promise.withResolvers<void>()
 const answer = eth.handler
 eth.handler = async (method, params) => {
   if (method === 'eth_getLogs') await read.promise
+  if (method === 'eth_call') {
+    const call = wrappedHive.parseTransaction(params[0])!
+    if (call.name === 'hasMinted') asked.add(call.args.trx_id)
+  }
   return answer(method, params)
 }
+/** The contract was asked if these are claimed */
+const asked: Set<string> = new Set()
 const send = mock.method(p2pNetwork, 'sendMessage')
 /** What we sent to all peers about the signatures of a wrap */
 const shared = (msgHash: string) =>
@@ -79,11 +90,20 @@ const signed = (item: any) =>
   })
 
 test('nothing is pending before the claims and the signers are known', async () => {
-  await until('the deposits', () => (hiveService as any).accepted.size === 4)
+  await until('the deposits', () => (hiveService as any).accepted.size === 6)
   await wait(200)
   assert.equal(pendingWraps.getAllPendingWraps().size, 0)
   read.resolve()
   await signed(old)
+})
+
+test('after a start every deposit is offered until its end, but not if it is claimed', async () => {
+  await signed(oldest)
+  await until('the end of the first round', () => !find(tooOld))
+  assert.equal(find(oldAndClaimed), undefined)
+  // The events have the claims of all the others
+  const ids = [tooOld, oldest, oldAndClaimed].map(({ trx_id }) => trx_id)
+  assert.deepEqual([...asked].sort(), ids.sort())
 })
 
 test('a new contract only gets the deposits since its first block, and the other one keeps its own', async () => {
@@ -101,6 +121,8 @@ test('a deposit is signed with its exact content, and only our signature is shar
   // The fourth transfer of its transaction
   item.op_in_trx = 3
   const { data, timestamp, msgHash, signatures } = await signed(item)
+  // The same for all the operators
+  const deadline = Date.parse(item.timestamp + 'Z') / 1000 + 30 * 86_400
   assert.deepEqual(data, {
     chainName: 'ETH',
     symbol: 'HIVE',
@@ -108,11 +130,15 @@ test('a deposit is signed with its exact content, and only our signature is shar
     amount: 16_002,
     trxId: item.trx_id,
     opInTrx: 3,
+    deadline,
     contract: ETHHIVE.contractAddress,
     username: 'alice',
   })
   assert.equal(timestamp, Date.parse(item.timestamp + 'Z'))
-  assert.equal(msgHash, ETHHIVE.hashWrapMsg(ADDRESS, 16_002, item.trx_id, 3))
+  assert.equal(
+    msgHash,
+    ETHHIVE.hashWrapMsg(ADDRESS, 16_002, item.trx_id, 3, deadline)
+  )
   const ours = keys[0].sign(msgHash).serialized
   assert.deepEqual(signatures.list, [ours])
   const message = {
@@ -143,7 +169,8 @@ test('we ask for signatures until there are enough, also after an error', async 
 test('a deposit which fails in every round does not hold up the others', async (t) => {
   const other = deposit('25.000 HIVE')
   const bad = deposit('24.000 HIVE')
-  const badHash = ETHHIVE.hashWrapMsg(ADDRESS, 24_000, bad.trx_id, 0)
+  const deadline = Date.parse(bad.timestamp + 'Z') / 1000 + 30 * 86_400
+  const badHash = ETHHIVE.hashWrapMsg(ADDRESS, 24_000, bad.trx_id, 0, deadline)
   const real = ETHHIVE.signMsgHash.bind(ETHHIVE)
   const sign = t.mock.method(ETHHIVE, 'signMsgHash', async (hash: string) => {
     if (hash === badHash) throw new Error('a bug')
@@ -185,13 +212,14 @@ test('many deposits at once neither block the node nor flood the peers', async (
 })
 
 test('a new deposit does not wait behind old ones without enough signatures', async (t) => {
-  const create = (trxId: string) =>
+  const START = Math.floor(Date.now() / 1000) * 1000
+  const create = (trxId: string, timestamp = START) =>
     new Wrap(ETHHIVE, ADDRESS, 10_000, {
       ...{ from: 'alice', to: 'bridge4', memo: '', amount: '10.000 HIVE' },
-      ...{ blockNum: 1, trxInBlock: 0, opInTrx: 0, timestamp: Date.now() },
+      ...{ blockNum: 1, trxInBlock: 0, opInTrx: 0, timestamp },
       trxId,
     })
-  const wraps = ['a', 'b', 'c'].map(create)
+  const wraps = ['a', 'b', 'c'].map((id) => create(id))
   const hashes = wraps.map(({ msgHash }) => msgHash)
   // The test above left 100 which wait
   const old = [...pendingWraps.getAllPendingWraps().values()]
@@ -206,7 +234,10 @@ test('a new deposit does not wait behind old ones without enough signatures', as
     return hasMinted(id, op)
   })
   const asked: string[] = []
-  const add = () => wraps.forEach((wrap) => pendingWraps.addWrap(wrap))
+  // The contract was asked about the last one, so it comes later
+  const late = create('d', START - 8 * DAY)
+  const add = () =>
+    [...wraps, late].forEach((wrap) => pendingWraps.addWrap(wrap))
   ask.mock.mockImplementation((hash) => {
     // They come at the start of a round
     if (hash === old[0] && asked.length === 0) add()
@@ -250,18 +281,23 @@ test('a new key signs again, and nothing is shared before the contract knows it'
   assert.deepEqual(shared(msgHash), [before, before])
 })
 
-test('a deposit is offered until it is claimed, but not if the claims from its time are unknown', async () => {
+test('a deposit is offered until an hour before its end', async () => {
   assert.ok(find(old))
-  assert.equal(find(tooOld), undefined)
-  // Hive is down for a month, and the clock doesn't matter because all the claims are known
+  // Hive is down for some weeks
   const real = hive.handler
   hive.handler = () => {
     throw new Error('down')
   }
   await wait(300)
   const late = deposit('26.000 HIVE')
-  travel(30 * DAY)
+  travel(20 * DAY)
   hive.handler = real
   await signed(late)
   assert.ok(find(old))
+  await until('the end of the oldest one', () => !find(oldest))
+  travel(10 * DAY - 2 * 3_600_000)
+  await until('the end of the old one', () => !find(old))
+  assert.ok(find(late))
+  travel(1.1 * 3_600_000)
+  await until('the end', () => !find(late))
 })

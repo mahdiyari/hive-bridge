@@ -30,8 +30,6 @@ await startMocks(hive, eth, 'op1')
 
 const { config } = await import('@/core/config')
 const { hive: HIVE, hbd: HBD } = config.eth.sepolia.contract
-// As for an old deposit, which must not change the limit for burns
-config.general.wrapCutoff = 30 * 24 * HOUR
 
 const { operators } = await import('@/network/Operators')
 const { hiveService } = await import('@/blockchain/hive/HiveService')

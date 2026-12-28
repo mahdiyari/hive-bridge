@@ -24,10 +24,7 @@ class Unwraps {
   private readonly MIN_DELAY = 10_000
   private readonly MAX_DELAY = 600_000
   /** Older ones can be paid already in a way which we don't recognize */
-  private readonly burnsSince = Math.max(
-    hiveService.payoutsSince,
-    Date.now() - config.general.burnCutoff
-  )
+  private readonly burnsSince = Date.now() - config.general.burnCutoff
   /** By their id */
   private readonly burns: Map<string, Burn> = new Map()
 

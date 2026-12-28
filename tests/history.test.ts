@@ -481,7 +481,7 @@ test('only the treasury can pay a burn', async () => {
 test('transfers which are too old to claim are not deposits', async () => {
   const seen = await start(3)
   // Too old to claim
-  deposit(9 * 24 * HOUR)
+  deposit(31 * 24 * HOUR)
   const first = deposit(HOUR / 2)
   await pollAll()
   assert.deepEqual(seen, [first])

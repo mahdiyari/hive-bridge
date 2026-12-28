@@ -12,7 +12,7 @@ class Wraps {
   private readonly INTERVAL = 2_000
   /** By msgHash */
   private readonly pendingWraps: Map<string, Wrap> = new Map()
-  /** The rest of this round. New ones go on top, because hundreds can wait for good */
+  /** The rest of this round. New ones go on top, because hundreds can wait for weeks */
   private queue: Wrap[] = []
 
   constructor() {
@@ -33,7 +33,7 @@ class Wraps {
 
   private async process(wrap: Wrap) {
     const { msgHash, chain, data, signatures } = wrap
-    if (await chain.hasMinted(data.trxId, data.opInTrx)) {
+    if (wrap.isExpired() || (await chain.hasMinted(data.trxId, data.opInTrx))) {
       this.pendingWraps.delete(msgHash)
       return
     }
@@ -65,9 +65,14 @@ class Wraps {
     }
   }
 
-  /** Offer a deposit to the user until it is claimed */
+  /** Offer a deposit to the user until it is claimed or expired */
   public addWrap(wrap: Wrap) {
     this.pendingWraps.set(wrap.msgHash, wrap)
+    // After a start these come one by one for a long time, and new ones must not wait
+    // below them. The next round has them too
+    if (wrap.timestamp < wrap.chain.claimsSince) {
+      return
+    }
     this.queue.push(wrap)
     // Peers can find the deposit after us, so the first request can be too early
     setTimeout(() => this.queue.push(wrap), 10_000)

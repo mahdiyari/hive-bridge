@@ -43,8 +43,8 @@ test('the hashes are the same as in the contract', () => {
   const trxId = 'ab'.repeat(20)
   assert.deepEqual(
     [
-      ETHHIVE.hashWrapMsg(address, 16001, trxId, 3),
-      ETHHBD.hashWrapMsg(address, 16001, trxId, 3),
+      ETHHIVE.hashWrapMsg(address, 16001, trxId, 3, 7),
+      ETHHBD.hashWrapMsg(address, 16001, trxId, 3, 7),
       ETHHBD.hashProposal('add-signer', 7000, [address, 'alice']),
       ETHHBD.hashProposal('remove-signer', 7000, [address]),
       ETHHBD.hashProposal('update-threshold', 7000, [3]),
@@ -52,8 +52,8 @@ test('the hashes are the same as in the contract', () => {
       ETHHBD.hashProposal('unpause', 7000, []),
     ],
     [
-      '0x9afac8189c2b6c354b5bc39254f160061065157167b4b25fae28ec2df221c689',
-      '0xbc1200a69d748b51cfe5fdc79ee32069f9e375f2c4f9caba69d29bd865edb419',
+      '0x5f0c3800461cc9ebf82a7f451b0ccda5251a988d0ec7b9d2e7eb791cf83911cc',
+      '0xe43c19554249d5940ecb7d9db6871be5261390cf811b462ca12970eafbfef01a',
       '0xf188f9dc63e9545dca8334cd034fb0cb277d899a314d2b3f4b240c3506239fc9',
       '0x480ccf6b110e4d270870ca48b52630b7b1f68da717f77f13bdc4721168809a72',
       '0xe0c9b3945867c416fdf0b87eb7cc5607b103909dc98fcfe0b4564ed365720d5b',

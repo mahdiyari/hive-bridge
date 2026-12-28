@@ -39,11 +39,12 @@ export const config = {
     port: Number(getEnv('PORT')) || 3018,
     knownPeers: getList('PEERS'),
     minimumWrapAmount: 10, // 10 HIVE/HBD
-    // A node which starts reads the claims and burns of this time. It refuses older
-    // deposits, because they can be claimed already. A running node knows all the claims
-    // since then, so it offers a deposit until it is claimed, however old it gets.
-    // See the README before you change it
-    wrapCutoff: 7 * 24 * 60 * 60 * 1000, // 7 days in ms
+    // A deposit can be claimed for this long. The operators sign the end of it, so all of
+    // them need the same number
+    claimPeriod: 30 * 24 * 60 * 60 * 1000, // 30 days in ms
+    // A node which starts reads the claims and burns of this time, and asks the contract
+    // about older deposits. See the README before you change it
+    eventDepth: 7 * 24 * 60 * 60 * 1000, // 7 days in ms
     // A node which starts doesn't pay older burns, because someone could have paid them by
     // hand with another memo. One day more than above, because blocks can be missing there
     burnCutoff: 8 * 24 * 60 * 60 * 1000, // 8 days in ms

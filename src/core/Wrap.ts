@@ -1,7 +1,11 @@
 import { ethers } from 'ethers'
+import { config } from '@/core/config'
 import { ChainService } from '@/types/chain.types'
 import { TransferBody } from '@/types/hive.types'
 import { Signatures } from './Signatures'
+
+/** So the user has time for the claim after seeing the signatures */
+const RESERVE = 60 * 60 * 1000 // 1 hour in ms
 
 /** A deposit on Hive which the user can claim on another chain */
 export class Wrap {
@@ -11,6 +15,8 @@ export class Wrap {
   readonly msgHash: string
   /** Time of the deposit in ms */
   readonly timestamp: number
+  /** We offer it until this time in ms */
+  readonly expiresAt: number
   readonly signatures = new Signatures()
 
   /** @param amount Without decimals i.e. "1.123 HIVE" => 1123 */
@@ -20,6 +26,8 @@ export class Wrap {
     amount: number,
     { trxId, opInTrx, from, timestamp }: TransferBody
   ) {
+    // From the Hive block, because all the operators must sign the same one
+    const deadline = (timestamp + config.general.claimPeriod) / 1000
     this.data = {
       chainName: chain.name,
       symbol: chain.symbol,
@@ -28,11 +36,18 @@ export class Wrap {
       amount,
       trxId,
       opInTrx,
+      // Last second in which the contract accepts the claim
+      deadline,
       contract: chain.contractAddress,
       username: from,
     }
-    this.msgHash = chain.hashWrapMsg(address, amount, trxId, opInTrx)
+    this.msgHash = chain.hashWrapMsg(address, amount, trxId, opInTrx, deadline)
     this.timestamp = timestamp
+    this.expiresAt = deadline * 1000 - RESERVE
+  }
+
+  isExpired() {
+    return Date.now() > this.expiresAt
   }
 
   /** Verify the signature and add it - throws on RPC errors */
