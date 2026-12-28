@@ -8,7 +8,6 @@ import {
   broadcast,
   buildPayout,
   getAccount,
-  isHiveUsername,
   NoCreditsError,
 } from '@/utils/hive.utils'
 import { sleep } from '@/utils/time.utils'
@@ -149,7 +148,7 @@ class Unwraps {
         'too old, check if it was paid in another way and pay by hand'
       )
     }
-    if (!isHiveUsername(to) || !(await getAccount(to))) {
+    if (!(await getAccount(to))) {
       burn.byHand = true
       throw new Error('no such Hive account, pay by hand')
     }

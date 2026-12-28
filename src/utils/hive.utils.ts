@@ -66,18 +66,13 @@ export const buildPayout = async (
 
 /** The block of the proposal decides the time, so all operators build the same bytes */
 export const buildAccountUpdate = async (
-  treasury: string,
-  activeAuths: any,
-  memoKey: string,
+  active: Authority,
+  memo_key: string,
   blockNum: number
 ) => {
   const block = await getBlock(blockNum)
-  const body = {
-    account: treasury,
-    active: activeAuths,
-    json_metadata: '',
-    memo_key: memoKey,
-  }
+  const { treasury: account } = config.hive
+  const body = { account, active, json_metadata: '', memo_key }
   return createTransaction(
     ['account_update', body],
     block.time + 86_400_000,
@@ -181,7 +176,6 @@ const searchBlockNum = async (node: string, target: number) => {
   return low
 }
 
-/** Hive nodes return an error instead of nothing for a longer name */
 export const isHiveUsername = (username: string) =>
   /^[a-z0-9.-]{3,16}$/.test(username)
 
@@ -226,6 +220,10 @@ export const getAccounts = (usernames: string[]) =>
 
 /** Returns undefined if the account doesn't exist */
 export const getAccount = async (username: string) => {
+  // The nodes return an error instead of nothing for a longer name
+  if (!isHiveUsername(username)) {
+    return undefined
+  }
   const { treasury } = config.hive
   // The treasury exists, so without it the answer is wrong
   const accounts = await getAccounts([treasury, username])
@@ -236,7 +234,3 @@ export const getAccount = async (username: string) => {
 }
 
 export const getTreasury = async () => (await getAccount(config.hive.treasury))!
-
-/** Returns undefined if the account doesn't exist */
-export const getPublicActiveKeys = async (username: string) =>
-  (await getAccount(username))?.active.key_auths.map(([key]) => key)

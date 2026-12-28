@@ -23,12 +23,11 @@ test('F35: the bytes of a signer change are the same in every version', async ()
   const active = {
     weight_threshold: 2,
     account_auths: ['a-b', 'a.bc', 'abc', 'bridge2', 'bridge5', 'z1'].map(
-      (name) => [name, 1]
+      (name): [string, number] => [name, 1]
     ),
-    key_auths: [[publicKeyOf('direct'), 1]],
+    key_auths: [[publicKeyOf('direct'), 1]] as [string, number][],
   }
   const trx = await buildAccountUpdate(
-    'bridge4',
     active,
     publicKeyOf('memo'),
     598_900_000

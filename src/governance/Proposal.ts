@@ -13,15 +13,12 @@ import {
   getAccount,
   getTreasury,
   hiveTime,
-  isHiveUsername,
 } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
 import { PrivateKey, Transaction } from 'hive-tx'
 import { getContractArgs } from './contractArgs'
 import { getHiveSigners, hiveMultisigThreshold } from '@/network/Operators'
 import { SignatureResult, Signatures } from '@/core/Signatures'
-
-const treasury = config.hive.treasury
 
 /** The request itself is wrong, so don't try again */
 export class InvalidProposal extends Error {}
@@ -100,7 +97,7 @@ export class Proposal {
       if (isSigner) {
         throw new InvalidProposal(`${target} is already a signer`)
       }
-      if (!isHiveUsername(target) || !(await getAccount(target))) {
+      if (!(await getAccount(target))) {
         throw new InvalidProposal(`account ${target} doesn't exist`)
       }
       active.account_auths.push([target, 1])
@@ -124,9 +121,9 @@ export class Proposal {
     }
     const names = active.account_auths.map(([name]) => name).join(', ')
     logger.info(
-      `${proposalKey} sets the signers of ${treasury} to ${names} with threshold ${active.weight_threshold}`
+      `${proposalKey} sets the signers of the treasury to ${names} with threshold ${active.weight_threshold}`
     )
-    return buildAccountUpdate(treasury, active, account.memo_key, blockNum)
+    return buildAccountUpdate(active, account.memo_key, blockNum)
   }
 
   /** Verify the vote and add it - throws on RPC errors */
