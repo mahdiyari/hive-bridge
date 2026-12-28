@@ -507,7 +507,7 @@ test('missing signatures are requested slower than the rate limit', async (t) =>
     messageList,
     'REQUEST_HIVE_SIGNATURES'
   )
-  pendingUnwraps.getAllBurns().forEach((burn) => (burn.restsUntil = 0))
+  pendingUnwraps.burns.forEach((burn) => (burn.restsUntil = 0))
   const start = Date.now()
   await (pendingUnwraps as any).processAll()
   const rate = requests.callCount() / ((Date.now() - start) / 1000)

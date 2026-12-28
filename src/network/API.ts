@@ -44,7 +44,7 @@ const sendWraps = (
   res: Response,
   matches: (data: Wrap['data']) => boolean
 ) => {
-  const wraps = [...pendingWraps.getAllPendingWraps().values()]
+  const wraps = [...pendingWraps.wraps.values()]
     .filter(({ data }) => matches(data))
     // The two contracts are read separately, so they are not in order
     .sort((a, b) => a.timestamp - b.timestamp)
@@ -87,7 +87,7 @@ const getHealth = () => {
   }
   const knowsAll = isUpToDate() && Date.now() - operatorsReadAt < MAX_POLL_AGE
   // Anyone can burn to an account which doesn't exist
-  const paysInTime = [...pendingUnwraps.getAllBurns().values()].every(
+  const paysInTime = [...pendingUnwraps.burns.values()].every(
     ({ byHand, time }) => byHand || Date.now() - time < MAX_PAYOUT_AGE
   )
   return {
@@ -144,8 +144,8 @@ export const API = (app: Express) => {
       })),
       ...getHealth(),
       stats: {
-        pending_wraps: pendingWraps.getAllPendingWraps().size,
-        pending_unwraps: pendingUnwraps.getAllBurns().size,
+        pending_wraps: pendingWraps.wraps.size,
+        pending_unwraps: pendingUnwraps.burns.size,
         connected_peers: peers.getAllPeers().length,
         connected_operators: countConnectedOperators(),
         total_operators: operators.size,
@@ -189,7 +189,7 @@ export const API = (app: Express) => {
 
   app.get('/pending-hive-unwraps', (req, res) => {
     // The two contracts are read separately, so they are not in order
-    const burns = [...pendingUnwraps.getAllBurns().values()].sort(
+    const burns = [...pendingUnwraps.burns.values()].sort(
       (a, b) => a.time - b.time
     )
     res.json(

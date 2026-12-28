@@ -27,7 +27,7 @@ class Unwraps {
   /** Older ones can be paid already in a way which we don't recognize */
   private readonly burnsSince = Date.now() - config.general.burnCutoff
   /** By their id */
-  private readonly burns: Map<string, Burn> = new Map()
+  readonly burns: Map<string, Burn> = new Map()
 
   constructor() {
     setTimeout(() => this.processAll(), this.INTERVAL)
@@ -195,10 +195,6 @@ class Unwraps {
   public getUnwrap(key: string) {
     const unwrap = this.burns.get(key.split('/')[0])?.unwrap
     return unwrap?.key === key ? unwrap : undefined
-  }
-
-  public getAllBurns() {
-    return this.burns
   }
 }
 

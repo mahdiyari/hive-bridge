@@ -11,7 +11,7 @@ class Wraps {
   /** Short, because the user waits for the signatures */
   private readonly INTERVAL = 2_000
   /** By msgHash */
-  private readonly pendingWraps: Map<string, Wrap> = new Map()
+  readonly wraps: Map<string, Wrap> = new Map()
   /** The rest of this round. New ones go on top, because hundreds can wait for weeks */
   private queue: Wrap[] = []
 
@@ -20,7 +20,7 @@ class Wraps {
   }
 
   private async processAll() {
-    this.queue = [...this.pendingWraps.values()]
+    this.queue = [...this.wraps.values()]
     while (this.queue.length > 0) {
       const wrap = this.queue.pop()!
       await this.process(wrap).catch((e) => {
@@ -34,16 +34,16 @@ class Wraps {
   private async process(wrap: Wrap) {
     const { msgHash, chain, data, signatures } = wrap
     // A new one is in the queue twice
-    if (!this.pendingWraps.has(msgHash)) {
+    if (!this.wraps.has(msgHash)) {
       return
     }
     const { trxId, opInTrx } = data
     if (await chain.hasMinted(trxId, opInTrx)) {
-      this.pendingWraps.delete(msgHash)
+      this.wraps.delete(msgHash)
       return
     }
     if (wrap.isExpired()) {
-      this.pendingWraps.delete(msgHash)
+      this.wraps.delete(msgHash)
       const amount = `${(data.amount / 1000).toFixed(3)} ${data.symbol}`
       const end = new Date(data.deadline * 1000).toISOString()
       logger.warning(
@@ -81,18 +81,10 @@ class Wraps {
 
   /** Offer a deposit to the user until it is claimed or expired */
   public addWrap(wrap: Wrap) {
-    this.pendingWraps.set(wrap.msgHash, wrap)
+    this.wraps.set(wrap.msgHash, wrap)
     this.queue.push(wrap)
     // Peers can find the deposit after us, so the first request can be too early
     setTimeout(() => this.queue.push(wrap), 10_000)
-  }
-
-  public getWrapByHash(msgHash: string) {
-    return this.pendingWraps.get(msgHash)
-  }
-
-  public getAllPendingWraps() {
-    return this.pendingWraps
   }
 }
 

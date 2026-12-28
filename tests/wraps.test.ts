@@ -73,7 +73,7 @@ addChainService(hiveService, ETHHBD)
 hiveService.start()
 
 const find = ({ trx_id, op_in_trx }: any) =>
-  [...pendingWraps.getAllPendingWraps().values()].find(
+  [...pendingWraps.wraps.values()].find(
     ({ data }) => data.trxId === trx_id && data.opInTrx === op_in_trx
   )
 /** Wait until we signed the deposit */
@@ -86,7 +86,7 @@ const signed = (item: any) =>
 test('nothing is pending before the claims and the signers are known', async () => {
   await until('the deposits', () => (hiveService as any).accepted.size === 6)
   await wait(200)
-  assert.equal(pendingWraps.getAllPendingWraps().size, 0)
+  assert.equal(pendingWraps.wraps.size, 0)
   read.resolve()
   await signed(old)
 })
@@ -213,7 +213,7 @@ test('a new deposit does not wait behind old ones without enough signatures', as
   const wraps = ['a', 'b', 'c'].map((id) => create(id))
   const hashes = wraps.map(({ msgHash }) => msgHash)
   // The test above left 100 which wait
-  const old = [...pendingWraps.getAllPendingWraps().values()]
+  const old = [...pendingWraps.wraps.values()]
     .filter(({ signatures }) => signatures.size < 2)
     .map(({ msgHash }) => msgHash)
     // The newest first
@@ -326,9 +326,9 @@ test('a claimed deposit gives no line for a refund, also if it is expired', asyn
   const deposit = { trxId: 'claimed', opInTrx: 0, from: 'alice', timestamp: 0 }
   const wrap = new Wrap(ETHHIVE, ADDRESS, 10_000, deposit as any)
   t.mock.method(ETHHIVE, 'hasMinted', async () => true)
-  pendingWraps.getAllPendingWraps().set(wrap.msgHash, wrap)
+  pendingWraps.wraps.set(wrap.msgHash, wrap)
   await (pendingWraps as any).process(wrap)
-  assert.equal(pendingWraps.getWrapByHash(wrap.msgHash), undefined)
+  assert.equal(pendingWraps.wraps.get(wrap.msgHash), undefined)
   const lines = warning.mock.calls.map(({ arguments: [line] }) => String(line))
   assert.ok(!lines.some((line) => line.includes('Deposit claimed:0')))
 })

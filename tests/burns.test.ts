@@ -32,7 +32,7 @@ const burn = (n: number, username: string | null, amount = 5000n) => {
   eth.burns.push({ block, tx: txHash(n), index: n, amount, username })
 }
 const recipients = () =>
-  [...pendingUnwraps.getAllBurns().values()]
+  [...pendingUnwraps.burns.values()]
     .filter(({ unwrap }) => unwrap)
     .map(({ unwrap }) => (unwrap!.trx.transaction as any).operations[0][1].to)
     .sort()
@@ -91,7 +91,7 @@ test('a burn from before the known payouts is not in the list', () => {
       username: 'alice',
     })
     pendingUnwraps.addBurn(burn)
-    return pendingUnwraps.getAllBurns().has(burn.id)
+    return pendingUnwraps.burns.has(burn.id)
   }
   assert.equal(add(29.9), true)
   // It can be paid, and then "pay by hand" would be wrong

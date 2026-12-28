@@ -48,7 +48,7 @@ test('F1: no deposit can stop the node or the deposits after it', async () => {
   hiveService.start()
 
   const amounts = () =>
-    [...pendingWraps.getAllPendingWraps().values()].map((w) => w.data.amount)
+    [...pendingWraps.wraps.values()].map((w) => w.data.amount)
   await until('the valid deposits', () => amounts().length === 3)
   await wait(200)
   assert.deepEqual(amounts().sort(), [10000, 16001, 16100])
@@ -76,7 +76,7 @@ test('a claimed deposit is not offered, and disappears after the claim', async (
     hive.transfer('alice', amount, `ETH:${ADDRESS}`)
     return hive.history.at(-1)![1].trx_id as string
   }
-  const wraps = pendingWraps.getAllPendingWraps()
+  const { wraps } = pendingWraps
   const isPending = (trxId: string) =>
     [...wraps.values()].some(({ data }) => data.trxId === trxId)
   const claim = (block: number, trxId: string) => {

@@ -116,7 +116,7 @@ test('healthy only when wraps and payouts can work', async (t) => {
   // Otherwise anyone could change the health with a burn to an account which doesn't exist
   burn.byHand = true
   assert.equal(await health(), 'HEALTHY')
-  pendingUnwraps.getAllBurns().clear()
+  pendingUnwraps.burns.clear()
 
   // Everything is new except the list of operators
   travel(6 * MINUTE)

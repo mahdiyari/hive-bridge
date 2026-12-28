@@ -44,13 +44,13 @@ export const startListening = () => {
       }
     } else if (type === 'REQUEST_WRAP_SIGNATURES') {
       const { msgHash } = message.data
-      const wrap = pendingWraps.getWrapByHash(msgHash)
+      const wrap = pendingWraps.wraps.get(msgHash)
       if (wrap) {
         messageList.WRAP_SIGNATURES(msgHash, wrap.signatures, sender.ws)
       }
     } else if (type === 'WRAP_SIGNATURES') {
       const { msgHash, operators, signatures } = message.data
-      const wrap = pendingWraps.getWrapByHash(msgHash)
+      const wrap = pendingWraps.wraps.get(msgHash)
       if (wrap) {
         await addSignatures(
           message,
