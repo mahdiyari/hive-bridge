@@ -8,7 +8,7 @@ import { hiveMultisigThreshold, operators, operatorsReadAt } from './Operators'
 import { addedChainServices } from '@/blockchain'
 import { hiveService } from '@/blockchain/hive/HiveService'
 import { version } from '../../package.json'
-import { proposals } from '@/governance/Governance'
+import { governance } from '@/governance/Governance'
 import { config } from '@/core/config'
 import { isHiveUsername } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
@@ -219,7 +219,7 @@ export const API = (app: Express) => {
   })
 
   app.get('/proposals', (_req, res) => {
-    const result = [...proposals.values()].map((proposal) => ({
+    const result = [...governance.proposals.values()].map((proposal) => ({
       proposalKey: proposal.proposalKey,
       chain: proposal.chain,
       method: proposal.method,

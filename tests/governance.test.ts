@@ -30,18 +30,20 @@ await startMocks(hive, eth, 'op1')
 const { operators } = await import('@/network/Operators')
 const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
-const { Governance, proposals } = await import('@/governance/Governance')
+const { Governance } = await import('@/governance/Governance')
 const { logger } = await import('@/utils/logger')
 await until('operators', () => operators.size === 3)
 
 let hiveService = new HiveService()
+let governance = new Governance()
 /** The same as restarting the node, which reads the memos of the last day again */
 const restart = () => {
-  // Stop the old node, two of them replace the proposals of each other and lose votes
+  // Stop the old node
   Object.assign(hiveService, { poll: () => {} })
-  proposals.clear()
+  governance.proposals.clear()
+  const next = (governance = new Governance())
   hiveService = new HiveService()
-  new Governance(hiveService)
+  hiveService.onTransfer((transfer) => next.addTransfer(transfer))
   hiveService.start()
 }
 restart()
@@ -54,7 +56,7 @@ const signers = () =>
 /** A proposal can't be executed in the block which starts it, so send it some seconds ago */
 const send = (from: string, memo: string, agoMs = 15_000) =>
   hive.transfer(from, '0.001 HIVE', `governance:${memo}`, { agoMs })
-const get = (key: string) => proposals.get(key as any)
+const get = (key: string) => governance.proposals.get(key as any)
 const signedByUs = (key: string) => get(key)?.signatures.has('op1')
 /** Another operator votes over P2P */
 const vote = async (key: string, operator: string) => {
@@ -79,7 +81,7 @@ afterEach(() => {
   hive.handler = real
   // A day later nothing from the previous test is valid
   travel(25 * 60 * MINUTE)
-  proposals.clear()
+  governance.proposals.clear()
 })
 
 test('F27: rejected broadcasts and RPC errors do not stop the node or lose the proposal', async () => {
@@ -116,10 +118,10 @@ test('F24: an executed proposal is not signed again after a restart', async () =
   restart()
   await wait(1500)
   // op2 also restarts and signs whatever we have
-  for (const key of proposals.keys()) await vote(key, 'op2').catch(() => {})
+  for (const key of governance.proposals.keys()) await vote(key, 'op2').catch(() => {})
   await wait(500)
   assert.deepEqual(signers(), ['newop', 'op1', 'op2', 'op3', 'third'])
-  assert.deepEqual([...proposals.keys()].filter(signedByUs), [])
+  assert.deepEqual([...governance.proposals.keys()].filter(signedByUs), [])
 })
 
 test('F25: two open proposals cannot undo each other', async () => {
@@ -174,7 +176,7 @@ test('F26: a threshold which opens or locks the treasury is never signed', async
     'HIVE:start:update-threshold:3:0'
   )}`
   await until('the valid one', () => signedByUs(last))
-  assert.deepEqual([...proposals.keys()].filter(signedByUs), [last])
+  assert.deepEqual([...governance.proposals.keys()].filter(signedByUs), [last])
   await vote(last, 'op2')
   await until('the new threshold', () => treasury().weight_threshold === 3)
   assert.deepEqual(crashes, [])
@@ -247,7 +249,7 @@ test('a proposal for an old contract is not signed for the new one', async (t) =
   send('op1', `ETHHBD:vote:pause:null:${old}`)
   const first = `ETHHBD:pause:null:${send('op1', pause, 0)}`
   await until('the first pause of the new one', () => signedByUs(first))
-  assert.deepEqual([...proposals.keys()], [first])
+  assert.deepEqual([...governance.proposals.keys()], [first])
   // The vote is not tried again for a day
   const lines = warning.mock.calls.map(({ arguments: args }) => args.join(' '))
   assert.ok(!lines.some((line) => line.includes('unknown proposal')))
@@ -283,10 +285,10 @@ test('only a proposal which is newer than the last executed one is signed', asyn
     await until('the newer one', () =>
       [newer, ...others].every((key) => signedByUs(key))
     )
-    assert.deepEqual([...proposals.keys()].sort(), [newer, ...others].sort())
+    assert.deepEqual([...governance.proposals.keys()].sort(), [newer, ...others].sort())
     eth.views[view] = 0
     travel(25 * 60 * MINUTE)
-    proposals.clear()
+    governance.proposals.clear()
   }
 })
 

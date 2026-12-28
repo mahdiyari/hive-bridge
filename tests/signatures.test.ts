@@ -31,7 +31,7 @@ const { peers } = await import('@/network/Peers')
 const { pendingWraps } = await import('@/core/Wraps')
 const { pendingUnwraps } = await import('@/core/Unwraps')
 const { addedChainServices } = await import('@/blockchain')
-const { proposals } = await import('@/governance/Governance')
+const { governance } = await import('@/governance/Governance')
 const { Proposal } = await import('@/governance/Proposal')
 await until('operators', () => operators.size === names.length)
 addedChainServices.ETHHIVE.start()
@@ -102,7 +102,7 @@ test('N2: an operator cannot block their own removal with a re-encoded vote', as
     'op8'
   )
   await proposal.build()
-  proposals.set(proposal.proposalKey, proposal)
+  governance.proposals.set(proposal.proposalKey, proposal)
   for (const name of ['op8', 'op1', 'op2']) {
     const signature = keyOf(name)
       .sign(proposal.trx!.digest().digest)

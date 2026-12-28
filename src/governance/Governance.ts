@@ -1,5 +1,4 @@
 import { addedChainServices } from '@/blockchain'
-import { HiveService } from '@/blockchain/hive/HiveService'
 import { config } from '@/core/config'
 import { operators } from '@/network/Operators'
 import { TransferBody } from '@/types/hive.types'
@@ -22,33 +21,36 @@ type ProposalAction = 'start' | 'vote'
 const proposalActions: ProposalAction[] = ['start', 'vote']
 const chains = [...Object.keys(addedChainServices), 'HIVE']
 
-export const proposals: Map<ProposalKey, Proposal> = new Map()
-
 const USERNAME = config.hive.operator.username
 const ACTIVE_KEY = config.hive.operator.activeKey
 
+/** Changes of the signers, the threshold and the pause by the memos of the operators */
 export class Governance {
   private readonly CLEANUP_INTERVAL_MINUTES = 10
   private readonly STALE_ACTION_DAYS = 1
 
+  readonly proposals: Map<ProposalKey, Proposal> = new Map()
   private isOperator = USERNAME && ACTIVE_KEY ? true : false
-  /** Handles the memos one by one, because a vote needs the proposal before it */
+  /**
+   * Handles the memos one by one, because a vote needs the proposal before it, and two of
+   * our votes at once would both miss that the other one is in conflict
+   */
   private queue: Promise<unknown> = Promise.resolve()
   /** Started proposals which are invalid or already done */
   private readonly rejected: Set<ProposalKey> = new Set()
 
-  constructor(hive: HiveService) {
+  constructor() {
     setInterval(
       () => this.cleanupExpiredProposals(),
       this.CLEANUP_INTERVAL_MINUTES * 60 * 1000
     )
+  }
 
-    hive.onTransfer((transfer) => {
-      const result = this.queue.then(() => this.handleTransfer(transfer))
-      this.queue = result.catch(() => {})
-      // If this throws then it is called again later
-      return result
-    })
+  /** Every transfer to the treasury comes here. If this throws then it is called again later */
+  addTransfer(transfer: TransferBody) {
+    const result = this.queue.then(() => this.handleTransfer(transfer))
+    this.queue = result.catch(() => {})
+    return result
   }
 
   private async handleTransfer(transfer: TransferBody) {
@@ -89,7 +91,7 @@ export class Governance {
       return
     }
     const proposalKey: ProposalKey = `${chain}:${method}:${target}:${blockNum}`
-    let proposal = proposals.get(proposalKey)
+    let proposal = this.proposals.get(proposalKey)
     if (action === 'start' && !proposal) {
       proposal = await this.startProposal(
         new Proposal(chain, method, transfer.timestamp, blockNum, target)
@@ -130,7 +132,7 @@ export class Governance {
       this.rejected.add(proposalKey)
       return undefined
     }
-    proposals.set(proposalKey, proposal)
+    this.proposals.set(proposalKey, proposal)
     proposal.watch()
     logger.info(`Started proposal: ${proposalKey}`)
     // Get the votes which were shared before we knew this proposal
@@ -160,7 +162,7 @@ export class Governance {
     }
     // Two proposals with the same old signers undo each other, and a signed one can be
     // broadcasted by anyone. If operators sign only one then only one can pass
-    const others = [...proposals.values()].filter(
+    const others = [...this.proposals.values()].filter(
       (p) =>
         p !== proposal &&
         p.chain === 'HIVE' &&
@@ -197,10 +199,10 @@ export class Governance {
   }
 
   private async cleanupExpiredProposals() {
-    for (const [key, proposal] of proposals) {
+    for (const [key, proposal] of this.proposals) {
       try {
         if (proposal.isExpired() || (await proposal.isDone())) {
-          proposals.delete(key)
+          this.proposals.delete(key)
           this.rejected.add(key)
           logger.info(`Cleaned up done or expired proposal: ${key}`)
         }
@@ -210,3 +212,5 @@ export class Governance {
     }
   }
 }
+
+export const governance = new Governance()

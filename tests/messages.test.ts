@@ -22,7 +22,7 @@ startListening()
 const { operators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')
 addedChainServices.ETHHIVE.start()
-const { proposals } = await import('@/governance/Governance')
+const { governance } = await import('@/governance/Governance')
 const { Proposal } = await import('@/governance/Proposal')
 
 const receive = (type: string, data: any) =>
@@ -38,7 +38,7 @@ test('F2: malformed messages do not stop the node', async (t) => {
   const time = Math.floor(Date.now() / 1000) * 1000
   const proposal = new Proposal('ETHHIVE', 'pause', time, 5, 'null')
   await (proposal as any).build?.()
-  proposals.set(proposal.proposalKey, proposal)
+  governance.proposals.set(proposal.proposalKey, proposal)
 
   for (const operator of ['x', 'op1']) {
     for (const signature of [

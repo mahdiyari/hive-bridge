@@ -31,7 +31,7 @@ const { addedChainServices } = await import('@/blockchain')
 const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { peers } = await import('@/network/Peers')
 const { pendingUnwraps } = await import('@/core/Unwraps')
-const { proposals } = await import('@/governance/Governance')
+const { governance } = await import('@/governance/Governance')
 const { Proposal } = await import('@/governance/Proposal')
 const { logger } = await import('@/utils/logger')
 await until('operators', () => operators.size === 2)
@@ -226,7 +226,7 @@ test('a proposal has the threshold of its chain and plain signatures', async () 
   await (addedChainServices.ETHHIVE as any).readState()
   const signature = ethKey.sign(pause.msgHash!).serialized
   await pause.vote('op1', signature)
-  for (const p of [pause, lower, higher, update]) proposals.set(p.proposalKey, p)
+  for (const p of [pause, lower, higher, update]) governance.proposals.set(p.proposalKey, p)
   assert.deepEqual(
     (await get('/proposals')).map((p: any) => [
       p.chain,

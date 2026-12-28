@@ -5,7 +5,7 @@ import { SignatureResult } from '../core/Signatures'
 import { Peer } from './Peers'
 import { validateHeartbeat } from './heartbeat'
 import { messageList } from './messageList'
-import { proposals } from '@/governance/Governance'
+import { governance } from '@/governance/Governance'
 import { FullMessage } from './zodSchemas'
 
 /**
@@ -64,7 +64,7 @@ export const startListening = () => {
       }
     } else if (type === 'GOVERNANCE') {
       const { proposalKey, operator, signature } = message.data
-      const proposal = proposals.get(proposalKey)
+      const proposal = governance.proposals.get(proposalKey)
       if (proposal) {
         await addSignatures(message, sender, [operator], [signature], () =>
           proposal.vote(operator, signature)
@@ -72,7 +72,7 @@ export const startListening = () => {
       }
     } else if (type === 'REQUEST_GOVERNANCE') {
       const { proposalKey } = message.data
-      const proposal = proposals.get(proposalKey)
+      const proposal = governance.proposals.get(proposalKey)
       if (proposal) {
         for (const [operator, { signature }] of proposal.signatures) {
           messageList.GOVERNANCE(

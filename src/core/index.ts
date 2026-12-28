@@ -9,7 +9,7 @@ import { config } from '@/core/config'
 import { addedChainServices } from '../blockchain'
 import { hiveService } from '../blockchain/hive/HiveService'
 import { operators } from '../network/Operators'
-import { Governance } from '../governance/Governance'
+import { governance } from '../governance/Governance'
 import express from 'express'
 
 const TREASURY = config.hive.treasury
@@ -39,8 +39,7 @@ while (operators.size === 0) {
   await sleep(100)
 }
 
-// Initialize governance system
-new Governance(hiveService)
+hiveService.onTransfer((transfer) => governance.addTransfer(transfer))
 
 for (const chainService of Object.values(addedChainServices)) {
   addChainService(hiveService, chainService)
