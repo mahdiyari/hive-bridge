@@ -628,6 +628,14 @@ test('nobody can keep the nodes busy with many memos, except for our own', () =>
   assert.equal(countOf('op3'), 1)
 })
 
+test('only a signature which counts is shared', async () => {
+  const { quiet, send } = createQuiet()
+  const removal = send('op1', 'ETHHIVE', 'remove-signer:op1', true)
+  await quiet.process(removal)
+  assert.equal(removal.status, 'has 0 of 3 signatures')
+  assert.ok(!sent.some(({ type }) => type === 'GOVERNANCE'))
+})
+
 test('an ended proposal costs no more requests', async (t) => {
   eth.views[`lastProposal:${ethers.encodeBytes32String('pause')}`] =
     Math.floor(Date.now() / 1000)

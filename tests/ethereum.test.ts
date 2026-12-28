@@ -241,10 +241,14 @@ test('wrong nodes and addresses are found before anything is read', async () => 
   })
   // Nodes which have deleted the old events don't say so
   const pruned = change('eth_getLogs', () => [])
-  burn(9900)
+  // Longer than 30 days, otherwise it starts at block 0 and that means not read yet
+  eth.finalized = 300_000
+  burn(299_900)
   const start = async (node: Handler, symbol = 'HIVE') => {
     const { service, seen } = await follow(node, node, good)
     service.symbol = symbol
+    await service.poll()
+    // The next try must check them again
     await service.poll()
     assert.deepEqual([seen, service.lastPolledAt], [[], 0])
     return warnings().at(-1)!
