@@ -62,18 +62,13 @@ export class Signatures extends Map<
     signature: string
   ): Promise<SignatureResult> {
     const signers = await chain.getSigners()
+    const signer = signers.find(([username]) => username === operator)?.[1]
     // Recovering an address is slow so do every other check first
-    if (
-      this.has(operator) ||
-      !signers.some(([username]) => username === operator)
-    ) {
+    if (!signer || this.has(operator)) {
       return 'ignored'
     }
     const recovered = chain.recoverSignature(msgHash, signature)
-    if (
-      !recovered ||
-      !signers.some(([u, a]) => u === operator && a === recovered.signer)
-    ) {
+    if (recovered?.signer !== signer) {
       return 'invalid'
     }
     this.set(operator, recovered)
