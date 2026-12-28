@@ -45,12 +45,17 @@ const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 const get = async (path: string): Promise<any> =>
   (await fetch(url + path)).json()
 
-test('healthy only when wraps and payouts can work', async () => {
+test('healthy only when wraps and payouts can work', async (t) => {
   const health = async () => (await get('/status')).bridge_health
   const services = Object.values(addedChainServices)
   const pollAll = async () => {
     for (const service of services) await (service as any).poll()
   }
+  const onlyOp1 = eth.signers
+  t.after(() => (eth.signers = onlyOp1))
+  const addressOf = (name: string) =>
+    ethers.computeAddress(new ethers.SigningKey(keyOf(name).key))
+  eth.signers = ['op1', 'op2'].map((name) => [name, addressOf(name)])
   const { nodes, poll } = hiveService as any
   const [op1, op2] = operators.values()
   op1.lastHeartbeat = op2.lastHeartbeat = Date.now()
@@ -72,6 +77,28 @@ test('healthy only when wraps and payouts can work', async () => {
   op2.lastHeartbeat = 0
   assert.equal(await health(), 'UNKNOWN')
   op2.lastHeartbeat = Date.now()
+
+  // Payouts need the operators of Hive, also if the contracts need nobody
+  op1.lastHeartbeat = op2.lastHeartbeat = 0
+  for (const service of services) service.multisigThreshold = 0
+  assert.equal(await health(), 'UNKNOWN')
+  for (const service of services) service.multisigThreshold = 2
+  op1.lastHeartbeat = op2.lastHeartbeat = Date.now()
+
+  // Connected to us, but the contracts know another key or somebody else
+  const { signers } = eth
+  for (const other of ['op1', 'op2']) {
+    eth.signers = [signers[0], [other, addressOf('old')]]
+    await pollAll()
+    assert.equal(await health(), 'UNKNOWN')
+  }
+  eth.signers = signers
+  await pollAll()
+  assert.equal(await health(), 'HEALTHY')
+
+  addedChainServices.ETHHBD.paused = true
+  assert.equal(await health(), 'UNKNOWN')
+  addedChainServices.ETHHBD.paused = false
 
   addedChainServices.ETHHBD.lastPolledAt -= 6 * MINUTE
   assert.equal(await health(), 'UNKNOWN')

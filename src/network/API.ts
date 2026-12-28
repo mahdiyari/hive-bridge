@@ -13,6 +13,7 @@ import { config } from '@/core/config'
 import { isHiveUsername } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
 import { timeUntil } from '@/utils/time.utils'
+import { ChainService } from '@/types/chain.types'
 
 const startedAt = Date.now()
 const MAX_QUERY_LIMIT = 500
@@ -63,18 +64,28 @@ const sendWraps = (
 const countConnectedOperators = () =>
   [...operators.values()].filter((op) => op.status() === 'CONNECTED').length
 
+/** The users can use the contract, and enough of its signers can sign for it now */
+const isUsable = (chain: ChainService) => {
+  const connected = (chain.signers ?? []).filter(([username, address]) => {
+    const op = operators.get(username)
+    return (
+      op?.status() === 'CONNECTED' && chain.toAddress(op.publicKey) === address
+    )
+  })
+  return !chain.paused && connected.length >= chain.multisigThreshold
+}
+
+/** HEALTHY means that users can use both tokens in both directions now */
 const getHealth = () => {
   const last_polls: Record<string, number> = {
     OPERATORS: operatorsReadAt,
     HIVE: hiveService.knownUntil,
   }
-  // Payouts need the threshold of Hive, and wraps the one of their contract
-  let threshold = hiveMultisigThreshold
+  let canSign = countConnectedOperators() >= hiveMultisigThreshold
   for (const [key, chain] of Object.entries(addedChainServices)) {
     last_polls[key] = chain.lastPolledAt
-    threshold = Math.max(threshold, chain.multisigThreshold)
+    canSign &&= isUsable(chain)
   }
-  const hasEnoughOperators = countConnectedOperators() >= threshold
   const isUpToDate = Object.values(last_polls).every(
     (time) => Date.now() - time < MAX_POLL_AGE
   )
@@ -84,7 +95,7 @@ const getHealth = () => {
   )
   return {
     bridge_health:
-      hasEnoughOperators && isUpToDate && paysInTime ? 'HEALTHY' : 'UNKNOWN',
+      canSign && isUpToDate && paysInTime ? 'HEALTHY' : 'UNKNOWN',
     last_polls,
   }
 }

@@ -60,11 +60,13 @@ export class EthereumService implements ChainService {
   /** trx_id:op_in_trx of the claimed deposits. Only the operators can add one */
   private readonly minted: Set<string> = new Set()
   private readonly firstRead = Promise.withResolvers<void>()
-  private signers?: [username: string, address: string][]
+  signers?: [username: string, address: string][]
   /** Nothing has enough signatures until it is known */
   multisigThreshold = Infinity
   paused?: boolean
   private stateReadAt = 0
+  /** By public key, because it is slow and everyone can ask for the health */
+  private readonly addresses: Map<string, string> = new Map()
   readonly name: ChainName = 'ETH'
 
   /** Takes either wHIVE or wHBD contract address - Both contracts should be identical */
@@ -372,9 +374,13 @@ export class EthereumService implements ChainService {
 
   /** Convert Hive public key to ETH address */
   toAddress(publicKey: string) {
-    const pkey = PublicKey.from(publicKey)
-    const hexPubKey = '0x' + bytesToHex(pkey.key)
-    return ethers.computeAddress(hexPubKey)
+    let address = this.addresses.get(publicKey)
+    if (!address) {
+      const pkey = PublicKey.from(publicKey)
+      address = ethers.computeAddress('0x' + bytesToHex(pkey.key))
+      this.addresses.set(publicKey, address)
+    }
+    return address
   }
 
   /** Hash wrap;address;amount;trx_id;op_in_trx;deadline;contract;chain_id */

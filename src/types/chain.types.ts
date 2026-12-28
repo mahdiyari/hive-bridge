@@ -37,7 +37,9 @@ export interface ChainService {
    * The contract refuses it and older ones
    */
   getLastProposal(method: Method, target: string): Promise<number>
-  /** As of the last poll */
+  /** As of the last poll, undefined before the first one */
+  signers?: [username: string, address: string][]
+  /** The same, but waits for the first answer */
   getSigners(): Promise<[username: string, address: string][]>
   contractAddress: string
   /** The first Hive block for this contract */
