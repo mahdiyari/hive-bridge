@@ -3,6 +3,7 @@ import { config } from '@/core/config'
 import { messageList } from '@/network/messageList'
 import { ChainSymbolKey, Method, ProposalKey } from '@/types/governance.types'
 import { TransferBody } from '@/types/hive.types'
+import { NoCreditsError } from '@/utils/hive.utils'
 import { logger } from '@/utils/logger'
 import { isNewReason, toReason } from '@/utils/reason.utils'
 import { sleep } from '@/utils/time.utils'
@@ -114,6 +115,7 @@ export class Governance {
     const line = `Proposal ${proposal.start.proposalKey}: `
     const status = typeof result === 'string' ? result : toReason(result)
     proposal.hasEnded = result instanceof ProposalEnd
+    proposal.needsCredits = result instanceof NoCreditsError
     if (typeof result === 'string' || proposal.hasEnded) {
       if (status !== proposal.status) {
         logger.info(line + status)

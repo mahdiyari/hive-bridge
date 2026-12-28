@@ -3,16 +3,19 @@ import { afterEach, mock, test } from 'node:test'
 import { ethers } from 'ethers'
 import { config } from '@/core/config'
 import {
+  addPayout,
   authority,
   badGateway,
   EthMock,
   HiveMock,
   keyOf,
+  noCredits,
   publicKeyOf,
   serve,
   speedUp,
   startMocks,
   travel,
+  txHash,
   until,
   watchRejections,
 } from './mock'
@@ -40,7 +43,9 @@ await startMocks(hive, eth, 'op1')
 const { operators } = await import('@/network/Operators')
 const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { addedChainServices } = await import('@/blockchain')
-const { Governance } = await import('@/governance/Governance')
+const { Governance, governance: shared } = await import(
+  '@/governance/Governance'
+)
 const { p2pNetwork } = await import('@/network/P2PNetwork')
 const { logger } = await import('@/utils/logger')
 await until('operators', () => operators.size === names.length)
@@ -157,6 +162,7 @@ afterEach(async () => {
   // A day later nothing from this test is valid
   travel(DAY + 60 * MINUTE)
   governance.proposals.clear()
+  shared.proposals.clear()
   sent.length = lines.length = 0
   assert.deepEqual(crashes, [])
 })
@@ -726,4 +732,41 @@ test('a contract proposal ends when it or a newer one is executed', async () => 
     travel(DAY + 60 * MINUTE)
     governance.proposals.clear()
   }
+})
+
+test('payouts leave the resource credits to a change of the signers', async () => {
+  const { pendingUnwraps } = await import('@/core/Unwraps')
+  let hasCredits = false
+  hive.handler = (method, params) => {
+    const [type] = params[0]?.operations?.[0] ?? []
+    if (type === 'account_update' && !hasCredits) throw new Error(noCredits(1))
+    return realHive(method, params)
+  }
+  const burn = await addPayout(txHash('credits'), 'alice')
+  // The loop of the real node uses this one
+  stop(governance)
+  governance = shared
+  const key = start('op1', 'HIVE', 'add-signer:eve')
+  vote(key, 'op2', 'op3')
+  for (const [, { op, block }] of hive.history.slice(-3)) {
+    shared.addTransfer({ ...op[1], blockNum: block, timestamp: block * 3000 })
+  }
+  await until('ours', () => isSigned(key))
+  await sign(key, 'op2', 'op3')
+  await until('it needs credits', () => get(key).needsCredits)
+  for (const name of ['op2', 'op3']) {
+    const signature = keyOf(name).sign(burn.unwrap!.digest).customToString()
+    burn.unwrap!.addSignature(name, signature)
+  }
+  const pay = () => (pendingUnwraps as any).process(burn)
+  await pay()
+  assert.match(burn.status, /credits for new signers/)
+  assert.equal(hive.payouts.length, 0)
+  hasCredits = true
+  await until('the change', () => signers().includes('eve'))
+  await until('its end', () => get(key).hasEnded)
+  await pay()
+  assert.equal(hive.payouts.length, 1)
+  governance = new Governance()
+  restart()
 })

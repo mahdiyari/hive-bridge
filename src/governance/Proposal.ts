@@ -34,6 +34,8 @@ export abstract class Proposal {
   /** What it waits for or how it ended. Empty until a signer votes for it */
   status = ''
   hasEnded = false
+  /** The treasury has too few resource credits for it */
+  needsCredits = false
   args: ContractArgs = []
   /** The present address of an operator who gets a new one in the contract */
   replaces?: string

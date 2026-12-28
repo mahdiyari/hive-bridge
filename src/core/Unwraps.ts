@@ -12,6 +12,7 @@ import {
 } from '@/utils/hive.utils'
 import { isNewReason, toReason } from '@/utils/reason.utils'
 import { sleep } from '@/utils/time.utils'
+import { governance } from '@/governance/Governance'
 import { Burn, getAttempt, Unwrap } from './Unwrap'
 
 const USERNAME = config.hive.operator.username
@@ -132,6 +133,10 @@ class Unwraps {
       messageList.REQUEST_HIVE_SIGNATURES(key)
       await sleep(50)
       return `has ${signatures.size} of ${hiveMultisigThreshold} signatures`
+    }
+    // A thief can use up the resource credits with tiny burns to stop his own removal
+    if ([...governance.proposals.values()].some((p) => p.needsCredits)) {
+      return 'waits until the treasury has the resource credits for new signers'
     }
     trx.transaction!.signatures = signatures.onePerKey
     await broadcast(trx)
