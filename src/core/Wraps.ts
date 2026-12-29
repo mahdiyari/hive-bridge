@@ -62,7 +62,7 @@ class Wraps {
   }
 
   private async advance(wrap: Wrap) {
-    const { msgHash, chain, data, signatures } = wrap
+    const { msgHash, chain, signatures } = wrap
     if (wrap.canBeFinal() && (await this.isOver(wrap))) {
       this.wraps.delete(msgHash)
       return

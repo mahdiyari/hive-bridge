@@ -130,7 +130,7 @@ const removeAll = () => {
 afterEach(removeAll)
 
 /** A pending payout and how to sign it */
-const pendingPayout = async (name: string) => {
+const pendingPayout = async () => {
   const payout = (await addPayout('op1')).payout!
   const sign = (key: string) => keyOf(key).sign(payout.digest).customToString()
   /** @param signed Operators and their signatures */
@@ -370,7 +370,7 @@ test('only an address which can be reached from the internet is public', async (
 
 test('invalid signatures use up the rate limit of the sender', async (t) => {
   const { mock: penalties } = t.mock.method(p2pNetwork, 'penalize')
-  const { sign, message } = await pendingPayout('f4')
+  const { sign, message } = await pendingPayout()
   const attacker = await connect()
   const signature = sign('evil')
   for (let i = 0; i < 90; i++) {
@@ -384,7 +384,7 @@ test('invalid signatures use up the rate limit of the sender', async (t) => {
 test('a bad signature does not hide the others of a message', async (t) => {
   const { mock: penalties } = t.mock.method(p2pNetwork, 'penalize')
   const [sender, other] = [await connect(), await connect()]
-  const { sign, message, signedBy } = await pendingPayout('bad entry')
+  const { sign, message, signedBy } = await pendingPayout()
   const bad: [string, string] = ['op1', sign('the old key of op1')]
   const good: [string, string] = ['op2', sign('op2')]
   // The same operator again must not cost another check
@@ -401,7 +401,7 @@ test('a bad signature does not hide the others of a message', async (t) => {
 
 test('a signature which was not checked is not repeated', async () => {
   const [sender, other] = [await connect(), await connect()]
-  const { payout, sign, message, signedBy } = await pendingPayout('unchecked')
+  const { payout, sign, message, signedBy } = await pendingPayout()
   payout.addSignature('op1', sign('op1'))
   const signed = message([
     ['op1', sign('evil')],
@@ -421,7 +421,7 @@ test('a peer over the rate limit is heard again later', async () => {
   }
   await settle(peer)
   await until('the refill', () => !network.messageCount.has(ws))
-  const { sign, message, signedBy } = await pendingPayout('refill')
+  const { sign, message, signedBy } = await pendingPayout()
   peer.ws.send(encode(message([['op1', sign('op1')]])))
   await settle(peer)
   assert.deepEqual(signedBy(), ['op1'])
@@ -449,7 +449,7 @@ test('signatures count with any clock, and new public ones are repeated once', a
     ['future', 60, false],
     ['private', 0, true],
   ] as const) {
-    const { sign, message, signedBy } = await pendingPayout(name)
+    const { sign, message, signedBy } = await pendingPayout()
     const signed = message([['op1', sign('op1')]], isPrivate)
     const timestamp = Date.now() + seconds * 1000
     other.messages.length = 0
@@ -465,7 +465,7 @@ test('signatures count with any clock, and new public ones are repeated once', a
 
 test('what a newer version adds is ignored without closing the link', async () => {
   const [sender, other] = [await connect(), await connect()]
-  const { sign, message, signedBy } = await pendingPayout('newer version')
+  const { sign, message, signedBy } = await pendingPayout()
   const known = message([['op1', sign('op1')]])
   sender.ws.send(encode({ type: 'NEW_TYPE', private: true }))
   sender.ws.send(encode({ ...known, data: { ...known.data, added: 1 } }))
@@ -484,7 +484,7 @@ test('a message which is too big closes the link', async () => {
 
 test('a request is answered only to who asked', async () => {
   const [asking, other] = [await connect(), await connect()]
-  const { payout, sign, message } = await pendingPayout('request')
+  const { payout, sign, message } = await pendingPayout()
   const signature = sign('op1')
   payout.addSignature('op1', signature)
   asking.ws.send(
@@ -501,7 +501,7 @@ test('a request is answered only to who asked', async () => {
 })
 
 test('missing signatures are requested slower than the rate limit', async (t) => {
-  for (let i = 0; i < 30; i++) await pendingPayout(`missing ${i}`)
+  for (let i = 0; i < 30; i++) await pendingPayout()
   const { mock: requests } = t.mock.method(
     messageList,
     'REQUEST_HIVE_SIGNATURES'
