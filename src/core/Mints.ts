@@ -78,7 +78,8 @@ class Mints {
       mint.restsUntil = performance.now() + this.MINTED_REST
       return true
     } catch (e) {
-      const reason = toReason(e)
+      // Without the numbers, for example how much ETH is missing
+      const reason = toReason(e).replace(/\d/g, '')
       if (!this.warned.has(reason)) {
         this.warned.add(reason)
         logger.warning(

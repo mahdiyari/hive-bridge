@@ -1,6 +1,6 @@
 import { ethers } from 'ethers'
 import { config } from '@/core/config'
-import { askReached, callNode, nodeName } from '@/utils/rpc.utils'
+import { askReached, callNode } from '@/utils/rpc.utils'
 import { wrappedHive } from './contract'
 
 /** The nodes say only "execution reverted", and the error of the contract is in the data */
@@ -48,12 +48,15 @@ export const sendTransaction = async (to: string, data: string) => {
     callNode(node, 'eth_sendRawTransaction', [signed]).catch(({ message }) => {
       // From an earlier try, or it got it from another node already
       if (!/already ?known/i.test(message)) {
-        throw new Error(`${nodeName(node)}: ${message}`)
+        throw new Error(message)
       }
     })
   await Promise.any(nodes.map(send)).catch(({ errors }) => {
-    const messages = errors.map((e: Error) => e.message).join(', ')
-    throw new Error(`no node accepts the transaction of ${from}. ${messages}`)
+    // In the same sentence, because the log has one line for each reason
+    const messages = new Set(errors.map((e: Error) => e.message))
+    throw new Error(
+      `no node accepts the transaction of ${from}: ${[...messages].join(', ')}`
+    )
   })
   return from
 }

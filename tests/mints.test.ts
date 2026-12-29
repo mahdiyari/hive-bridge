@@ -301,15 +301,24 @@ test('a transaction from before a crash does not stop the node after it', async 
 })
 
 test('a key without ETH is told once, and the mints go on when it has some', async () => {
-  base.balances[GAS_ADDRESS] = 5n
+  // First a harmless refusal, which must not hide the other one
+  base.handler = (method, params) => {
+    if (method === 'eth_sendRawTransaction') throw new Error('nonce too low')
+    return real(method, params)
+  }
   const wraps = [await deposit(), await deposit()]
+  await until('the first line', () => lines().length === 1)
+  assert.match(lines()[0], /nonce too low/)
+  warning.mock.resetCalls()
+  base.balances[GAS_ADDRESS] = 5n
+  base.handler = real
   await until('several tries', () =>
     wraps.every(({ mint }) => mint && mint.delay >= 40_000)
   )
   assert.equal(lines().length, 1)
   assert.match(
     lines()[0],
-    new RegExp(`accepts the transaction of ${GAS_ADDRESS}. .*insufficient fun`)
+    new RegExp(`accepts the transaction of ${GAS_ADDRESS}: insufficient fun`)
   )
   assert.ok(!lines()[0].includes('77'.repeat(10)))
   base.balances = {}
