@@ -49,7 +49,7 @@ test('no deposit can stop the node or the deposits after it', async () => {
     hive.transfer('alice', '20.000 HIVE', memo)
   }
   // The mint can't be undone
-  const { contractAddress } = addedChainServices.BASEHIVE
+  const { BASEHIVE, BASEHBD } = addedChainServices
   const badAddresses = [
     CHECKSUMMED.toLowerCase(),
     // One letter is not a capital one
@@ -57,7 +57,8 @@ test('no deposit can stop the node or the deposits after it', async () => {
     CHECKSUMMED.slice(2),
     ethers.getIcapAddress(CHECKSUMMED),
     ethers.ZeroAddress,
-    contractAddress,
+    BASEHIVE.contractAddress,
+    BASEHBD.contractAddress,
   ]
   for (const address of badAddresses) {
     hive.transfer('alice', '21.000 HIVE', `BASE:${address}`)

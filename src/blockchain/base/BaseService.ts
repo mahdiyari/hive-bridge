@@ -403,11 +403,13 @@ export class BaseService implements ChainService {
 
   /** Without the capital letters of the checksum nobody would notice a typo */
   isRecipient(address: string) {
+    // Tokens which are sent to one of the two contracts are lost
+    const { hive, hbd } = this.network.contract
+    const useless = [ethers.ZeroAddress, hive, hbd].map(ethers.getAddress)
     return (
       ethers.isAddress(address) &&
       ethers.getAddress(address) === address &&
-      address !== ethers.ZeroAddress &&
-      address !== this.contractAddress
+      !useless.includes(address)
     )
   }
 
