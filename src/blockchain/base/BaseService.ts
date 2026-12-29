@@ -50,6 +50,11 @@ export class BaseService implements ChainService {
   private readonly POLLING_INTERVAL = 60_000
   /** Burns per request. Even with the longest usernames all public nodes allow so many */
   private readonly PAGE = 200
+  /**
+   * Both tries of callNode(). A slow node can be the one which confirms the newest burns, and
+   * without it they would look as if they didn't exist
+   */
+  private readonly MAX_PAGE_LEAD = 11_000
   /** Of more than half of the nodes it was at most 29 minutes */
   private readonly MAX_FINALITY_AGE = 60 * 60_000
   /** In a long read. Between two reads the state is always asked again */
@@ -229,7 +234,8 @@ export class BaseService implements ChainService {
         const args = [from, limit]
         const page = await this.ask(node, 'getBurns', args, 'finalized', signal)
         return splitBurns(page, limit)
-      }
+      },
+      this.MAX_PAGE_LEAD
     )
     const burns: ethers.Result[] = []
     while (true) {

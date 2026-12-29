@@ -154,6 +154,27 @@ test('only more than half of all the nodes can show us a burn', async () => {
   assert.deepEqual([half.seen, half.service.lastPolledAt], [[], 0])
 })
 
+test('a bad node can not hide the burns which a slow one still has to confirm', async () => {
+  const hiding = change('getBurns', () =>
+    wrappedHive.encodeFunctionResult('getBurns', [[]])
+  )
+  // Longer than the other questions wait for the last answers
+  const slow: Handler = async (method, params) => {
+    const isPage = method === 'eth_call' && callOf(params) === 'getBurns'
+    if (isPage) await wait(100)
+    return good(method, params)
+  }
+  burn('alice')
+  for (const nodes of [
+    [hiding, good, slow],
+    [hiding, good, good, slow, slow],
+  ]) {
+    const { service, seen } = await follow(...nodes)
+    await service.poll()
+    assert.deepEqual(seen, ['alice'])
+  }
+})
+
 test('only final burns count, and neither a slow node nor a lying one holds them up', async () => {
   const burns = Array.from({ length: 700 }, (_, n) => ({
     amount: 1n,

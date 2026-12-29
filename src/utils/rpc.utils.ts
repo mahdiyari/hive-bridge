@@ -106,17 +106,16 @@ export const askMajority = <T>(
   return promise.finally(() => stop.abort())
 }
 
-/** The nodes need less than a second. A silent one must not delay every question */
-const MAX_LEAD = 2_000
-
 /**
  * Ask all the nodes and return their answers, which can be wrong and different - throws if not
  * more than half of the nodes answer. Only for what askMajority() can't do
+ * @param maxLead How long the last ones get after more than half answered, in ms
  */
 export const askAll = async <T>(
   nodes: string[],
   question: string,
-  ask: (node: string, signal: AbortSignal) => Promise<T>
+  ask: (node: string, signal: AbortSignal) => Promise<T>,
+  maxLead: number
 ) => {
   const needed = majority(nodes)
   const answers: T[] = []
@@ -127,7 +126,7 @@ export const askAll = async <T>(
     try {
       answers.push(await ask(node, stop.signal))
       if (answers.length === needed) {
-        setTimeout(end.resolve, MAX_LEAD)
+        setTimeout(end.resolve, maxLead)
       }
     } catch (e) {
       said.set(nodeName(node), (e as Error).message)
@@ -147,6 +146,9 @@ export const askAll = async <T>(
   return answers
 }
 
+/** The nodes need less than a second. A silent one must not hold up the mints */
+const MAX_LEAD = 2_000
+
 /**
  * Ask all the nodes for a number which only grows, like the nonce of an address. Some are
  * always behind the others, so they seldom agree on one. Returns the highest which more than
@@ -157,7 +159,7 @@ export const askReached = async (
   question: string,
   ask: (node: string, signal: AbortSignal) => Promise<number>
 ) => {
-  const numbers = await askAll(nodes, question, ask)
+  const numbers = await askAll(nodes, question, ask, MAX_LEAD)
   return numbers.sort((a, b) => b - a)[majority(nodes) - 1]
 }
 
