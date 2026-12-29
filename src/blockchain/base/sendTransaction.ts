@@ -1,6 +1,15 @@
 import { ethers } from 'ethers'
 import { config } from '@/core/config'
 import { askReached, callNode, nodeName } from '@/utils/rpc.utils'
+import { wrappedHive } from './contract'
+
+/** The nodes say only "execution reverted", and the error of the contract is in the data */
+const nameError = (e: Error) => {
+  const { cause } = e
+  const error =
+    ethers.isHexString(cause) && wrappedHive.getError(cause.slice(0, 10))
+  throw error ? new Error(`the contract says ${error.name}`) : e
+}
 
 /**
  * Sign with the gas key and send to all the nodes, because one can accept it and never share
@@ -15,7 +24,9 @@ export const sendTransaction = async (to: string, data: string) => {
   const from = wallet.address
   const ask = (question: string, method: string, params: any[]) =>
     askReached(nodes, question, async (node, signal) =>
-      ethers.getNumber(await callNode(node, method, params, { signal }))
+      ethers.getNumber(
+        await callNode(node, method, params, { signal }).catch(nameError)
+      )
     )
   const [gas, nonce] = await Promise.all([
     // Fails if the contract would refuse it now, and that would cost gas too

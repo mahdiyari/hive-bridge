@@ -542,6 +542,12 @@ test('we read what the compiled contract writes', () => {
   )
   const selectors: string[] = []
   wrappedHive.forEachFunction(({ selector }) => selectors.push(selector))
+  const errors: string[] = []
+  wrappedHive.forEachError(({ selector }) => errors.push(selector))
+  assert.equal(
+    errors.sort().join(),
+    '0x80040f8d,0xd93c0665,0xddefae28,0xe246dc63'
+  )
   assert.equal(
     selectors.sort().join(),
     '0x3644e515,0x44dd8426,0x524773ce,0x5c975abb,0x8c75ec80,0xb846e0f4,0xd42f2f35,0xd9c8f9ab,0xda1a626e'

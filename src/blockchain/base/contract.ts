@@ -16,6 +16,11 @@ export const wrappedHive = new ethers.Interface([
   `function getBurns(uint256 from, uint256 limit) view returns (${BURN}[])`,
   'function wrap(address recipient, uint256 amount, string trxId, uint32 opInTrx, uint256 deadline, bytes[] signatures)',
   'function hasMinted(string trxId, uint32 opInTrx) view returns (bool)',
+  // Why it can refuse a mint, for the log
+  'error NotEnoughSignatures()',
+  'error DepositExpired()',
+  'error AlreadyMinted()',
+  'error EnforcedPause()',
 ])
 
 const WORD = 64 // Letters of 32 bytes

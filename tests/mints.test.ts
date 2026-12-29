@@ -187,7 +187,10 @@ test('nothing is sent if the contract has the mint or would refuse it', async ()
   )
   // Its gas isn't even asked
   assert.ok(!tried.includes(minted.data.trxId))
-  assert.match(lines()[0], /the gas of a mint\. .*execution reverted/)
+  assert.match(
+    lines()[0],
+    /the gas of a mint\. .*the contract says NotEnoughSignatures/
+  )
   assert.equal(sentFor(wrap).length + sentFor(minted).length, 0)
   base.handler = real
   await until('the mint', () => isMinted(wrap))

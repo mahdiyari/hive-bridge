@@ -62,7 +62,7 @@ export const serve = (handler: Handler) =>
             res.statusCode = 502
             return res.end('<html>')
           }
-          reply.error = { code: -32003, message: e.message }
+          reply.error = { code: -32003, message: e.message, data: e.data }
         }
         res.setHeader('content-type', 'application/json')
         res.end(JSON.stringify(reply))
@@ -250,13 +250,17 @@ export class BaseMock {
           this.signers.some(([, a]) => a === address)
         )
     )
-    if (
-      this.views.paused ||
-      deadline * 1000n < Date.now() ||
-      signers.size < this.views.multisigThreshold ||
-      this.view(to, 'hasMinted', [trxId, opInTrx], false)
-    ) {
-      throw new Error('execution reverted')
+    const errors: Record<string, boolean> = {
+      DepositExpired: deadline * 1000n < Date.now(),
+      AlreadyMinted: this.view(to, 'hasMinted', [trxId, opInTrx], false),
+      NotEnoughSignatures: signers.size < this.views.multisigThreshold,
+      EnforcedPause: this.views.paused,
+    }
+    const error = Object.keys(errors).find((name) => errors[name])
+    if (error) {
+      // This is all that the nodes say about it
+      const data = wrappedHive.encodeErrorResult(error, [])
+      throw Object.assign(new Error('execution reverted'), { data })
     }
     return args
   }

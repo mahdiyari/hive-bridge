@@ -45,7 +45,8 @@ export const callNode = async (
       )
     })
   if (data?.result === undefined) {
-    throw new Error(String(data?.error?.message ?? 'bad answer').slice(0, 300))
+    const { message = 'bad answer', data: cause } = data?.error ?? {}
+    throw new Error(String(message).slice(0, 300), { cause })
   }
   return data.result
 }
