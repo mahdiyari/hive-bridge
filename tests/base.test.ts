@@ -435,12 +435,12 @@ test('blocks which are not finalized anymore are reported', async () => {
   const { service, seen } = await follow(good, good, good)
   burn('alice')
   const now = Math.floor(Date.now() / 1000)
-  base.finalizedTime = now - 35 * 60
+  base.finalizedTime = now - 55 * 60
   await service.poll()
   assert.deepEqual(warnings(), [])
   assert.ok(service.lastPolledAt > 0)
   // Also right after a start, when we never saw a newer one
-  base.finalizedTime = now - 45 * 60
+  base.finalizedTime = now - 65 * 60
   const late = await follow(good, good, good)
   await late.service.poll()
   assert.equal(late.service.lastPolledAt, 0)

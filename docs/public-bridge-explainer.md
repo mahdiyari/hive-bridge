@@ -2,10 +2,10 @@
 
 ## What This Bridge Does
 
-This bridge lets people move value between Hive and Ethereum:
+This bridge lets people move value between Hive and Base:
 
-- `HIVE/HBD -> Ethereum`: users receive wrapped tokens.
-- `Ethereum -> HIVE/HBD`: users burn wrapped tokens and receive native tokens back on Hive.
+- `HIVE/HBD -> Base`: users receive wrapped tokens.
+- `Base -> HIVE/HBD`: users burn wrapped tokens and receive native tokens back on Hive.
 
 No single operator can move funds alone. Multiple independent operators must approve each action, except for an emergency pause. The operators and their threshold are public: they are the active authority of the treasury account on Hive.
 
@@ -22,13 +22,13 @@ flowchart LR
     N2 <--> |P2P signatures| N3
     N1 <--> |P2P signatures| N3
 
-    N1 -->|Enough signatures, from any node| U1
-    U1 -->|Claim with the signatures| ETHC[Wrapped Token Contract]
+    N1 -->|Threshold met: mint, one node is enough| BASEC[Wrapped Token Contract]
+    BASEC -->|Wrapped tokens| U2[User on Base]
 
-    U2[Ethereum User] -->|Burn wrapped token| ETHC
-    ETHC -->|Unwrap event| N1
-    ETHC -->|Unwrap event| N2
-    ETHC -->|Unwrap event| N3
+    U2 -->|Burn wrapped token| BASEC
+    BASEC -->|List of burns| N1
+    BASEC -->|List of burns| N2
+    BASEC -->|List of burns| N3
 
     N1 -->|Threshold met: Hive transfer| HIVE
     N2 -->|Threshold met: Hive transfer| HIVE
@@ -37,43 +37,49 @@ flowchart LR
 
 ## User Journey (Non-Technical)
 
-### A) Move from Hive to Ethereum
+### A) Move from Hive to Base
 
-1. User sends HIVE/HBD to the bridge treasury with the memo `ETH:<Ethereum address>`.
+1. User sends HIVE/HBD to the bridge treasury with the memo `BASE:<address on Base>`.
+   - **The address must be your own wallet on Base. Never use the deposit address of an exchange.** The tokens are minted to this address without any further question, and nobody can undo it. An exchange doesn't know these tokens, so there they are lost.
+   - Copy the address from the wallet, with its capital and small letters. They are a checksum against typos, and without it the deposit is refused.
    - The minimum is 10 HIVE or 10 HBD. Smaller transfers and other memos are not processed or returned automatically.
    - Send an ordinary transfer. Recurrent transfers and transfers from savings are not processed or returned automatically either.
-   - The address must be your own wallet, because only that address can claim the tokens. Never use the deposit address of an exchange.
-   - Claim within 30 days. The nodes stop showing the deposit an hour before the end. After that the contract refuses it, and the operators have to pay the deposit back by hand.
 2. Operators detect the transfer and independently sign the same request.
-3. When enough signatures are collected, the user claims with them on the Ethereum contract. The nodes never send anything to Ethereum.
-4. The contract verifies signatures on-chain and then mints wrapped tokens.
+3. When enough signatures are collected, a node sends them to the contract on Base and pays the gas. The user does nothing.
+4. The contract verifies the signatures on-chain and then mints the wrapped tokens. Usually this is done a minute or two after the transfer.
 
-### B) Move from Ethereum to Hive
+**Fee:** the bridge keeps 0.3% of a deposit, rounded up to the next 0.001. A deposit of 10.000 HIVE gives 9.970 wHIVE. There is no fee in the other direction, only the gas of the burn.
 
-1. User burns wrapped tokens in the Ethereum bridge contract, at least 1 HIVE or 1 HBD.
-2. Operators detect the burn event and prepare a Hive transfer.
+If no node sends the mint, anyone can do it with the signatures, see below. That is possible for 30 days after the transfer. The nodes stop showing the deposit an hour before the end. After that the contract refuses it, and the operators have to pay the whole deposit back by hand.
+
+### B) Move from Base to Hive
+
+1. User burns wrapped tokens in the contract on Base, at least 1 HIVE or 1 HBD, with `unwrap`. The `username` must be an existing Hive account.
+2. Operators read the burn from the list in the contract once it is final, 13 to 33 minutes later, and prepare a Hive transfer.
 3. When enough signatures are collected, a signed Hive transaction is broadcast to release funds.
-4. The memo of that transfer is `ETH:<transaction hash>:<log index>` of the burn, so every payout can be checked against its burn. To settle a burn by hand, operators must follow the steps in the README, otherwise it can be paid twice.
+4. The memo of that transfer is `BASE:<contract>:<number>`, with the position of the burn in the list of the contract (`id` in the event `Unwrap`), so every payout can be checked against its burn. To settle a burn by hand, operators must follow the steps in the README, otherwise it can be paid twice.
 
 ## Governance (How Rules Change)
 
 - Operators can propose signer/threshold changes through governance memos.
 - The votes are memos on Hive too. The nodes sign and share the signatures over P2P, for the treasury only after enough votes.
 - Hive-side governance transactions are broadcast by the node once threshold is met.
-- For Ethereum-side governance, signatures are collected and then submitted on-chain by a transaction sender.
-- One operator can pause the Ethereum contracts at once. The end of a pause needs the threshold. The others can remove an operator during a pause, so nobody can keep the bridge paused alone.
+- For governance of the contracts on Base, signatures are collected and then submitted on-chain by a transaction sender.
+- One operator can pause the contracts at once. The end of a pause needs the threshold. The others can remove an operator during a pause, so nobody can keep the bridge paused alone.
 
 ## Public API
 
-- `GET /` health, operators, thresholds, contracts and pending counts. `HEALTHY` means that users can claim and burn both tokens now
+- `GET /` health, operators, thresholds, contracts and pending counts. `HEALTHY` means that both directions work for both tokens now, and no deposit or burn waits for too long
 - `GET /status` only the health
-- `GET /config` contracts, thresholds, treasury and the minimum
-- `GET /pending-hive-wraps` deposits which can be claimed, with their signatures
-- `GET /pending-hive-wraps/<Hive username or Ethereum address>` only the ones of a user
-- `GET /pending-hive-unwraps` burns which are not paid yet, and why
+- `GET /config` contracts, thresholds, treasury, the minimum and the fee
+- `GET /pending-hive-wraps` deposits whose mint is not final yet, with their signatures
+- `GET /pending-hive-wraps/<Hive username or address on Base>` only the ones of a user
+- `GET /pending-hive-unwraps` burns which are not paid yet, who burned (`messenger`), and why
 - `GET /peers` connected peer nodes
 - `GET /proposals` governance proposals of the last day, with their votes and how they ended
 
 The pending lists have pages with `limit` (100, at most 500), `offset` and `sort` (`desc` or `asc`). `X-Total-Count` is the number of all.
 
-To claim a deposit, call `wrap` with `amount`, `trxId`, `opInTrx` and `deadline` from its `data`, and its `signatures`. All times are in milliseconds, only `deadline` is in seconds. What a node doesn't know yet after a start is `null` or missing.
+The fee of a deposit is `ceil(amount * wrap_fee_per_mille / 1000)`, with the amount in units of 0.001, so 10.001 HIVE are 10001 and the fee is 31. In the `data` of a deposit `fee` is already taken from `amount`.
+
+To mint a deposit yourself, call `wrap` with `address` as the recipient, then `amount`, `trxId`, `opInTrx` and `deadline` from its `data`, and its `signatures`. A deposit stays in the list until its mint is final. Ask `hasMinted` of the contract to know it at once. All times are in milliseconds, only `deadline` is in seconds. What a node doesn't know yet after a start is `null` or missing.

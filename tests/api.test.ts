@@ -201,7 +201,7 @@ test('the lists of wraps have pages, the newest first', async () => {
   }
 })
 
-test('a wrap has everything to claim it', async () => {
+test('a wrap has everything to mint it by hand', async () => {
   const wrap = await addWrap('newest')
   const signature = baseKeyOf('op1').sign(wrap.msgHash).serialized
   await wrap.addSignature('op1', signature)

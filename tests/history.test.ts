@@ -561,9 +561,9 @@ test('only the treasury can pay a burn', async () => {
   assert.equal(service.hasPayout(memo), false)
 })
 
-test('transfers which are too old to claim are not deposits', async () => {
+test('transfers which are too old to mint are not deposits', async () => {
   const seen = await start(3)
-  // Too old to claim
+  // Too old to mint
   deposit(31 * 24 * HOUR)
   const first = deposit(HOUR / 2)
   await pollAll()

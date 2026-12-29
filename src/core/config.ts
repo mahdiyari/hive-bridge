@@ -76,6 +76,8 @@ export const config = {
     },
   },
   base: {
+    // Before you set it to false, also set another treasury above. The contracts can have the
+    // same address on both chains, and then old payouts look like the ones of new burns
     testing: true,
     // What the nodes must be able to do is in .env.example
     sepolia: {

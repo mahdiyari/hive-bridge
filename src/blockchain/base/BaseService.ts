@@ -50,7 +50,8 @@ export class BaseService implements ChainService {
   private readonly POLLING_INTERVAL = 60_000
   /** Burns per request. Even with the longest usernames all public nodes allow so many */
   private readonly PAGE = 200
-  private readonly MAX_FINALITY_AGE = 40 * 60_000
+  /** Of more than half of the nodes it was at most 29 minutes */
+  private readonly MAX_FINALITY_AGE = 60 * 60_000
   /** In a long read. Between two reads the state is always asked again */
   private readonly MAX_STATE_AGE = 60_000
   /** A block takes 200 ms */
