@@ -190,13 +190,14 @@ export class BaseService implements ChainService {
     let burns
     do {
       burns = await this.getBurns(this.nextBurn, this.PAGE)
+      // Finding the start and many burns can take minutes, and a pause must be known before
+      // the burns are handed over
+      if (Date.now() - this.stateReadAt > this.MAX_STATE_AGE) {
+        await this.readState()
+      }
       for (const burn of burns) {
         this.handleBurn(this.nextBurn, burn)
         this.nextBurn++
-      }
-      // Many burns can take minutes, and a pause must not wait for the end
-      if (Date.now() - this.stateReadAt > this.MAX_STATE_AGE) {
-        await this.readState()
       }
     } while (burns.length === this.PAGE)
   }

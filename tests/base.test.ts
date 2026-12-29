@@ -464,30 +464,40 @@ test('a pause is known before the first burn is handed over', async () => {
   assert.match(warnings()[1], /wHIVE is not paused now/)
 })
 
-test('a pause in the middle of a long read is noticed after the page', async (t) => {
+test('a pause during a long read is known before the next burns are handed over', async (t) => {
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
   for (let i = 0; i < 600; i++) burn(`user ${i}`)
   let reads = 0
+  let pauseAt = ''
   const node: Handler = (method, params) => {
     const answer = good(method, params)
     if (method === 'eth_call' && callOf(params) === 'paused') reads++
-    if (base.pages.at(-1)?.join() === '200,200') {
+    if (base.pages.at(-1)?.join() === pauseAt) {
       now += 61_000
       base.views.paused = true
+      pauseAt = ''
     }
     return answer
   }
-  const { service } = await follow(node)
-  const states: unknown[] = []
-  service.onUnwrap(() => void states.push(service.paused))
-  await service.poll()
-  assert.deepEqual(
-    [states[0], states[399], states[400], states.length],
-    [false, false, true, 600]
-  )
-  // At the start and after a minute, not after each page
-  assert.equal(reads, 2)
+  // In the second page, and while a node which starts looks for the first burn
+  for (const [page, before] of [
+    ['200,200', 200],
+    ['200,1', 0],
+  ] as const) {
+    base.views.paused = false
+    base.pages = []
+    reads = 0
+    pauseAt = page
+    const { service } = await follow(node)
+    const states: unknown[] = []
+    service.onUnwrap(() => void states.push(service.paused))
+    await service.poll()
+    assert.equal(states.length, 600)
+    assert.equal(states.indexOf(true), before)
+    // At the start and after a minute, not after each page
+    assert.equal(reads, 2)
+  }
 })
 
 test('an operator whose key does not count is told once', async () => {
