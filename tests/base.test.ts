@@ -56,17 +56,26 @@ const follow = async (...handlers: Handler[]) => {
 }
 const burn = (username: string | null, more: Partial<MockBurn> = {}) =>
   base.burns.push({ amount: 1n, username, ...more })
-/** The answer to a call of this function of the contract, from another state */
+/** The function of the contract in a call */
 const callOf = (params: any) =>
   wrappedHive.getFunction(params[0].data.slice(0, 10))!.name
-const forged = (() => {
-  const other = new BaseMock()
-  other.burns = [
-    { amount: 10n ** 10n, username: 'thief' },
-    { amount: 10n ** 10n, username: 'thief' },
-  ]
-  return other
-})()
+/** A good node with another answer to this method or function of the contract */
+const change =
+  (name: string, answer: (real: any) => any): Handler =>
+  (method, params) => {
+    const real = good(method, params)
+    const isIt = method === 'eth_call' && callOf(params) === name
+    return isIt || method === name ? answer(real) : real
+  }
+const forged = new BaseMock()
+forged.burns = [
+  { amount: 10n ** 10n, username: 'thief' },
+  { amount: 10n ** 10n, username: 'thief' },
+]
+const inventing: Handler = (method, params) =>
+  method === 'eth_call' && /urn/.test(callOf(params))
+    ? forged.handler(method, params)
+    : good(method, params)
 const warnings = () =>
   warning.mock.calls.map(({ arguments: args }) => args.join(' '))
 
@@ -78,13 +87,6 @@ afterEach(() => {
 })
 
 test('one bad node can neither stop, delay, hide nor invent anything', async () => {
-  const change =
-    (name: string, answer: (real: any) => any): Handler =>
-    (method, params) => {
-      const real = good(method, params)
-      const isIt = method === 'eth_call' && callOf(params) === name
-      return isIt || method === name ? answer(real) : real
-    }
   const block = 'eth_getBlockByNumber'
   const bad: Record<string, Handler> = {
     down: () => {
@@ -102,10 +104,7 @@ test('one bad node can neither stop, delay, hide nor invent anything', async () 
     'counting too many': change('burnCount', () => ethers.toBeHex(99, 32)),
     'counting nonsense': change('burnCount', () => '0x' + 'ff'.repeat(32)),
     'an empty list': change('getBurns', () => '0x'),
-    inventing: (method, params) =>
-      method === 'eth_call' && /urn/.test(callOf(params))
-        ? forged.handler(method, params)
-        : good(method, params),
+    inventing,
     'without a contract': change('eth_call', () => '0x'),
   }
   burn('first')
@@ -128,10 +127,6 @@ test('one bad node can neither stop, delay, hide nor invent anything', async () 
 })
 
 test('only more than half of all the nodes can show us a burn', async () => {
-  const evil: Handler = (method, params) =>
-    method === 'eth_call' && /urn/.test(callOf(params))
-      ? forged.handler(method, params)
-      : good(method, params)
   // Honest nodes are slower
   const slow: Handler = async (...args) => {
     await wait(20)
@@ -139,12 +134,12 @@ test('only more than half of all the nodes can show us a burn', async () => {
   }
   const down: Handler = () => null
   burn('real')
-  const { service, seen } = await follow(evil, evil, slow, slow, slow)
+  const { service, seen } = await follow(inventing, inventing, slow, slow, slow)
   await service.poll()
   assert.deepEqual(seen, ['real'])
   for (const nodes of [
     [good, good, down, down],
-    [evil, good, down],
+    [inventing, good, down],
   ]) {
     const { service, seen } = await follow(...nodes)
     await service.poll()
@@ -231,16 +226,10 @@ test('every token needs a contract and its first block, and the spelling of the 
 })
 
 test('without a majority we stop at once and say why', async () => {
-  const old: Handler = (method, params) => {
-    if (method === 'eth_call' && callOf(params) === 'getBurns') {
-      throw new Error('missing trie node')
-    }
-    return good(method, params)
-  }
-  const silent: Handler = (method, params) =>
-    method === 'eth_call' && callOf(params) === 'getBurns'
-      ? new Promise(() => {})
-      : good(method, params)
+  const old = change('getBurns', () => {
+    throw new Error('missing trie node')
+  })
+  const silent = change('getBurns', () => new Promise(() => {}))
   burn('alice')
   const { service, seen } = await follow(old, old, silent)
   const start = Date.now()
@@ -249,17 +238,13 @@ test('without a majority we stop at once and say why', async () => {
   assert.ok(Date.now() - start < 4000)
   assert.deepEqual(seen, [])
   assert.match(warnings()[0], /(: missing trie node.*){2}no answer/)
-  const unsynced: Handler = (method, params) =>
-    method === 'eth_getBlockByNumber' ? null : good(method, params)
+  const unsynced = change('eth_getBlockByNumber', () => null)
   await (await follow(unsynced, unsynced, good)).service.poll()
   assert.match(warnings()[1], /is it synced/)
 })
 
 test('nodes of another chain and wrong addresses are found before anything is read', async () => {
-  const otherChain: Handler = (method, params) =>
-    method === 'eth_call' && callOf(params) === 'DOMAIN_SEPARATOR'
-      ? ethers.id('another chain')
-      : good(method, params)
+  const otherChain = change('DOMAIN_SEPARATOR', () => ethers.id('another'))
   burn('alice')
   const start = async (node: Handler, symbol = 'HIVE') => {
     const { service, seen } = await follow(node, node, good)
@@ -276,8 +261,7 @@ test('nodes of another chain and wrong addresses are found before anything is re
     /^.* 0xc27F\w+ is not the contract of wHIVE on the chain 84532$/
   assert.match(await start(otherChain), isOther)
   assert.match(await start(good, 'HBD'), /0xc27F\w+ is not .* of wHBD/)
-  const empty: Handler = (method, params) =>
-    method === 'eth_call' ? '0x' : good(method, params)
+  const empty = change('eth_call', () => '0x')
   assert.match(await start(empty), /there is no contract at 0xc27F/)
 })
 
@@ -360,17 +344,11 @@ test('an error in the middle neither skips nor repeats a burn', async () => {
 test('a node which shows less burns than it counts can not make us skip some', async () => {
   for (let i = 0; i < 300; i++) burn(`user ${i}`)
   let limit = 10
-  const node: Handler = (method, params) => {
-    if (method === 'eth_call' && callOf(params) === 'getBurns') {
-      const args = wrappedHive.decodeFunctionData('getBurns', params[0].data)
-      const real = good(method, params)
-      if (args[1] === 1n) return real
-      const [burns] = wrappedHive.decodeFunctionResult('getBurns', real)
-      const less = [...burns].slice(0, limit)
-      return wrappedHive.encodeFunctionResult('getBurns', [less])
-    }
-    return good(method, params)
-  }
+  const node = change('getBurns', (real) => {
+    const [burns] = wrappedHive.decodeFunctionResult('getBurns', real)
+    const less = [...burns].slice(0, limit)
+    return wrappedHive.encodeFunctionResult('getBurns', [less])
+  })
   const { service, seen } = await follow(node, node, node)
   await service.poll()
   assert.equal(seen.length, 300)
@@ -448,10 +426,8 @@ test('blocks which are not finalized anymore are reported', async () => {
   // What is final stays final
   assert.deepEqual([seen, late.seen], [['alice'], ['alice']])
   // One node with a recent block is not enough, whatever it says about the time
-  const fresh: Handler = (method, params) =>
-    method === 'eth_getBlockByNumber'
-      ? { timestamp: ethers.toQuantity(now) }
-      : good(method, params)
+  const timestamp = ethers.toQuantity(now)
+  const fresh = change('eth_getBlockByNumber', () => ({ timestamp }))
   const { service: third } = await follow(fresh, good, good)
   await third.poll()
   assert.equal(third.lastPolledAt, 0)
@@ -541,10 +517,7 @@ test('a contract which does not fit the operators is told once', async () => {
 })
 
 test('a deposit is minted only if more than half of the nodes say so', async () => {
-  const lying = (method: string, params: any) =>
-    method === 'eth_call' && callOf(params) === 'hasMinted'
-      ? ethers.toBeHex(1, 32)
-      : good(method, params)
+  const lying = change('hasMinted', () => ethers.toBeHex(1, 32))
   const { service } = await follow(good, good, lying)
   assert.equal(await service.hasMinted('abc', 1, 'finalized'), false)
   base.mints = [{ trxId: 'abc', opInTrx: 1, isFinal: false }]
