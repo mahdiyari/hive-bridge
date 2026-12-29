@@ -139,15 +139,16 @@ test('only more than half of all the nodes can show us a burn', async () => {
     await wait(20)
     return good(...args)
   }
-  const down: Handler = () => null
   burn('real')
   const { service, seen } = await follow(inventing, inventing, slow, slow, slow)
   await service.poll()
   assert.deepEqual(seen, ['real'])
-  const alone = await follow(inventing, good, down)
-  await alone.service.poll()
-  assert.deepEqual(alone.seen, [])
-  // Half of them are not enough for an answer
+  // Two of the three answers are not more than half of all the nodes
+  const down = change('getBurns', () => null)
+  const few = await follow(inventing, inventing, good, down, down)
+  await few.service.poll()
+  assert.deepEqual(few.seen, [])
+  // Half of the nodes are not enough for an answer
   const half = await follow(good, good, down, down)
   await half.service.poll()
   assert.deepEqual([half.seen, half.service.lastPolledAt], [[], 0])
