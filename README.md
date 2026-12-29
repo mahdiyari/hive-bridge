@@ -92,7 +92,7 @@ About 5 minutes later, `curl -k https://localhost:3018` must show your operator 
 When a deposit has enough signatures, a node with a gas key sends it to the contract, and the user gets the tokens without doing anything. The key is optional. At least two or three operators should have one, on their own server and never the same one twice, because two nodes with the same key block each other.
 
 1. Make a new key which is used for nothing else, for example a new account in a wallet, and export its private key. Never use the active key of Hive or a wallet with other funds: this key is in a file on a server, and it has no rights in the bridge.
-2. Send about $5 of ETH to its address, on Base and not on Ethereum mainnet. For the testnet get some for free from a faucet for Base Sepolia. A mint costs about $0.001, and never more than 2 cents, so this is enough for thousands.
+2. Send about $5 of ETH to its address, on Base and not on Ethereum mainnet. For the testnet get some for free from a faucet for Base Sepolia. A mint costs about $0.001, and about 2 cents at the highest gas price which the node pays, so this is normally enough for thousands.
 3. Set `BASE_GAS_KEY` in `.env` and start the node again. The log says the address, check that it is the right one.
 
 - **Without ETH:** the log says once that no node accepts the transaction, or that it is not in a block yet. The nodes of the others go on, and this one too as soon as the address has ETH again.
