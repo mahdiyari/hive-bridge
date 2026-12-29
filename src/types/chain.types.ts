@@ -9,13 +9,13 @@ export interface ChainService {
   onUnwrap(cb: (event: UnwrapEvent) => void): void
   /** The contract is checked, and its signers and threshold are known */
   ready: Promise<void>
-  /** Only what is finalized stays, but that is false for 13 to 33 minutes after the mint */
+  /** Only what is finalized stays, but that says false until the mint is final */
   hasMinted(
     trxId: string,
     opInTrx: number,
     block: 'latest' | 'finalized'
   ): Promise<boolean>
-  /** By our gas key - throws if it isn't in a block some seconds later */
+  /** By our gas key - throws if it isn't in a block after half a minute */
   mint(data: Wrap['data'], signatures: string[]): Promise<void>
   /**
    * @argument amount After the fee, without decimals i.e. "1.123 HIVE" => 1123

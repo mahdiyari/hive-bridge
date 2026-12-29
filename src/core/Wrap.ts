@@ -8,7 +8,7 @@ import { Signatures } from './Signatures'
 /** So there is time for the mint after seeing the signatures */
 const RESERVE = 60 * 60 * 1000 // 1 hour in ms
 
-/** A mint can't be final before this. On Base it was 13 to 33 minutes */
+/** The fastest mint needed 13 minutes to be final */
 const MIN_FINALITY = 10 * 60 * 1000
 
 /** A deposit on Hive which is minted on another chain */

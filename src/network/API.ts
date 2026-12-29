@@ -17,8 +17,7 @@ import { ChainService } from '@/types/chain.types'
 
 const startedAt = Date.now()
 const MAX_QUERY_LIMIT = 500
-// A burn is final after 13 to 33 minutes and the payout takes some more. A mint takes a minute,
-// but we see it only when it is final and at most 10 minutes later
+// A burn or mint needs up to 33 minutes to be final, and some more until we paid or saw it
 const MAX_AGE = 60 * 60 * 1000
 
 /** Get the requested page of the items, which are sorted from old to new */

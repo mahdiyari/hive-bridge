@@ -46,7 +46,7 @@ type Block = 'latest' | 'finalized'
  *   leaves nextBurn where it is and the next poll goes on from there
  */
 export class BaseService implements ChainService {
-  // A burn needs 13 to 33 minutes to be final, so asking more often gains nothing
+  // A burn needs much longer to be final, so asking more often gains nothing
   private readonly POLLING_INTERVAL = 60_000
   /** Burns per request. Even with the longest usernames all public nodes allow so many */
   private readonly PAGE = 200
@@ -276,7 +276,7 @@ export class BaseService implements ChainService {
     }
   }
 
-  /** Triggers on unwrap events, also on the ones which are already paid */
+  /** Every burn comes once, also the ones which are already paid */
   onUnwrap(listener: (event: UnwrapEvent) => void) {
     this.listeners.push(listener)
   }
