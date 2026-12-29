@@ -2,8 +2,7 @@ import { ethers } from 'ethers'
 
 // The username is a string, which has the same bytes. But anyone can burn to bytes which are
 // not valid UTF-8, and reading those as a string throws
-const BURN =
-  'tuple(address messenger, uint64 time, uint256 amount, bytes username)'
+const BURN = 'address messenger, uint64 time, uint256 amount, bytes username'
 
 /** What we use of WrappedHive.sol */
 export const wrappedHive = new ethers.Interface([
@@ -13,7 +12,7 @@ export const wrappedHive = new ethers.Interface([
   'function DOMAIN_SEPARATOR() view returns (bytes32)',
   'function lastProposal(bytes32 subject) view returns (uint256)',
   'function burnCount() view returns (uint256)',
-  `function getBurns(uint256 from, uint256 limit) view returns (${BURN}[])`,
+  `function getBurns(uint256 from, uint256 limit) view returns (tuple(${BURN})[])`,
   'function wrap(address recipient, uint256 amount, string trxId, uint32 opInTrx, uint256 deadline, bytes[] signatures)',
   'function hasMinted(string trxId, uint32 opInTrx) view returns (bool)',
   // Why it can refuse a mint, for the log
@@ -42,7 +41,4 @@ export const splitBurns = (answer: string, limit: number) => {
 }
 
 export const decodeBurn = (bytes: string): ethers.Result =>
-  ethers.AbiCoder.defaultAbiCoder().decode(
-    [BURN],
-    ethers.concat([ethers.toBeHex(32, 32), '0x' + bytes])
-  )[0]
+  ethers.AbiCoder.defaultAbiCoder().decode(BURN.split(', '), '0x' + bytes)

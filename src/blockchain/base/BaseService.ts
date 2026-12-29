@@ -227,25 +227,22 @@ export class BaseService implements ChainService {
       `the burns of w${this.symbol}`,
       async (node, signal) => {
         const args = [from, limit]
-        return splitBurns(
-          await this.ask(node, 'getBurns', args, 'finalized', signal),
-          limit
-        )
+        const page = await this.ask(node, 'getBurns', args, 'finalized', signal)
+        return splitBurns(page, limit)
       }
     )
     const burns: ethers.Result[] = []
-    while (burns.length < limit) {
+    while (true) {
       const shown = pages.map((page) => page[burns.length])
       const agreed = shown.find(
         (burn) =>
           burn && shown.filter((b) => b === burn).length >= majority(this.nodes)
       )
       if (!agreed) {
-        break
+        return burns
       }
       burns.push(decodeBurn(agreed))
     }
-    return burns
   }
 
   private handleBurn(index: number, burn: ethers.Result) {
