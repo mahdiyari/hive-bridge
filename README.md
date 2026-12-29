@@ -85,7 +85,7 @@ About 5 minutes later, `curl -k https://localhost:3018` must show your operator 
 - too few operators are `CONNECTED` with the key which the contracts know. A node which can't read one of the chains is not `CONNECTED` either,
 - a contract is `paused`,
 - a burn waits for more than an hour, and its `status` in `/pending-hive-unwraps` says why, or
-- a deposit in `/pending-hive-wraps` is older than an hour. A mint needs a minute, but it leaves the list only when it is final, up to 45 minutes later. If it has enough signatures, then no node with a [gas key](#the-gas-key) could send it, and their logs say why. For some minutes after a start the list also has old deposits which the node didn't check yet.
+- a deposit in `/pending-hive-wraps` is older than an hour. A mint needs a minute, but it leaves the list only when it is final, up to 45 minutes later. If it has enough signatures, then no node with a [gas key](#the-gas-key) could send it, and their logs say why. After a start the list also has old deposits which the node didn't check yet. They don't count for the health.
 
 ### The gas key
 

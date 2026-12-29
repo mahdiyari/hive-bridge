@@ -90,8 +90,11 @@ const getHealth = () => {
   const paysInTime = [...pendingUnwraps.burns.values()].every(
     ({ byHand, time }) => byHand || Date.now() - time < MAX_AGE
   )
+  // After a start hundreds of old ones have no rest yet. Most of them are minted, and we ask
+  // for the newest first
   const mintsInTime = [...pendingWraps.wraps.values()].every(
-    ({ deposit }) => Date.now() - deposit.timestamp < MAX_AGE
+    ({ delay, deposit }) =>
+      delay === 0 || Date.now() - deposit.timestamp < MAX_AGE
   )
   return {
     bridge_health:

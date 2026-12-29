@@ -110,7 +110,10 @@ test('healthy only when wraps and payouts can work', async (t) => {
   // Also without a gas key, because the users wait for the mints of the other nodes
   await addWrap('in time', Date.now() - 0.9 * HOUR)
   assert.equal(await health(), 'HEALTHY')
-  await addWrap('late', Date.now() - 1.1 * HOUR)
+  const late = await addWrap('late', Date.now() - 1.1 * HOUR)
+  // Not looked at yet, for example after a start
+  assert.equal(await health(), 'HEALTHY')
+  late.delay = 10_000
   assert.equal(await health(), 'UNKNOWN')
   pendingWraps.wraps.clear()
 
