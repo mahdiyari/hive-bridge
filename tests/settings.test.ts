@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
+import { inspect } from 'node:util'
 import { ethers } from 'ethers'
 import { checkSettings } from '@/core/checkSettings'
 import { config } from '@/core/config'
@@ -7,7 +8,7 @@ import { logger } from '@/utils/logger'
 import { keyOf } from './mock'
 
 const warning = mock.method(logger, 'warning', () => {})
-mock.method(logger, 'info', () => {})
+const info = mock.method(logger, 'info', () => {})
 const { operator } = config.hive
 /** The warnings of a start with these settings */
 const check = (username?: string, activeKey?: string) => {
@@ -31,6 +32,34 @@ test('a wrong key stops the node, and without one it says that it only watches',
       message: 'ACTIVE_KEY in .env is not a private key',
     })
   }
+})
+
+test('a wrong gas key stops the node, and only the address of a good one is in the log', () => {
+  const { base } = config
+  const key = 'c0ffee'.repeat(10) + 'abcd'
+  for (const good of [key, `0x${key}`]) {
+    info.mock.resetCalls()
+    base.gasKey = good
+    check()
+    const lines = info.mock.calls.map(({ arguments: args }) => args.join(' '))
+    assert.deepEqual(lines, [
+      `This node sends the mints and pays the gas from: ${ethers.computeAddress(
+        `0x${key}`
+      )}`,
+    ])
+  }
+  // A letter less, a wrong letter, and the key for Hive
+  for (const bad of [key.slice(1), `x${key.slice(1)}`, keyOf('a').toString()]) {
+    base.gasKey = bad
+    // The whole error, because the process prints all of it
+    assert.throws(
+      () => check(),
+      (e) =>
+        inspect(e).includes('BASE_GAS_KEY in .env is not a private key') &&
+        !inspect(e).includes(bad.slice(5, 15))
+    )
+  }
+  base.gasKey = undefined
 })
 
 test('less than three nodes of a chain stop the node, on the testnet it only warns', () => {

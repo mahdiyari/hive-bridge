@@ -114,6 +114,13 @@ export const config = {
         'https://base.public.blockpi.network/v1/rpc/public',
       ],
     },
+    /** Optional, a node with it sends the mints */
+    gasKey: getEnv('BASE_GAS_KEY'),
+    // Constants, because the priority fee is always paid in full, and a lying node could empty
+    // the key with it. In December 2026 the price was 0.005 gwei. Above the maximum the mints
+    // wait, and with it one costs less than 2 cents
+    maxFeePerGas: 50_000_000, // 0.05 gwei
+    maxPriorityFeePerGas: 1_000_000, // 0.001 gwei
     /** The one we use */
     get network() {
       return this.testing ? this.sepolia : this.mainnet

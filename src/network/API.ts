@@ -17,8 +17,9 @@ import { ChainService } from '@/types/chain.types'
 
 const startedAt = Date.now()
 const MAX_QUERY_LIMIT = 500
-// Base needs about 15 minutes to finalize a burn, and the payout a minute
-const MAX_PAYOUT_AGE = 60 * 60 * 1000
+// A burn is final after 13 to 33 minutes and the payout takes some more. A mint takes a minute,
+// but we see it only when it is final and at most 10 minutes later
+const MAX_AGE = 60 * 60 * 1000
 
 /** Get the requested page of the items, which are sorted from old to new */
 const paginate = <T>({ query }: Request, res: Response, items: T[]) => {
@@ -88,10 +89,14 @@ const getHealth = () => {
   const knowsAll = isUpToDate() && Date.now() - operatorsReadAt < MAX_POLL_AGE
   // Anyone can burn to an account which doesn't exist
   const paysInTime = [...pendingUnwraps.burns.values()].every(
-    ({ byHand, time }) => byHand || Date.now() - time < MAX_PAYOUT_AGE
+    ({ byHand, time }) => byHand || Date.now() - time < MAX_AGE
+  )
+  const mintsInTime = [...pendingWraps.wraps.values()].every(
+    ({ timestamp }) => Date.now() - timestamp < MAX_AGE
   )
   return {
-    bridge_health: canSign && knowsAll && paysInTime ? 'HEALTHY' : 'UNKNOWN',
+    bridge_health:
+      canSign && knowsAll && paysInTime && mintsInTime ? 'HEALTHY' : 'UNKNOWN',
     last_polls,
   }
 }

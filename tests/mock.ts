@@ -111,6 +111,15 @@ export class BaseMock {
     paused: false,
   }
   signers: [string, string][] = []
+  /** ETH of the gas keys. A key without a line has enough */
+  balances: Record<string, bigint> = {}
+  nonces: Record<string, number> = {}
+  /** Every transaction which a node accepted */
+  sent: ethers.Transaction[] = []
+  /** Not in a block yet */
+  pending: ethers.Transaction[] = []
+  /** Otherwise the transactions stay pending, for example because the gas price is higher */
+  isMining = true
   /** Every request for burns: from, limit */
   pages: [number, number][] = []
 
@@ -130,6 +139,13 @@ export class BaseMock {
         const value = this.view(to, fn.name, args, block === 'finalized')
         return wrappedHive.encodeFunctionResult(fn, [value])
       }
+      case 'eth_estimateGas':
+        this.checkWrap(params[0].to, params[0].data)
+        return ethers.toQuantity(100_000)
+      case 'eth_getTransactionCount':
+        return ethers.toQuantity(this.nonces[params[0]] ?? 0)
+      case 'eth_sendRawTransaction':
+        return this.send(ethers.Transaction.from(params[0]))
     }
     throw new Error(`unsupported ${method} ${params}`)
   }
@@ -140,7 +156,7 @@ export class BaseMock {
     const burns = this.burns.filter(isHere).slice(0, this.finalBurns)
     switch (name) {
       case 'DOMAIN_SEPARATOR':
-        return this.getDomain(to)
+        return ethers.TypedDataEncoder.hashDomain(this.getDomain(to))
       case 'getAllSigners':
         return this.signers
       case 'burnCount':
@@ -163,7 +179,7 @@ export class BaseMock {
           (mint) =>
             isHere(mint) &&
             mint.trxId === args[0] &&
-            mint.opInTrx === Number(args[1]) &&
+            Number(mint.opInTrx) === Number(args[1]) &&
             (mint.isFinal !== false || !isFinal)
         )
     }
@@ -171,16 +187,81 @@ export class BaseMock {
     return this.views[[name, ...args].join(':')] ?? 0
   }
 
+  /** Same rules as a node */
+  private send(trx: ethers.Transaction) {
+    if (this.sent.some(({ hash }) => hash === trx.hash)) {
+      throw new Error('already known')
+    }
+    const { nonce, gasLimit, maxFeePerGas } = trx
+    const from = trx.from!
+    if (nonce < (this.nonces[from] ?? 0)) {
+      throw new Error('nonce too low')
+    }
+    if (this.pending.some((other) => other.nonce === nonce)) {
+      throw new Error('replacement transaction underpriced')
+    }
+    const balance = this.balances[from] ?? 10n ** 16n
+    if (balance < gasLimit * maxFeePerGas!) {
+      throw new Error(`insufficient funds for gas * price: have ${balance}`)
+    }
+    this.sent.push(trx)
+    this.pending.push(trx)
+    if (this.isMining) this.mine()
+    return trx.hash
+  }
+
+  /** Put the pending transactions in a block */
+  mine() {
+    for (const { from, to, data } of this.pending.splice(0)) {
+      this.nonces[from!] = (this.nonces[from!] ?? 0) + 1
+      try {
+        const [, , trxId, opInTrx] = this.checkWrap(to!, data)
+        const isFinal = false
+        this.mints.push({ trxId, opInTrx, contract: to!, isFinal })
+      } catch {
+        // It is in the block, but does nothing
+      }
+    }
+  }
+
+  /** Same rules as the contract */
+  private checkWrap(to: string, data: string) {
+    const args = wrappedHive.decodeFunctionData('wrap', data).toArray()
+    const [recipient, amount, trxId, opInTrx, deadline, signatures] = args
+    const types =
+      'address recipient,uint256 amount,string trxId,uint32 opInTrx,uint256 deadline'
+    const Wrap = types.split(',').map((field) => {
+      const [type, name] = field.split(' ')
+      return { type, name }
+    })
+    const hash = ethers.TypedDataEncoder.hash(
+      this.getDomain(to),
+      { Wrap },
+      { recipient, amount, trxId, opInTrx, deadline }
+    )
+    const signers = new Set(
+      signatures
+        .map((signature: string) => ethers.recoverAddress(hash, signature))
+        .filter((address: string) =>
+          this.signers.some(([, a]) => a === address)
+        )
+    )
+    if (
+      this.views.paused ||
+      deadline * 1000n < Date.now() ||
+      signers.size < this.views.multisigThreshold ||
+      this.view(to, 'hasMinted', [trxId, opInTrx], false)
+    ) {
+      throw new Error('execution reverted')
+    }
+    return args
+  }
+
   private getDomain(verifyingContract: string) {
     const { chainId, contract } = config.base.sepolia
     const token = verifyingContract === contract.hbd ? 'HBD' : 'HIVE'
     const name = `Wrapped ${token}`
-    return ethers.TypedDataEncoder.hashDomain({
-      name,
-      version: '1',
-      chainId,
-      verifyingContract,
-    })
+    return { name, version: '1', chainId, verifyingContract }
   }
 }
 
@@ -429,12 +510,16 @@ export const addPayout = async (to: string, index = nextIndex++) => {
 }
 
 /** Add a pending deposit directly and return it. Its chain must be started */
-export const addWrap = async (trxId: string, timestamp = Date.now()) => {
+export const addWrap = async (
+  trxId: string,
+  timestamp = Date.now(),
+  chain: 'BASEHIVE' | 'BASEHBD' = 'BASEHIVE'
+) => {
   const { Wrap } = await import('@/core/Wrap')
   const { pendingWraps } = await import('@/core/Wraps')
   const { addedChainServices } = await import('@/blockchain')
-  const { BASEHIVE } = addedChainServices
-  await BASEHIVE.ready
+  const service = addedChainServices[chain]
+  await service.ready
   const address = ethers.getAddress('0x' + 'ab'.repeat(20))
   // The time of a block is in whole seconds
   const seconds = Math.floor(timestamp / 1000)
@@ -445,7 +530,7 @@ export const addWrap = async (trxId: string, timestamp = Date.now()) => {
     amount: '10.000 HIVE',
     timestamp: seconds * 1000,
   }
-  const wrap = new Wrap(BASEHIVE, address, 10_000, deposit as TransferBody)
+  const wrap = new Wrap(service, address, 10_000, deposit as TransferBody)
   pendingWraps.addWrap(wrap)
   return wrap
 }

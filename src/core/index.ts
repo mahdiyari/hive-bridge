@@ -8,6 +8,7 @@ import { logger } from '@/utils/logger'
 import { config } from '@/core/config'
 import { addedChainServices } from '@/blockchain'
 import { hiveService } from '@/blockchain/hive/HiveService'
+import { mints } from '@/core/Mints'
 import { startOperators } from '@/network/Operators'
 import { governance } from '@/governance/Governance'
 import express from 'express'
@@ -29,6 +30,10 @@ hiveService.onTransfer((transfer) => governance.addTransfer(transfer))
 
 for (const chainService of Object.values(addedChainServices)) {
   addChainService(hiveService, chainService)
+}
+
+if (config.base.gasKey) {
+  mints.start()
 }
 
 // After all the listeners, because every transfer comes only once

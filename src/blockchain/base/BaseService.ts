@@ -7,7 +7,10 @@ import { checkThreshold, operators } from '@/network/Operators'
 import { askMajority, askReached, callNode } from '@/utils/rpc.utils'
 import { ContractArgs, Method } from '@/types/governance.types'
 import { hiveService } from '@/blockchain/hive/HiveService'
+import { sleep } from '@/utils/time.utils'
+import type { Wrap } from '@/core/Wrap'
 import { wrappedHive } from './contract'
+import { sendTransaction } from './sendTransaction'
 
 /** What we sign for every kind of proposal, as in the contract, and what it is about */
 const PROPOSALS: Record<
@@ -50,6 +53,8 @@ export class BaseService implements ChainService {
   private readonly MAX_FINALITY_AGE = 40 * 60_000
   /** In a long read. Between two reads the state is always asked again */
   private readonly MAX_STATE_AGE = 60_000
+  /** A block takes 200 ms */
+  private readonly MAX_MINT_TIME = 30_000
   private readonly network = config.base.network
   private readonly nodes = this.network.nodes
   private readonly listeners: ((event: UnwrapEvent) => void)[] = []
@@ -277,6 +282,28 @@ export class BaseService implements ChainService {
 
   async hasMinted(trxId: string, opInTrx: number, block: Block) {
     return (await this.read('hasMinted', [trxId, opInTrx], block)) ?? false
+  }
+
+  async mint(data: Wrap['data'], signatures: string[]) {
+    const { address, amount, trxId, opInTrx, deadline } = data
+    const args = [address, amount, trxId, opInTrx, deadline, signatures]
+    const from = await sendTransaction(
+      this.contractAddress,
+      wrappedHive.encodeFunctionData('wrap', args)
+    )
+    const end = performance.now() + this.MAX_MINT_TIME
+    // Not the receipt, because the mint of another node is fine too. The nodes don't have the
+    // new block at the same time, so here an error only means not yet
+    while (
+      !(await this.hasMinted(trxId, opInTrx, 'latest').catch(() => false))
+    ) {
+      if (performance.now() > end) {
+        throw new Error(
+          `the transaction of ${from} is not in a block yet. Is there enough ETH? It also waits while the gas price is above maxFeePerGas in config.ts`
+        )
+      }
+      await sleep(1_000)
+    }
   }
 
   async getSigners() {

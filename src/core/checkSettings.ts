@@ -1,3 +1,4 @@
+import { ethers } from 'ethers'
 import { PrivateKey } from 'hive-tx'
 import { config } from '@/core/config'
 import { logger } from '@/utils/logger'
@@ -12,6 +13,10 @@ export const checkSettings = () => {
     // Not an error, because everyone can run a node, and some systems set USERNAME
     logger.warning('No ACTIVE_KEY in .env, so this node only watches')
   }
+  if (config.base.gasKey) {
+    const address = getGasAddress(config.base.gasKey)
+    logger.info('This node sends the mints and pays the gas from:', address)
+  }
   checkNodes('HIVE_NODES', config.hive.nodes)
   checkNodes('BASE_NODES', config.base.network.nodes)
 }
@@ -25,6 +30,15 @@ const checkOperator = (activeKey: string, username?: string) => {
   } catch {
     // Without the reason, so no part of the key can get into the log
     throw new Error('ACTIVE_KEY in .env is not a private key')
+  }
+}
+
+const getGasAddress = (gasKey: string) => {
+  try {
+    return new ethers.Wallet(gasKey).address
+  } catch {
+    // Without the reason too
+    throw new Error('BASE_GAS_KEY in .env is not a private key')
   }
 }
 

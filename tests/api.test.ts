@@ -32,6 +32,7 @@ const { addedChainServices } = await import('@/blockchain')
 const { hiveService } = await import('@/blockchain/hive/HiveService')
 const { peers } = await import('@/network/Peers')
 const { pendingUnwraps } = await import('@/core/Unwraps')
+const { pendingWraps } = await import('@/core/Wraps')
 const { logger } = await import('@/utils/logger')
 const { timeUntil } = await import('@/utils/time.utils')
 await startOperators()
@@ -106,6 +107,13 @@ test('healthy only when wraps and payouts can work', async (t) => {
   hiveService.knownUntil -= 6 * MINUTE
   assert.equal(await health(), 'UNKNOWN')
   hiveService.knownUntil += 6 * MINUTE
+
+  // Also without a gas key, because the users wait for the mints of the other nodes
+  await addWrap('in time', Date.now() - 0.9 * HOUR)
+  assert.equal(await health(), 'HEALTHY')
+  await addWrap('late', Date.now() - 1.1 * HOUR)
+  assert.equal(await health(), 'UNKNOWN')
+  pendingWraps.wraps.clear()
 
   const burn: any = await addPayout('alice')
   burn.time = Date.now() - 0.9 * HOUR

@@ -24,6 +24,8 @@ export class Wrap implements Rest {
   readonly signatures = new Signatures()
   restsUntil = 0
   delay = 0
+  /** When we try to mint it. Unknown before it has enough signatures */
+  mint?: Rest
 
   /** @param value Of the whole deposit, without decimals i.e. "1.123 HIVE" => 1123 */
   constructor(

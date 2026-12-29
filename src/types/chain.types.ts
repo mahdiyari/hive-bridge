@@ -1,3 +1,4 @@
+import type { Wrap } from '@/core/Wrap'
 import { ContractArgs, Method } from './governance.types'
 
 /**
@@ -14,6 +15,8 @@ export interface ChainService {
     opInTrx: number,
     block: 'latest' | 'finalized'
   ): Promise<boolean>
+  /** By our gas key - throws if it isn't in a block some seconds later */
+  mint(data: Wrap['data'], signatures: string[]): Promise<void>
   /**
    * @argument amount After the fee, without decimals i.e. "1.123 HIVE" => 1123
    * @argument deadline Last second for the mint, as a Unix time in seconds
