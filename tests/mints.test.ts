@@ -166,8 +166,13 @@ test('nothing is sent if the contract has the mint or would refuse it', async ()
   // The contract got a higher threshold, and we don't know it yet
   const { views } = base
   const wrap = await deposit()
+  const tried: string[] = []
   base.handler = (method, params) => {
-    if (method === 'eth_estimateGas') views.multisigThreshold = 3
+    if (method === 'eth_estimateGas') {
+      views.multisigThreshold = 3
+      const { data } = params[0]
+      tried.push(wrappedHive.decodeFunctionData('wrap', data).trxId)
+    }
     const answer = () => real(method, params)
     try {
       return answer()
@@ -176,7 +181,12 @@ test('nothing is sent if the contract has the mint or would refuse it', async ()
     }
   }
   await until('the refusal', () => lines().length > 0)
-  await until('the other one', () => minted.mint!.restsUntil > 60_000)
+  await until(
+    'the other one',
+    () => minted.mint!.restsUntil > 1e6 + performance.now()
+  )
+  // Its gas isn't even asked
+  assert.ok(!tried.includes(minted.data.trxId))
   assert.match(lines()[0], /the gas of a mint\. .*execution reverted/)
   assert.equal(sentFor(wrap).length + sentFor(minted).length, 0)
   base.handler = real

@@ -35,7 +35,6 @@ export class Wrap implements Rest {
     readonly deposit: TransferBody
   ) {
     const { trxId, opInTrx, from, timestamp } = deposit
-    // Whole numbers until the last step, because 10,000 * 0.003 is more than 30
     const fee = Math.ceil((value * config.general.wrapFeePerMille) / 1000)
     const amount = value - fee
     // From the Hive block, because all the operators must sign the same one

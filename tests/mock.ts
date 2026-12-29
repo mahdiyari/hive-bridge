@@ -153,7 +153,9 @@ export class BaseMock {
   private view(to: string, name: string, args: any[], isFinal: boolean) {
     const { hive } = config.base.sepolia.contract
     const isHere = ({ contract = hive }: Burn | Mint) => contract === to
-    const burns = this.burns.filter(isHere).slice(0, this.finalBurns)
+    const burns = this.burns
+      .filter(isHere)
+      .slice(0, isFinal ? this.finalBurns : undefined)
     switch (name) {
       case 'DOMAIN_SEPARATOR':
         return ethers.TypedDataEncoder.hashDomain(this.getDomain(to))
@@ -162,6 +164,8 @@ export class BaseMock {
       case 'burnCount':
         return burns.length
       case 'getBurns': {
+        // The others can still disappear, and a payout can't be undone
+        if (!isFinal) throw new Error('only the final burns count')
         const [from, limit] = args.map(Number)
         this.pages.push([from, limit])
         return burns.slice(from, from + limit).map((burn) => ({

@@ -240,7 +240,8 @@ test('a new deposit does not wait behind hundreds of old ones', async () => {
 })
 
 test('an error keeps the deposit, and the RPC nodes get only some requests per second', async (t) => {
-  const wrap = add('unlucky', DAY)
+  const wraps = Array.from({ length: 50 }, (_, i) => add(`unlucky ${i}`, DAY))
+  const [wrap] = wraps
   const asked: number[] = []
   let isBroken = true
   for (const service of [BASEHIVE, BASEHBD]) {
@@ -250,7 +251,7 @@ test('an error keeps the deposit, and the RPC nodes get only some requests per s
       return false
     })
   }
-  await until('some errors', () => asked.length > 20)
+  await until('some errors', () => asked.length > 60)
   assert.ok(pendingWraps.wraps.has(wrap.msgHash))
   // Not signed, because we don't know if it is minted already
   assert.equal(wrap.signatures.size, 0)
@@ -259,11 +260,14 @@ test('an error keeps the deposit, and the RPC nodes get only some requests per s
   )
   assert.equal(lines.length, 1)
   isBroken = false
-  await until('our signature', () => wrap.signatures.has('op1'))
+  await until('our signatures', () =>
+    wraps.every(({ signatures }) => signatures.has('op1'))
+  )
   // By the clock of the timers, which are faster in the tests
-  const seconds = (asked.at(-1)! - asked[0]) / 1000
-  assert.ok(asked.length / seconds < 4, `${asked.length} in ${seconds} s`)
-  pendingWraps.wraps.delete(wrap.msgHash)
+  const pauses = asked.slice(1).map((time, i) => time - asked[i])
+  const usual = pauses.sort((a, b) => a - b)[Math.floor(pauses.length / 2)]
+  assert.ok(usual > 240, `a request every ${usual} ms`)
+  wraps.forEach(({ msgHash }) => pendingWraps.wraps.delete(msgHash))
 })
 
 test('deposits are also signed while the contract is paused', async () => {
