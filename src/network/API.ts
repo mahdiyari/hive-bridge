@@ -17,7 +17,7 @@ import { ChainService } from '@/types/chain.types'
 
 const startedAt = Date.now()
 const MAX_QUERY_LIMIT = 500
-// Ethereum needs about 15 minutes to finalize a burn, and the payout a minute
+// Base needs about 15 minutes to finalize a burn, and the payout a minute
 const MAX_PAYOUT_AGE = 60 * 60 * 1000
 
 /** Get the requested page of the items, which are sorted from old to new */
@@ -174,7 +174,7 @@ export const API = (app: Express) => {
     const userOrAddress = req.params.usernameOrAddress
     if (userOrAddress.startsWith('0x')) {
       if (!ethers.isAddress(userOrAddress)) {
-        return res.status(400).json({ error: 'Invalid Ethereum address' })
+        return res.status(400).json({ error: 'Invalid address' })
       }
       const address = ethers.getAddress(userOrAddress)
       return sendWraps(req, res, (data) => data.address === address)

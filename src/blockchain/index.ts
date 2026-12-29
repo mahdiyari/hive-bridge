@@ -1,13 +1,13 @@
 import { config } from '@/core/config'
-import { EthereumService } from './ethereum/EthereumService'
+import { BaseService } from './base/BaseService'
 import { hiveService } from './hive/HiveService'
 
-const { hive, hiveGenesis, hbd, hbdGenesis } = config.eth.network.contract
+const { hive, hiveGenesis, hbd, hbdGenesis } = config.base.network.contract
 
 // Add all chain services here (except HiveService)
 export const addedChainServices = {
-  ETHHIVE: new EthereumService(hive, 'HIVE', hiveGenesis),
-  ETHHBD: new EthereumService(hbd, 'HBD', hbdGenesis),
+  BASEHIVE: new BaseService(hive, 'HIVE', hiveGenesis),
+  BASEHBD: new BaseService(hbd, 'HBD', hbdGenesis),
 }
 
 export const MAX_POLL_AGE = 5 * 60 * 1000

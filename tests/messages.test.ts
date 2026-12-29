@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import {
   addProposal,
   addWrap,
-  EthMock,
+  BaseMock,
   HiveMock,
   startMocks,
   watchRejections,
@@ -11,17 +11,17 @@ import {
 
 const crashes = watchRejections()
 const hive = new HiveMock(['op1', 'op2'], 2)
-const eth = new EthMock()
+const base = new BaseMock()
 // Signatures of unknown signers are ignored before they are read
-eth.signers = [['op1', '0x' + '11'.repeat(20)]]
-await startMocks(hive, eth)
+base.signers = [['op1', '0x' + '11'.repeat(20)]]
+await startMocks(hive, base)
 
 const { p2pNetwork } = await import('@/network/P2PNetwork')
 const { startListening } = await import('@/network/startListening')
 startListening()
 const { startOperators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')
-addedChainServices.ETHHIVE.start()
+addedChainServices.BASEHIVE.start()
 
 const receive = (type: string, data: any) =>
   (p2pNetwork as any).handleMessage(
@@ -33,7 +33,7 @@ test('malformed messages do not stop the node', async (t) => {
   await startOperators()
   const wrap = await addWrap('aa')
   const { msgHash } = wrap
-  const proposal = await addProposal('ETHHIVE', 'pause:null', ['op1'])
+  const proposal = await addProposal('BASEHIVE', 'pause:null', ['op1'])
 
   for (const operator of ['x', 'op1']) {
     for (const signature of [

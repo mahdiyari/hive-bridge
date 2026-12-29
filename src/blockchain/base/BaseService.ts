@@ -30,14 +30,14 @@ const PROPOSALS: Record<
 }
 
 /**
- * Follows one contract on Ethereum. Every question goes to all the nodes, and an answer
+ * Follows one contract on Base. Every question goes to all the nodes, and an answer
  * counts when more than half of them give the same one:
  * - Only finalized blocks are read. They never change, so all the good nodes have the
  *   same events in them
  * - The first read starts 30 days ago. After that no block is skipped, because an error
  *   leaves lastPolledBlock where it is and the next poll goes on from there
  */
-export class EthereumService implements ChainService {
+export class BaseService implements ChainService {
   // A burn needs about 15 minutes to be final, so asking more often gains nothing
   private readonly POLLING_INTERVAL = 60_000
   private readonly MAX_RANGE = 1000 // Blocks per request, some nodes reject more
@@ -47,7 +47,7 @@ export class EthereumService implements ChainService {
   private readonly MAX_STATE_AGE = 60_000
   /** The first read goes back so many blocks, a block takes 12 seconds */
   private readonly HISTORY_BLOCKS = config.general.historyDepth / 12_000
-  private readonly network = config.eth.network
+  private readonly network = config.base.network
   private readonly nodes = this.network.nodes
   private readonly listeners: ((event: UnwrapEvent) => void)[] = []
   /** The events are read until here - 0 before the first read */
@@ -63,7 +63,7 @@ export class EthereumService implements ChainService {
   private stateReadAt = 0
   /** By public key, because it is slow and everyone can ask for the health */
   private readonly addresses: Map<string, string> = new Map()
-  readonly name: ChainName = 'ETH'
+  readonly name: ChainName = 'BASE'
 
   constructor(
     readonly contractAddress: string,
@@ -98,7 +98,7 @@ export class EthereumService implements ChainService {
       this.lastPolledAt = Date.now()
     } catch (e) {
       logger.warning(
-        `The burns of w${this.symbol} are not up to date (will retry). If this stays, replace the bad nodes in ETH_NODES or correct the clock of this server:`,
+        `The burns of w${this.symbol} are not up to date (will retry). If this stays, replace the bad nodes in BASE_NODES or correct the clock of this server:`,
         (e as Error).message
       )
     }
@@ -364,7 +364,7 @@ export class EthereumService implements ChainService {
 
   isAddress = ethers.isAddress
 
-  /** Convert Hive public key to ETH address */
+  /** Convert Hive public key to an address on Base */
   toAddress(publicKey: string) {
     const address =
       this.addresses.get(publicKey) ??

@@ -34,30 +34,30 @@ test('a wrong key stops the node, and without one it says that it only watches',
 })
 
 test('less than three nodes of a chain stop the node, on the testnet it only warns', () => {
-  const { hive, eth } = config
+  const { hive, base } = config
   const key = keyOf('op1').toString()
   const [two, three] = [2, 3].map((n) => hive.nodes.slice(0, n))
-  hive.nodes = eth.sepolia.nodes = two
-  assert.match(check('op1', key).join(), /^HIVE_NODES has .*,ETH_NODES has /)
-  eth.testing = false
+  hive.nodes = base.sepolia.nodes = two
+  assert.match(check('op1', key).join(), /^HIVE_NODES has .*,BASE_NODES has /)
+  base.testing = false
   assert.throws(() => check('op1', key), /^Error: HIVE_NODES has less than 3/)
   hive.nodes = three
-  eth.mainnet.nodes = two
-  assert.throws(() => check('op1', key), /^Error: ETH_NODES has less than 3/)
-  eth.mainnet.nodes = three
+  base.mainnet.nodes = two
+  assert.throws(() => check('op1', key), /^Error: BASE_NODES has less than 3/)
+  base.mainnet.nodes = three
   assert.deepEqual(check('op1', key), [])
 })
 
 test('without testing the node uses the contracts and the chain of mainnet', async () => {
-  const { mainnet, sepolia } = config.eth
-  config.eth.testing = false
+  const { mainnet, sepolia } = config.base
+  config.base.testing = false
   const [hive, hbd] = ['11', '22'].map((n) => '0x' + n.repeat(20))
   mainnet.contract = { hive, hiveGenesis: 7, hbd, hbdGenesis: 8 }
   sepolia.contract = { hive: hbd, hiveGenesis: 1, hbd: hive, hbdGenesis: 1 }
   const { addedChainServices } = await import('@/blockchain')
-  const { ETHHIVE, ETHHBD } = addedChainServices
+  const { BASEHIVE, BASEHBD } = addedChainServices
   assert.deepEqual(
-    [ETHHIVE, ETHHBD].map((s) => [s.symbol, s.contractAddress, s.genesis]),
+    [BASEHIVE, BASEHBD].map((s) => [s.symbol, s.contractAddress, s.genesis]),
     [
       ['HIVE', hive, 7],
       ['HBD', hbd, 8],
@@ -65,9 +65,14 @@ test('without testing the node uses the contracts and the chain of mainnet', asy
   )
   // The signatures are for mainnet too
   const hash = ethers.TypedDataEncoder.hash(
-    { name: 'Wrapped HIVE', version: '1', chainId: 1, verifyingContract: hive },
+    {
+      name: 'Wrapped HIVE',
+      version: '1',
+      chainId: 8453,
+      verifyingContract: hive,
+    },
     { Pause: [{ name: 'startedAt', type: 'uint256' }] },
     { startedAt: 5 }
   )
-  assert.equal(ETHHIVE.hashProposal('pause', 5000, []), hash)
+  assert.equal(BASEHIVE.hashProposal('pause', 5000, []), hash)
 })

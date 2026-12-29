@@ -66,4 +66,4 @@ export interface UnwrapEvent {
 }
 
 // Short name of the chains used in memo
-export type ChainName = 'ETH'
+export type ChainName = 'BASE'

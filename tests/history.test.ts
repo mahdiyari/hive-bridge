@@ -3,7 +3,7 @@ import { afterEach, mock, test } from 'node:test'
 import { config } from '@/core/config'
 import {
   badGateway,
-  EthMock,
+  BaseMock,
   HiveMock,
   serve,
   speedUp,
@@ -15,7 +15,7 @@ import {
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const hive = new HiveMock(['op1', 'op2'], 2, ['alice'])
-await startMocks(hive, new EthMock())
+await startMocks(hive, new BaseMock())
 speedUp(50)
 const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { logger } = await import('@/utils/logger')
@@ -89,7 +89,7 @@ const deposit = (agoMs = 0) => {
   return amount
 }
 const payout = (agoMs = 0) => {
-  const memo = `ETH:${++count}`
+  const memo = `BASE:${++count}`
   hive.transfer('bridge4', '1.000 HIVE', memo, { to: 'alice', agoMs })
   return memo
 }
@@ -192,7 +192,11 @@ test('one bad node can neither stop, delay, hide nor invent anything', async () 
     await until(`${name}: the payout`, () => service.hasPayout(memo), 3000)
     await until(`${name}: the deposit`, () => seen.length === 2, 3000)
     assert.deepEqual(seen, expected, name)
-    assert.equal(service.isPaid('ETH:no', Date.now() - 2 * MINUTE), false, name)
+    assert.equal(
+      service.isPaid('BASE:no', Date.now() - 2 * MINUTE),
+      false,
+      name
+    )
     // Nothing of it stays in memory
     const early = new Set(service.deposits.keys())
     if (name === 'invented') assert.ok(early.size > 0)
@@ -209,13 +213,13 @@ test('"not paid" is only believed from a majority with the whole history', async
   deposit(3 * HOUR)
   const memo = payout(2 * HOUR)
   const time = Date.now() - HOUR / 2
-  assert.throws(() => service.isPaid('ETH:no', time), /can't tell/)
+  assert.throws(() => service.isPaid('BASE:no', time), /can't tell/)
   // Three nodes lost it, one is down
   for (const node of nodes.slice(0, 3)) node.change = without(memo)
   nodes[3].down = true
   await watch()
   assert.throws(() => service.isPaid(memo, time), /can't tell/)
-  assert.equal(service.isPaid('ETH:no', time), false)
+  assert.equal(service.isPaid('BASE:no', time), false)
   // The others don't wait for it
   const last = deposit()
   const later = payout()
@@ -234,10 +238,10 @@ test('"not paid" is only believed from a majority with the whole history', async
   for (const node of nodes.slice(0, 4)) node.behind = true
   await watch()
   assert.ok(service.knownUntil < time)
-  assert.throws(() => service.isPaid('ETH:no', time), /can't tell/)
+  assert.throws(() => service.isPaid('BASE:no', time), /can't tell/)
   nodes[0].behind = false
   await until('the history', () => service.knownUntil >= time)
-  assert.equal(service.isPaid('ETH:no', time), false)
+  assert.equal(service.isPaid('BASE:no', time), false)
 })
 
 test('a late node changes nothing, and nothing piles up', async () => {
@@ -486,7 +490,7 @@ test('a node with an endless history is left, but not one with a big history', a
         const body = {
           from,
           to: 'bridge4',
-          memo: `ETH:${id}`,
+          memo: `BASE:${id}`,
           amount: '1.000 HIVE',
         }
         return [
@@ -549,7 +553,7 @@ test('a bug in a handler stops neither the node nor the others', async (t) => {
 
 test('only the treasury can pay a burn', async () => {
   const seen = await start(3)
-  const memo = `ETH:${++count}`
+  const memo = `BASE:${++count}`
   hive.transfer('alice', '1.000 HIVE', memo, { agoMs: HOUR })
   await pollAll()
   assert.deepEqual(seen, ['1.000 HIVE'])
@@ -580,7 +584,7 @@ test('a time in the future is not believed', async () => {
   assert.equal(service.knownUntil, 0)
   hive.handler = real
   await pollAll()
-  assert.equal(service.isPaid('ETH:no', Date.now() - HOUR), false)
+  assert.equal(service.isPaid('BASE:no', Date.now() - HOUR), false)
 })
 
 test('"not paid" needs the history of the last minutes', async () => {
@@ -596,9 +600,9 @@ test('"not paid" needs the history of the last minutes', async () => {
   for (const node of nodes) node.change = (page) => page
   await pollAll()
   assert.equal(service.isPaid(memo, Date.now() - 2 * HOUR), true)
-  assert.equal(service.isPaid('ETH:no', Date.now() - 2 * HOUR), false)
+  assert.equal(service.isPaid('BASE:no', Date.now() - 2 * HOUR), false)
   // The next attempt just started, so its first minute must be known too
-  assert.throws(() => service.isPaid('ETH:no', Date.now()), /can't tell/)
+  assert.throws(() => service.isPaid('BASE:no', Date.now()), /can't tell/)
 })
 
 test('a payout in the first block after a halt is seen before the next attempt', async () => {

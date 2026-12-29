@@ -3,12 +3,12 @@ import http from 'node:http'
 import { AddressInfo } from 'node:net'
 import { afterEach, mock, test } from 'node:test'
 import { ethers } from 'ethers'
-import { getContractLogs, wrappedHive } from '@/blockchain/ethereum/contract'
+import { getContractLogs, wrappedHive } from '@/blockchain/base/contract'
 import { config } from '@/core/config'
 import {
   addressOf,
   badGateway,
-  EthMock,
+  BaseMock,
   HiveMock,
   keyOf,
   serve,
@@ -21,32 +21,30 @@ import {
 
 const names = ['op1', 'op2', 'op3']
 /** The signers are the operators, so there is nothing to warn about */
-const createEth = () => {
-  const mock = new EthMock()
+const createBase = () => {
+  const mock = new BaseMock()
   mock.signers = names.map((name) => [name, addressOf(name)])
   return mock
 }
-let eth = createEth()
-await startMocks(new HiveMock(names, 2), eth)
+let base = createBase()
+await startMocks(new HiveMock(names, 2), base)
 // Only one update of the operators, because some tests count the requests
 config.network.operators.updateInterval = 1e9
 speedUp(50)
-const { EthereumService } = await import(
-  '@/blockchain/ethereum/EthereumService'
-)
+const { BaseService } = await import('@/blockchain/base/BaseService')
 const { logger } = await import('@/utils/logger')
 const { callNode } = await import('@/utils/rpc.utils')
 const { startOperators } = await import('@/network/Operators')
 await startOperators()
 const warning = mock.method(logger, 'warning')
 
-type Handler = EthMock['handler']
-const good: Handler = (method, params) => eth.handler(method, params)
+type Handler = BaseMock['handler']
+const good: Handler = (method, params) => base.handler(method, params)
 /** A service with these nodes, and the names in the burns which it found */
 const follow = async (...handlers: Handler[]) => {
-  config.eth.sepolia.nodes = await Promise.all(handlers.map(serve))
-  const service: any = new EthereumService(
-    config.eth.sepolia.contract.hive,
+  config.base.sepolia.nodes = await Promise.all(handlers.map(serve))
+  const service: any = new BaseService(
+    config.base.sepolia.contract.hive,
     'HIVE',
     1
   )
@@ -56,10 +54,10 @@ const follow = async (...handlers: Handler[]) => {
   return { service, seen }
 }
 const burn = (block: number, username: string | null = `in ${block}`) => {
-  const index = eth.burns.length
-  eth.burns.push({ block, tx: txHash(index), index, amount: 1n, username })
+  const index = base.burns.length
+  base.burns.push({ block, tx: txHash(index), index, amount: 1n, username })
 }
-const forged = eth.log({
+const forged = base.log({
   block: 9950,
   tx: txHash('forged'),
   index: 0,
@@ -71,7 +69,7 @@ const warnings = () =>
 
 afterEach(() => {
   // Also after a failed test, so it can't break the ones after it
-  eth = createEth()
+  base = createBase()
   config.hive.operator.username = config.hive.operator.activeKey = undefined
   warning.mock.resetCalls()
 })
@@ -168,7 +166,7 @@ test('a node which never stops sending is cut off', async () => {
   // And at once when the others decided
   burn(9900)
   const { service, seen } = await follow(good, good, good)
-  config.eth.sepolia.nodes.unshift(node)
+  config.base.sepolia.nodes.unshift(node)
   await service.poll()
   assert.deepEqual(seen, ['in 9900'])
   // The time limit of a call is at least 5 seconds
@@ -179,7 +177,7 @@ test('a node which never stops sending is cut off', async () => {
 test('only a single block may take long, because a range is split', async (t) => {
   const timeout = t.mock.method(AbortSignal, 'timeout')
   const node = await serve(good)
-  const { hive } = config.eth.sepolia.contract
+  const { hive } = config.base.sepolia.contract
   const read = (from: number, to: number) =>
     getContractLogs(node, hive, from, to, new AbortController().signal)
   await read(9000, 9001)
@@ -189,10 +187,10 @@ test('only a single block may take long, because a range is split', async (t) =>
 })
 
 test('every token needs a contract and its first block', () => {
-  const { sepolia, mainnet } = config.eth
+  const { sepolia, mainnet } = config.base
   const { hive } = sepolia.contract
   const create = (address: string, genesis = 1) =>
-    new EthereumService(address, 'HIVE', genesis)
+    new BaseService(address, 'HIVE', genesis)
   assert.throws(() => create('0x0000'), /No contract or genesis for wHIVE/)
   // Otherwise the node would drop every deposit without a word
   const { hiveGenesis } = mainnet.contract
@@ -241,7 +239,7 @@ test('wrong nodes and addresses are found before anything is read', async () => 
   // Nodes which have deleted the old events don't say so
   const pruned = change('eth_getLogs', () => [])
   // Longer than 30 days, otherwise it starts at block 0 and that means not read yet
-  eth.finalized = 300_000
+  base.finalized = 300_000
   burn(299_900)
   const start = async (node: Handler, symbol = 'HIVE') => {
     const { service, seen } = await follow(node, node, good)
@@ -253,7 +251,7 @@ test('wrong nodes and addresses are found before anything is read', async () => 
     return warnings().at(-1)!
   }
   const isOther =
-    /^.* 0xc27F\w+ is not the contract of wHIVE on the chain 11155111$/
+    /^.* 0xc27F\w+ is not the contract of wHIVE on the chain 84532$/
   assert.match(await start(otherChain), isOther)
   assert.match(await start(good, 'HBD'), /0xc27F\w+ is not .* of wHBD/)
   const empty = change('eth_call', () => '0x')
@@ -274,18 +272,18 @@ test('a proposal is compared with the last one about the same subject', async ()
     unpause: text('7061757365'),
   }
   ;[...new Set(Object.values(subjects))].forEach(
-    (subject, i) => (eth.views[`lastProposal:${subject}`] = i + 1)
+    (subject, i) => (base.views[`lastProposal:${subject}`] = i + 1)
   )
   for (const [method, subject] of Object.entries(subjects)) {
     const last = await service.getLastProposal(method, 'alice')
-    assert.equal(last, eth.views[`lastProposal:${subject}`] * 1000)
+    assert.equal(last, base.views[`lastProposal:${subject}`] * 1000)
   }
 })
 
 test('all the burns are read once, however many there are', async () => {
   // More than the nodes return at once in some blocks, and in one block alone
-  eth.maxLogs = 20
-  eth.maxRange = 300
+  base.maxLogs = 20
+  base.maxRange = 300
   const flood: Record<number, number> = {
     9700: 15,
     9701: 15,
@@ -299,16 +297,16 @@ test('all the burns are read once, however many there are', async () => {
   burn(9706)
   burn(9999)
   const { service, seen } = await follow(good, good, good)
-  eth.ranges = []
+  base.ranges = []
   await service.poll()
-  const expected = eth.burns.map(({ username }) => username)
+  const expected = base.burns.map(({ username }) => username)
   assert.deepEqual(seen.toSorted(), expected.toSorted())
   assert.ok(service.lastPolledAt > 0)
   // At least 40 per node, because these ones don't allow more than 300 blocks
-  assert.ok(eth.ranges.length / 3 < 120, `${eth.ranges.length / 3} requests`)
+  assert.ok(base.ranges.length / 3 < 120, `${base.ranges.length / 3} requests`)
   // A new block, which is after everything we know
   burn(10_032)
-  eth.finalized += 32
+  base.finalized += 32
   await service.poll()
   assert.deepEqual(seen.slice(expected.length), ['in 10032'])
 })
@@ -338,7 +336,7 @@ test('an error in the middle neither skips nor repeats a burn', async () => {
 
 test('a start reads 30 days and says where it begins', async (t) => {
   const info = t.mock.method(logger, 'info', () => {})
-  eth.finalized = 300_000
+  base.finalized = 300_000
   // A day has at most 7200 blocks
   const start = 300_000 - 30 * 7200
   burn(start)
@@ -362,7 +360,7 @@ test('an outage costs few requests, names the nodes and skips no burn', async ()
     return good(method, params)
   }
   const { service, seen } = await follow(node, node, node)
-  config.eth.sepolia.nodes.forEach((url, i, nodes) => {
+  config.base.sepolia.nodes.forEach((url, i, nodes) => {
     nodes[i] = `${url}/secret-key`
   })
   await service.poll()
@@ -371,7 +369,7 @@ test('an outage costs few requests, names the nodes and skips no burn', async ()
   requests = 0
   burn(10_001)
   burn(12_000)
-  eth.finalized += 3000
+  base.finalized += 3000
   for (let i = 0; i < 10; i++) await service.poll()
   // The three values of the contract, in every poll. The third node is not always asked
   // until the end, because two errors decide
@@ -382,8 +380,8 @@ test('an outage costs few requests, names the nodes and skips no burn', async ()
 
   // Only the events
   down = false
-  const real = eth.handler
-  eth.handler = (method, params) => {
+  const real = base.handler
+  base.handler = (method, params) => {
     if (/Logs|Receipts/.test(method)) throw new Error('quota used up')
     return real(method, params)
   }
@@ -392,7 +390,7 @@ test('an outage costs few requests, names the nodes and skips no burn', async ()
   // The four other calls, and up to 12 ranges down to one block with its receipts
   assert.ok(requests / 3 <= 10 * (4 + 12 + 1), `${requests / 3} requests`)
   assert.deepEqual(seen, [])
-  eth.handler = real
+  base.handler = real
   await service.poll()
   assert.deepEqual(seen, ['in 10001', 'in 12000'])
 })
@@ -401,12 +399,12 @@ test('blocks which are not finalized anymore are reported', async () => {
   const { service, seen } = await follow(good, good, good)
   burn(9990)
   // 35 minutes old
-  eth.finalizedTime -= 20 * 60
+  base.finalizedTime -= 20 * 60
   await service.poll()
   assert.deepEqual(warnings(), [])
   assert.ok(service.lastPolledAt > 0)
   // Also right after a start, when we never saw a newer one
-  eth.finalizedTime -= 10 * 60
+  base.finalizedTime -= 10 * 60
   const late = await follow(good, good, good)
   await late.service.poll()
   assert.equal(late.service.lastPolledAt, 0)
@@ -417,14 +415,14 @@ test('blocks which are not finalized anymore are reported', async () => {
 })
 
 test('a pause is known before the first burn is handed over', async () => {
-  eth.views.paused = true
+  base.views.paused = true
   burn(9900)
   const { service } = await follow(good, good, good)
   const states: unknown[] = []
   service.onUnwrap(() => void states.push(service.paused))
   await service.poll()
   assert.deepEqual(states, [true])
-  eth.views.paused = false
+  base.views.paused = false
   await service.poll()
   assert.equal(service.paused, false)
   assert.match(warnings()[0], /wHIVE is paused now/)
@@ -439,7 +437,7 @@ test('a pause in the middle of a long read is noticed after the range', async (t
     calls += method === 'eth_call' ? 1 : 0
     if (method === 'eth_getLogs' && Number(params[0].fromBlock) === 5001) {
       now += 61_000
-      eth.views.paused = true
+      base.views.paused = true
     }
     return good(method, params)
   }
@@ -464,7 +462,7 @@ test('an operator whose key does not count is told once', async () => {
   await service.poll()
   assert.deepEqual(warnings(), [])
   // The address of another operator is not ours, and neither is an old one
-  eth.signers = [
+  base.signers = [
     ['op1', addressOf('old')],
     ['op2', addressOf('op1')],
     ['op3', addressOf('op3')],
@@ -477,10 +475,10 @@ test('an operator whose key does not count is told once', async () => {
 
 test('a contract which does not fit the operators is told once', async () => {
   const { service } = await follow(good, good, good)
-  const all = eth.signers
+  const all = base.signers
   const poll = async (signers: typeof all, threshold = 2) => {
-    eth.signers = signers
-    eth.views.multisigThreshold = threshold
+    base.signers = signers
+    base.views.multisigThreshold = threshold
     warning.mock.resetCalls()
     await service.poll()
     return warnings()
@@ -508,7 +506,7 @@ test('the claims are read together with the burns', async () => {
     }
     return good(method, params)
   }
-  eth.claims = [{ block: 9000, trxId: 'abc', opInTrx: 1 }]
+  base.claims = [{ block: 9000, trxId: 'abc', opInTrx: 1 }]
   const { service } = await follow(node, node, node)
   const poll = service.poll()
   let answer: boolean | undefined

@@ -6,8 +6,8 @@ import {
   addProposal,
   addressOf,
   addWrap,
-  ethKeyOf,
-  EthMock,
+  baseKeyOf,
+  BaseMock,
   highS,
   HiveMock,
   keyOf,
@@ -21,10 +21,10 @@ import {
 
 const names = Array.from({ length: 8 }, (_, i) => `op${i + 1}`)
 const hive = new HiveMock(names, 3, ['alice'])
-const eth = new EthMock()
-eth.signers = names.map((name) => [name, addressOf(name)])
+const base = new BaseMock()
+base.signers = names.map((name) => [name, addressOf(name)])
 speedUp(20)
-await startMocks(hive, eth)
+await startMocks(hive, base)
 
 const { p2pNetwork } = await import('@/network/P2PNetwork')
 const { startListening } = await import('@/network/startListening')
@@ -33,7 +33,7 @@ const { operators, startOperators } = await import('@/network/Operators')
 const { peers } = await import('@/network/Peers')
 const { addedChainServices } = await import('@/blockchain')
 await startOperators()
-addedChainServices.ETHHIVE.start()
+addedChainServices.BASEHIVE.start()
 
 /** Messages sent to the peer */
 const sent: any[] = []
@@ -80,7 +80,7 @@ test('only signatures the contract accepts are stored and served', async () => {
   ]
   const expected = []
   for (const [i, form] of forms.entries()) {
-    const signature = ethKeyOf(names[i]).sign(msgHash)
+    const signature = baseKeyOf(names[i]).sign(msgHash)
     expected.push(signature.serialized)
     receive('WRAP_SIGNATURES', {
       msgHash,
@@ -127,7 +127,7 @@ test('signatures of unknown operators cost no CPU', async () => {
   const { key, digest } = (await addPayout(txHash('f4'), 'alice')).payout!
   const { msgHash } = await addWrap('f4')
   const hiveSignature = keyOf('evil').sign(digest).customToString()
-  const ethSignature = ethKeyOf('evil').sign(msgHash).serialized
+  const baseSignature = baseKeyOf('evil').sign(msgHash).serialized
   const start = process.cpuUsage()
   for (let i = 0; i < 20; i++) {
     const unknown = Array.from({ length: 20 }, (_, j) => `evil${j}`)
@@ -139,7 +139,7 @@ test('signatures of unknown operators cost no CPU', async () => {
     receive('WRAP_SIGNATURES', {
       msgHash,
       operators: unknown,
-      signatures: unknown.map(() => ethSignature),
+      signatures: unknown.map(() => baseSignature),
     })
   }
   await wait(500)
@@ -173,7 +173,7 @@ test('nothing is kept for unknown items', async () => {
 })
 
 test('one signature per operator and only of current signers', async (t) => {
-  const recover = t.mock.method(addedChainServices.ETHHIVE, 'recoverSignature')
+  const recover = t.mock.method(addedChainServices.BASEHIVE, 'recoverSignature')
   const wrap = await addWrap('f39')
   const { msgHash, signatures } = wrap
   const flood = Array.from({ length: 20 }, () => {
@@ -197,7 +197,7 @@ test('one signature per operator and only of current signers', async (t) => {
     receive('WRAP_SIGNATURES', {
       msgHash,
       operators: [name],
-      signatures: [ethKeyOf(name).sign(msgHash).serialized],
+      signatures: [baseKeyOf(name).sign(msgHash).serialized],
     })
   }
   // op3 is the last one
@@ -206,7 +206,7 @@ test('one signature per operator and only of current signers', async (t) => {
   // Checks are slow, so only the first one of op1
   assert.equal(recover.mock.callCount(), 4)
   // op2 is removed from the contract
-  eth.signers = eth.signers.filter(([name]) => name !== 'op2')
+  base.signers = base.signers.filter(([name]) => name !== 'op2')
   await until('the prune', () => signatures.size === 2, 8000)
   assert.deepEqual(signatures.operators, ['op1', 'op3'])
 })
@@ -218,7 +218,7 @@ test('a request is answered only when there are signatures', async () => {
   sent.length = 0
   await receive('REQUEST_WRAP_SIGNATURES', { msgHash })
   assert.deepEqual(answers(), [])
-  const { serialized } = ethKeyOf('op1').sign(msgHash)
+  const { serialized } = baseKeyOf('op1').sign(msgHash)
   await wrap.addSignature('op1', serialized)
   await receive('REQUEST_WRAP_SIGNATURES', { msgHash })
   assert.deepEqual(
@@ -232,8 +232,8 @@ test('verifying a signature never waits for the RPC', async () => {
   // Much later, so nothing remembers a recent reply
   const now = Date.now
   Date.now = () => now() + 3_600_000
-  eth.handler = () => new Promise(() => {})
-  const { serialized } = ethKeyOf('op1').sign(wrap.msgHash)
+  base.handler = () => new Promise(() => {})
+  const { serialized } = baseKeyOf('op1').sign(wrap.msgHash)
   const result = await Promise.race([
     wrap.addSignature('op1', serialized),
     wait(500),
@@ -254,7 +254,7 @@ test('two operators with the same key block neither payouts nor treasury changes
     assert.equal(payout.addSignature(name, signature), 'ignored')
   }
   await until('the payout', () =>
-    hive.payouts.some(([, , memo]) => memo === `ETH:${id}:0`)
+    hive.payouts.some(([, , memo]) => memo === `BASE:${id}:0`)
   )
   // Newer than the other removal, and the loop has seen that it is executed
   travel(60_000)

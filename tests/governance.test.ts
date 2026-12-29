@@ -7,8 +7,8 @@ import {
   addressOf,
   authority,
   badGateway,
-  ethKeyOf,
-  EthMock,
+  baseKeyOf,
+  BaseMock,
   HiveMock,
   keyOf,
   noCredits,
@@ -29,16 +29,16 @@ speedUp(50)
 const names = ['op1', 'op2', 'op3', 'op4', 'op5']
 const users = ['newop', 'eve', 'third', 'alice']
 const hive = new HiveMock(names, 3, users)
-const eth = new EthMock()
+const base = new BaseMock()
 const allSigners = names.map((name): [string, string] => [
   name,
   addressOf(name),
 ])
-eth.signers = allSigners
-eth.views.multisigThreshold = 3
+base.signers = allSigners
+base.views.multisigThreshold = 3
 config.network.operators.updateInterval = 1_000
 // We are op1
-await startMocks(hive, eth, 'op1')
+await startMocks(hive, base, 'op1')
 
 const { operators, startOperators } = await import('@/network/Operators')
 const { HiveService } = await import('@/blockchain/hive/HiveService')
@@ -108,7 +108,7 @@ const sign = (key: string, ...others: string[]) =>
       const { trx, msgHash } = get(key)
       const signature = trx
         ? keyOf(name).sign(trx.digest().digest).customToString()
-        : ethKeyOf(name).sign(msgHash).serialized
+        : baseKeyOf(name).sign(msgHash).serialized
       return get(key).addSignature(name, signature)
     })
   )
@@ -141,12 +141,12 @@ const rounds = async () => {
 }
 
 const realHive = hive.handler
-const realEth = eth.handler
+const realBase = base.handler
 afterEach(async () => {
   hive.handler = realHive
-  eth.handler = realEth
-  eth.signers = allSigners
-  eth.views = { multisigThreshold: 3, paused: false }
+  base.handler = realBase
+  base.signers = allSigners
+  base.views = { multisigThreshold: 3, paused: false }
   treasury().active = authority(
     3,
     Object.fromEntries(names.map((name) => [name, 1]))
@@ -194,7 +194,7 @@ test('a node which accepts but never shares a broadcast is left', async () => {
 })
 
 test('only the memo of our own operator makes us sign', async () => {
-  const pause = start('op2', 'ETHHIVE', 'pause:null')
+  const pause = start('op2', 'BASEHIVE', 'pause:null')
   const change = start('op2', 'HIVE', 'add-signer:eve')
   vote(change, 'op3', 'op4')
   await until(
@@ -423,7 +423,7 @@ test('a wrong memo of our operator is told, and is nothing', async () => {
     ...['', '0', '1', '01', '100', 'abc', '-1', '2.5', '2e0', ' 0x2'].map(
       (threshold) => `HIVE:start:update-threshold:${threshold}:0`
     ),
-    'ETHHIVE:start:update-threshold:1:0',
+    'BASEHIVE:start:update-threshold:1:0',
     'HIVE:start:add-signer:' + 'x'.repeat(17) + ':0',
     'HIVE:start:add-signer:Eve:0',
     'HIVE:start:add-signer:eve',
@@ -432,9 +432,9 @@ test('a wrong memo of our operator is told, and is nothing', async () => {
     'HIVE:start:add_signer:eve:0',
     'HIVE:vote:add-signer:eve:x',
     'HIVE:vote:add-signer:eve:5',
-    'ETH:start:pause:null:0',
-    'ETHHIVE:start:pause::0',
-    'ETHHIVE:start:pause:op1:0',
+    'BASE:start:pause:null:0',
+    'BASEHIVE:start:pause::0',
+    'BASEHIVE:start:pause:op1:0',
   ]
   for (const memo of memos) send('op1', memo)
   await until(
@@ -444,21 +444,21 @@ test('a wrong memo of our operator is told, and is nothing', async () => {
   assert.equal(governance.proposals.size, 0)
   // Others see it in their own log
   send('op2', memos[0])
-  const last = start('op2', 'ETHHIVE', 'pause:null')
+  const last = start('op2', 'BASEHIVE', 'pause:null')
   await until('the last one', () => get(last))
   assert.equal(logged('does nothing').length, memos.length)
 })
 
 test('only somebody who can vote makes a proposal, whenever they became a signer', async () => {
-  const other = start('eve', 'ETHHIVE', 'pause:null')
+  const other = start('eve', 'BASEHIVE', 'pause:null')
   const change = start('eve', 'HIVE', 'remove-signer:op2')
-  const pause = start('op2', 'ETHHIVE', 'pause:null')
+  const pause = start('op2', 'BASEHIVE', 'pause:null')
   await until('the pause', () => status(pause))
   await rounds()
   assert.deepEqual([status(other), status(change)], ['', ''])
   // Now she is one there, and nobody told us before the memo
-  eth.signers = [...allSigners, ['eve', addressOf('eve')]]
-  await (addedChainServices.ETHHIVE as any).readState()
+  base.signers = [...allSigners, ['eve', addressOf('eve')]]
+  await (addedChainServices.BASEHIVE as any).readState()
   await until('hers', () => status(other))
   assert.deepEqual(get(other).voters, ['eve'])
   assert.equal(status(change), '')
@@ -471,7 +471,7 @@ test('memos of other people cost no request', async () => {
       ? new Promise(() => {})
       : realHive(method, params)
   const other = start('eve', 'HIVE', 'remove-signer:op2')
-  const pause = start('op2', 'ETHHIVE', 'pause:null')
+  const pause = start('op2', 'BASEHIVE', 'pause:null')
   await until('the pause', () => status(pause), 3_000)
   assert.equal(status(other), '')
 })
@@ -479,16 +479,16 @@ test('memos of other people cost no request', async () => {
 test('a pause is signed at once, whatever else is slow or fails', async () => {
   // A round of the loop never ends, because the nodes of both chains are silent
   const silent = new Promise(() => {})
-  eth.handler = () => silent
+  base.handler = () => silent
   hive.handler = (method, params) =>
     method.endsWith('get_accounts') ? silent : realHive(method, params)
   const others = [
     start('op1', 'HIVE', 'add-signer:eve'),
-    start('op1', 'ETHHIVE', 'add-signer:eve'),
-    start('op2', 'ETHHIVE', 'unpause:null'),
+    start('op1', 'BASEHIVE', 'add-signer:eve'),
+    start('op2', 'BASEHIVE', 'unpause:null'),
   ]
   await until('the others', () => others.every(get))
-  const pause = start('op1', 'ETHHIVE', 'pause:null')
+  const pause = start('op1', 'BASEHIVE', 'pause:null')
   await until('the pause', () => isSigned(pause))
   assert.equal(status(pause), 'ready, anyone can send it to the contract')
   assert.ok(!others.some(isSigned))
@@ -519,7 +519,7 @@ test('an old answer which comes late neither signs a change nor hides its end', 
   for (const name of ['op3', 'op4']) send(name, 'HIVE', 'add-signer:eve')
   await quiet.process(change)
   assert.equal(change.status, 'has 0 of 3 signatures')
-  const pause = send('op1', 'ETHHIVE', 'pause:null', true)
+  const pause = send('op1', 'BASEHIVE', 'pause:null', true)
   await until('the pause', () => pause.signatures.has('op1'))
   let answer = () => {}
   const held = new Promise<void>((resolve) => (answer = resolve))
@@ -533,7 +533,7 @@ test('an old answer which comes late neither signs a change nor hides its end', 
       return old
     }
   hive.handler = hold(realHive)
-  eth.handler = hold(realEth)
+  base.handler = hold(realBase)
   // Our own vote reads the old treasury, and the loop the old contract
   send('op1', 'HIVE', 'add-signer:eve')
   const late = quiet.process(pause)
@@ -543,10 +543,10 @@ test('an old answer which comes late neither signs a change nor hides its end', 
     () => count('condenser_api.get_accounts') >= 3 && count('eth_call') >= 3
   )
   hive.handler = realHive
-  eth.handler = realEth
+  base.handler = realBase
   const time = new Date(Date.now()).toISOString().slice(0, -5)
   treasury().last_account_update = time
-  eth.views[`lastProposal:${ethers.encodeBytes32String('pause')}`] =
+  base.views[`lastProposal:${ethers.encodeBytes32String('pause')}`] =
     pause.start.createdAt / 1000
   const other = send('op2', 'HIVE', 'remove-signer:op5', true)
   await Promise.all([quiet.process(other), quiet.process(pause)])
@@ -595,23 +595,23 @@ test('a vote counts also if the nodes agree about the start only after it', () =
   // A vote for a block in the future could wait there for longer than a day
   const blockNum = Math.floor(Date.now() / 3000) - 5
   const timestamp = blockNum * 3000
-  const vote = `governance:ETHHIVE:vote:pause:null:${blockNum + 1}`
+  const vote = `governance:BASEHIVE:vote:pause:null:${blockNum + 1}`
   quiet.addTransfer({ from: 'op2', memo: vote, blockNum, timestamp })
-  const start = 'governance:ETHHIVE:start:pause:null:0'
+  const start = 'governance:BASEHIVE:start:pause:null:0'
   quiet.addTransfer({
     from: 'op3',
     memo: start,
     blockNum: blockNum + 1,
     timestamp,
   })
-  const pause = quiet.proposals.get(`ETHHIVE:pause:null:${blockNum + 1}`)
+  const pause = quiet.proposals.get(`BASEHIVE:pause:null:${blockNum + 1}`)
   assert.deepEqual([...pause.memos.keys()], ['op3'])
 })
 
 test('a stranger with the same start in the same block does not stop a pause', async () => {
   const { send } = createQuiet()
-  send('eve', 'ETHHIVE', 'pause:null', true)
-  const pause = send('op1', 'ETHHIVE', 'pause:null', true)
+  send('eve', 'BASEHIVE', 'pause:null', true)
+  const pause = send('op1', 'BASEHIVE', 'pause:null', true)
   await until('ours', () => pause.signatures.has('op1'))
   assert.deepEqual(pause.voters, ['op1'])
 })
@@ -625,7 +625,7 @@ test('nobody can keep the nodes busy with many memos, except for our own', () =>
     const blockNum = timestamp / 3000
     quiet.addTransfer({ from, memo: `governance:${memo}`, blockNum, timestamp })
   }
-  const start = 'ETHHBD:start:update-threshold:4:0'
+  const start = 'BASEHBD:start:update-threshold:4:0'
   const countOf = (name: string) =>
     [...quiet.proposals.values()].filter(({ memos }) => memos.has(name)).length
   for (let i = 0; i < 101; i++) {
@@ -634,7 +634,7 @@ test('nobody can keep the nodes busy with many memos, except for our own', () =>
     // op2 votes for the starts of others and starts some too
     send('eve', start, time + 3000)
     const block = (time + 3000) / 3000
-    send('op2', `ETHHBD:vote:update-threshold:4:${block}`, time + 6000)
+    send('op2', `BASEHBD:vote:update-threshold:4:${block}`, time + 6000)
     if (i % 2) send('op2', start, time + 9000)
   }
   assert.deepEqual(['op1', 'eve', 'op2'].map(countOf), [101, 100, 100])
@@ -652,19 +652,18 @@ test('nobody can keep the nodes busy with many memos, except for our own', () =>
 
 test('only a signature which counts is shared', async () => {
   const { quiet, send } = createQuiet()
-  const removal = send('op1', 'ETHHIVE', 'remove-signer:op1', true)
+  const removal = send('op1', 'BASEHIVE', 'remove-signer:op1', true)
   await quiet.process(removal)
   assert.equal(removal.status, 'has 0 of 3 signatures')
   assert.ok(!sent.some(({ type }) => type === 'GOVERNANCE'))
 })
 
 test('an ended proposal costs no more requests', async (t) => {
-  eth.views[`lastProposal:${ethers.encodeBytes32String('pause')}`] = Math.floor(
-    Date.now() / 1000
-  )
-  const { ETHHIVE } = addedChainServices
-  const { mock: ask } = t.mock.method(ETHHIVE, 'getLastProposal')
-  const pause = start('op2', 'ETHHIVE', 'pause:null')
+  base.views[`lastProposal:${ethers.encodeBytes32String('pause')}`] =
+    Math.floor(Date.now() / 1000)
+  const { BASEHIVE } = addedChainServices
+  const { mock: ask } = t.mock.method(BASEHIVE, 'getLastProposal')
+  const pause = start('op2', 'BASEHIVE', 'pause:null')
   await until('its end', () => get(pause)?.hasEnded)
   const before = ask.callCount()
   assert.ok(before > 0)
@@ -673,40 +672,40 @@ test('an ended proposal costs no more requests', async (t) => {
 })
 
 test('a pause is also signed during a pause', async () => {
-  eth.views.paused = true
-  await (addedChainServices.ETHHIVE as any).readState()
-  const pause = start('op1', 'ETHHIVE', 'pause:null')
+  base.views.paused = true
+  await (addedChainServices.BASEHIVE as any).readState()
+  const pause = start('op1', 'BASEHIVE', 'pause:null')
   await until('ours', () => isSigned(pause))
 })
 
 test('the signatures for a contract are the ones which it accepts', async () => {
-  eth.signers = [
+  base.signers = [
     ...allSigners.slice(0, 2),
     ['op3', addressOf('other-op3')],
     // Not an operator on Hive anymore
     ['op6', addressOf('op6')],
   ]
-  await (addedChainServices.ETHHIVE as any).readState()
-  const removal = start('op6', 'ETHHIVE', 'remove-signer:op6')
+  await (addedChainServices.BASEHIVE as any).readState()
+  const removal = start('op6', 'BASEHIVE', 'remove-signer:op6')
   vote(removal, 'op1')
   await until('ours', () => isSigned(removal))
   assert.deepEqual(get(removal).args, ['op6'])
   // The Hive key of op3 is not the signer in the contract, and op6 can't help himself
   assert.deepEqual(await sign(removal, 'op3', 'op6'), ['invalid', 'ignored'])
   const { msgHash } = get(removal)
-  const other = ethKeyOf('other-op3').sign(msgHash)
+  const other = baseKeyOf('other-op3').sign(msgHash)
   await get(removal).addSignature('op3', other.serialized)
   await sign(removal, 'op2')
   await until('it is ready', () => status(removal).startsWith('ready'))
   assert.deepEqual(get(removal).signatures.operators, ['op1', 'op3', 'op2'])
   // The contract doesn't count op2 anymore
-  eth.signers = eth.signers.filter(([name]) => name !== 'op2')
-  await (addedChainServices.ETHHIVE as any).readState()
+  base.signers = base.signers.filter(([name]) => name !== 'op2')
+  await (addedChainServices.BASEHIVE as any).readState()
   await until('one less', () => status(removal) === 'has 2 of 3 signatures')
 })
 
 test('missing signatures are asked for again and again', async () => {
-  const pause = start('op2', 'ETHHIVE', 'pause:null')
+  const pause = start('op2', 'BASEHIVE', 'pause:null')
   const requests = () =>
     sent.filter(
       ({ type, data }) =>
@@ -747,7 +746,7 @@ test('the signature of a removed operator is dropped on Hive too', async () => {
 
 test('a new key in a contract shows the old one, and waits for slow nodes', async () => {
   // Most Hive nodes still show the old key, which the contract has
-  const same = start('op1', 'ETHHIVE', 'add-signer:op3')
+  const same = start('op1', 'BASEHIVE', 'add-signer:op3')
   await until('it waits', () =>
     status(same)?.includes('already the one of op3')
   )
@@ -766,7 +765,7 @@ test('a new key in a contract shows the old one, and waits for slow nodes', asyn
     'add-signer:third',
     'add-signer:nobody-here',
     'remove-signer:eve',
-  ].map((change) => start('op1', 'ETHHIVE', change))
+  ].map((change) => start('op1', 'BASEHIVE', change))
   await until('all', () => keys.every(status))
   assert.deepEqual(keys.map(status), [
     'the key of eve is already the one of op2',
@@ -776,20 +775,20 @@ test('a new key in a contract shows the old one, and waits for slow nodes', asyn
   ])
   assert.ok(!keys.some(isSigned))
   // Not known yet
-  const added = start('op1', 'ETHHIVE', 'add-signer:newop')
+  const added = start('op1', 'BASEHIVE', 'add-signer:newop')
   await until('a new one', () => isSigned(added))
   assert.equal(get(added).replaces, undefined)
 })
 
 test('a proposal for an old contract is not signed for the new one', async () => {
-  const old = start('op1', 'ETHHBD', 'pause:null', MINUTE)
+  const old = start('op1', 'BASEHBD', 'pause:null', MINUTE)
   const block = Number(old.split(':').at(-1))
   await until('it is read', () => get(old))
-  Object.assign(addedChainServices.ETHHBD, { genesis: block + 1 })
+  Object.assign(addedChainServices.BASEHBD, { genesis: block + 1 })
   restart()
   // The operators of the new contract can vote for the old proposal
   vote(old, 'op1')
-  const first = start('op1', 'ETHHBD', 'pause:null', 0)
+  const first = start('op1', 'BASEHBD', 'pause:null', 0)
   await until('the first pause of the new one', () => isSigned(first))
   assert.deepEqual([...governance.proposals.keys()], [first])
 })
@@ -808,7 +807,7 @@ test('a contract proposal ends when it or a newer one is executed', async () => 
   }
   for (const [change, view] of Object.entries(views)) {
     const open = (agoMs: number, what = change) =>
-      start('op1', 'ETHHIVE', what, agoMs)
+      start('op1', 'BASEHIVE', what, agoMs)
     const older = open(6 * MINUTE)
     const executed = open(5 * MINUTE)
     const others = Object.keys(views)
@@ -818,7 +817,7 @@ test('a contract proposal ends when it or a newer one is executed', async () => 
     await until('all', () =>
       [older, executed, newer, ...others].every(isSigned)
     )
-    eth.views[view] = get(executed).start.createdAt / 1000
+    base.views[view] = get(executed).start.createdAt / 1000
     const check = async () => {
       await until('the end', () => status(executed) === 'executed')
       await until('of both', () => status(older)?.includes('newer one'))
@@ -829,7 +828,7 @@ test('a contract proposal ends when it or a newer one is executed', async () => 
     restart()
     await check()
     assert.ok(!isSigned(older) && !isSigned(executed))
-    eth.views[view] = 0
+    base.views[view] = 0
     travel(DAY + 60 * MINUTE)
     governance.proposals.clear()
   }

@@ -16,7 +16,7 @@ const CHAINS = ['HIVE', ...Object.keys(addedChainServices)].join('|')
 /**
  * The number is the block of the start transfer, or 0 in the start itself, e.g.
  * governance:HIVE:start:add-signer:mahdiyari:0
- * governance:ETHHIVE:vote:add-signer:mahdiyari:50000000
+ * governance:BASEHIVE:vote:add-signer:mahdiyari:50000000
  * With threshold 1 every operator could do everything alone, so it is from 2 to 99
  */
 const MEMO = new RegExp(

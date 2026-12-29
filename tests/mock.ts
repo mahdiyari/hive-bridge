@@ -3,15 +3,15 @@ import { createHash } from 'node:crypto'
 import { AddressInfo } from 'node:net'
 import { ethers } from 'ethers'
 import { PrivateKey, Signature, Transaction } from 'hive-tx'
-import { wrappedHive } from '@/blockchain/ethereum/contract'
+import { wrappedHive } from '@/blockchain/base/contract'
 import { config } from '@/core/config'
 import { ChainSymbolKey, ProposalKey } from '@/types/governance.types'
 import { TransferBody } from '@/types/hive.types'
 
-/** Local stand-ins for Hive and Ethereum RPC nodes - tests never reach the internet */
+/** Local stand-ins for Hive and Base RPC nodes - tests never reach the internet */
 
 // The config has none until the new contracts are deployed
-Object.assign(config.eth.sepolia.contract, {
+Object.assign(config.base.sepolia.contract, {
   hive: '0xc27F641264023eEBfE100F43A6BDA1B5546d8cd2',
   hiveGenesis: 1,
   hbd: '0x88A8BFef536594416dE82A75e6E9be7c27dF39d8',
@@ -27,9 +27,11 @@ export const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 export const keyOf = (name: string) => PrivateKey.fromSeed(`key-${name}`)
 export const publicKeyOf = (name: string) =>
   keyOf(name).createPublic().toString()
-/** The same key on Ethereum */
-export const ethKeyOf = (name: string) => new ethers.SigningKey(keyOf(name).key)
-export const addressOf = (name: string) => ethers.computeAddress(ethKeyOf(name))
+/** The same key on Base */
+export const baseKeyOf = (name: string) =>
+  new ethers.SigningKey(keyOf(name).key)
+export const addressOf = (name: string) =>
+  ethers.computeAddress(baseKeyOf(name))
 
 /** Poll until the condition is true and return it, or fail */
 export const until = async (what: string, check: () => any, ms = 10_000) => {
@@ -71,7 +73,7 @@ export const serve = (handler: Handler) =>
     })
   })
 
-// ---- Ethereum: block n has the timestamp genesisTime + 12n
+// ---- Base: block n has the timestamp genesisTime + 12n
 export const txHash = (n: string | number) => '0x' + sha(`tx-${n}`)
 const USER = '0x' + '11'.repeat(20)
 
@@ -94,7 +96,7 @@ interface Claim {
   contract?: string
 }
 
-export class EthMock {
+export class BaseMock {
   finalized = 10_000
   // Burns are an hour old, so there is room for many new blocks
   genesisTime = Math.floor(Date.now() / 1000) - 12 * 10_000 - 3600
@@ -170,7 +172,7 @@ export class EthMock {
   }
 
   private getDomain(verifyingContract: string) {
-    const { chainId, contract } = config.eth.sepolia
+    const { chainId, contract } = config.base.sepolia
     const token = verifyingContract === contract.hbd ? 'HBD' : 'HIVE'
     const name = `Wrapped ${token}`
     return ethers.TypedDataEncoder.hashDomain({
@@ -199,7 +201,7 @@ export class EthMock {
   log({ block, tx, index, amount, username, contract }: Burn) {
     const { data, topics } = encodeBurn(amount, username)
     return {
-      address: contract ?? config.eth.sepolia.contract.hive,
+      address: contract ?? config.base.sepolia.contract.hive,
       topics,
       data,
       blockNumber: ethers.toQuantity(block),
@@ -419,15 +421,19 @@ export class HiveMock {
  * Point the config to local nodes. Call before importing anything which reads the config.
  * @param me run as this operator
  */
-export const startMocks = async (hive: HiveMock, eth: EthMock, me?: string) => {
+export const startMocks = async (
+  hive: HiveMock,
+  base: BaseMock,
+  me?: string
+) => {
   const hiveNodes = await Promise.all(
     [1, 2, 3].map(() => serve((m, p) => hive.handler(m, p)))
   )
-  const ethNodes = await Promise.all(
-    [1, 2, 3].map(() => serve((m, p) => eth.handler(m, p)))
+  const baseNodes = await Promise.all(
+    [1, 2, 3].map(() => serve((m, p) => base.handler(m, p)))
   )
   config.hive.nodes = hiveNodes
-  config.eth.sepolia.nodes = ethNodes
+  config.base.sepolia.nodes = baseNodes
   config.hive.operator.username = me
   config.hive.operator.activeKey = me && keyOf(me).toString()
   config.general.knownPeers = []
@@ -447,7 +453,7 @@ export const addPayout = async (id: string, to: string) => {
   const { pendingUnwraps } = await import('@/core/Unwraps')
   for (const node of (hiveService as any).nodes) node.knownUntil = Date.now()
   hiveService.knownUntil = Date.now()
-  const burn = new Burn(addedChainServices.ETHHIVE, {
+  const burn = new Burn(addedChainServices.BASEHIVE, {
     blockTime: Date.now() / 1000 - 3600,
     trx: id,
     logIndex: 0,
@@ -466,8 +472,8 @@ export const addWrap = async (trxId: string, timestamp = Date.now()) => {
   const { Wrap } = await import('@/core/Wrap')
   const { pendingWraps } = await import('@/core/Wraps')
   const { addedChainServices } = await import('@/blockchain')
-  const { ETHHIVE } = addedChainServices
-  await ETHHIVE.hasMinted(trxId, 0)
+  const { BASEHIVE } = addedChainServices
+  await BASEHIVE.hasMinted(trxId, 0)
   const address = '0x' + 'ab'.repeat(20)
   // The time of a block is in whole seconds
   const seconds = Math.floor(timestamp / 1000)
@@ -477,7 +483,7 @@ export const addWrap = async (trxId: string, timestamp = Date.now()) => {
     from: 'alice',
     timestamp: seconds * 1000,
   }
-  const wrap = new Wrap(ETHHIVE, address, 10_000, deposit as TransferBody)
+  const wrap = new Wrap(BASEHIVE, address, 10_000, deposit as TransferBody)
   pendingWraps.addWrap(wrap)
   return wrap
 }

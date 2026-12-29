@@ -1,22 +1,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authority, EthMock, HiveMock, publicKeyOf, startMocks } from './mock'
+import { authority, BaseMock, HiveMock, publicKeyOf, startMocks } from './mock'
 
 /**
  * Operators must build identical transactions, also when they run different versions.
  * If one of these fails, then a release must be coordinated between all operators
  */
-await startMocks(new HiveMock(['op1'], 1), new EthMock())
+await startMocks(new HiveMock(['op1'], 1), new BaseMock())
 const { buildAccountUpdate, buildPayout } = await import('@/utils/hive.utils')
 const { addedChainServices } = await import('@/blockchain')
 
 test('the bytes of an unwrap are the same in every version', async () => {
-  const memo = 'ETH:0x' + 'ab'.repeat(32)
+  const memo = 'BASE:0xc27F641264023eEBfE100F43A6BDA1B5546d8cd2:12'
   const trx = await buildPayout(
     { to: 'alice', amount: '16.001 HIVE', memo },
     Date.parse('2026-12-20T10:00:17Z')
   )
-  assert.equal(trx.digest().txId, '591727b69d2cc161c0e0461c9275cc4bc843d616')
+  assert.equal(trx.digest().txId, 'b55c674dcab5c2326374ad7ac29234ae0a78b598')
 })
 
 test('the bytes of a signer change are the same in every version', async () => {
@@ -34,28 +34,28 @@ test('the bytes of a signer change are the same in every version', async () => {
 })
 
 test('the hashes are the same as in the contract', () => {
-  // The same ones are in test/WrappedHive.ts of hive-bridge-eth
-  const { ETHHIVE, ETHHBD } = addedChainServices
+  // The same ones are in test/WrappedHive.ts of hive-bridge-base
+  const { BASEHIVE, BASEHBD } = addedChainServices
   const address = '0x' + '11'.repeat(20)
   const trxId = 'ab'.repeat(20)
   assert.deepEqual(
     [
-      ETHHIVE.hashWrapMsg(address, 16001, trxId, 3, 7),
-      ETHHBD.hashWrapMsg(address, 16001, trxId, 3, 7),
-      ETHHBD.hashProposal('add-signer', 7000, [address, 'alice']),
-      ETHHBD.hashProposal('remove-signer', 7000, ['alice']),
-      ETHHBD.hashProposal('update-threshold', 7000, [3]),
-      ETHHBD.hashProposal('pause', 7000, []),
-      ETHHBD.hashProposal('unpause', 7000, []),
+      BASEHIVE.hashWrapMsg(address, 16001, trxId, 3, 7),
+      BASEHBD.hashWrapMsg(address, 16001, trxId, 3, 7),
+      BASEHBD.hashProposal('add-signer', 7000, [address, 'alice']),
+      BASEHBD.hashProposal('remove-signer', 7000, ['alice']),
+      BASEHBD.hashProposal('update-threshold', 7000, [3]),
+      BASEHBD.hashProposal('pause', 7000, []),
+      BASEHBD.hashProposal('unpause', 7000, []),
     ],
     [
-      '0x22a15349bd81cf12fdd8ec5c3db6f6438a2657ac5f71cdc8dc067ffff98230c0',
-      '0xb2f174fed3b7c108a8341ad741d5475b85d845a59b18b1108ae8f9461c2f8192',
-      '0xe81d77ea45339868e68d5b70527f278edbe706d68e987e7b44a02be4073621fc',
-      '0xb5108a52bd44fc43ae531507581543efe59a18e4194e06052910300204048cb3',
-      '0x81f651edb46b6df841db349c828ba1195c54f20062441155b37f654256fffce7',
-      '0x017326de3cd8d58d5e18b3d544e505de543261f53dfb69c28bea937b24515061',
-      '0xe90d0c50c77acb01309337aea9aeca912269e34881de925ef0d7dfbd414e0dbe',
+      '0xef3070a78ff20b09695ab9c84bf2c14e1df83d96f0879ea0071cc464f52cf6e4',
+      '0xf190a4143cac781f047a4a6123f690eff59da271e7e2347543ad4b61a0c2417e',
+      '0x969efae1b472971bda0cdc1ba2e9cbdf485b5aebf37a9d0c026feecb9fab4e29',
+      '0xe775a71f230653b2a2c4617250c6ba5ca3e99cffaea66e7628c092b7323d3752',
+      '0x11ed4088352ebe09952341287b408ab7f0bb7829f25b87eeb8387c9cfdeabc8d',
+      '0x210505ca9fac5c4d33ce8289822d0d91e2fbd07223bb1cfda9012a180d5ac667',
+      '0x28f2d2c2bd96c2611ff07b51dc6cc7f75f92d9d9dbcc0dc05721db4ad06be90e',
     ]
   )
 })

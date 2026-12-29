@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mock, test } from 'node:test'
 import { verifyHiveSignature } from '@/utils/signature.utils'
-import { EthMock, HiveMock, keyOf, publicKeyOf, startMocks } from './mock'
+import { BaseMock, HiveMock, keyOf, publicKeyOf, startMocks } from './mock'
 
-await startMocks(new HiveMock(['op1', 'op2'], 2), new EthMock(), 'op1')
+await startMocks(new HiveMock(['op1', 'op2'], 2), new BaseMock(), 'op1')
 
 const { p2pNetwork } = await import('@/network/P2PNetwork')
 const { peers } = await import('@/network/Peers')
@@ -40,12 +40,12 @@ const digestOf = ({ operator, timestamp }: any) =>
 
 test('an operator sends heartbeats only if it can sign and with the key which counts', async () => {
   const op1 = operators.get('op1')!
-  const { ETHHIVE, ETHHBD } = addedChainServices
+  const { BASEHIVE, BASEHBD } = addedChainServices
   // The others would count on us, but we don't know the burns of HBD yet
-  hiveService.knownUntil = ETHHIVE.lastPolledAt = Date.now()
+  hiveService.knownUntil = BASEHIVE.lastPolledAt = Date.now()
   beat()
   assert.deepEqual([other.sent, op1.status()], [[], 'WAITING'])
-  ETHHBD.lastPolledAt = Date.now()
+  BASEHBD.lastPolledAt = Date.now()
   beat()
   const [heartbeat] = other.sent
   const { signature } = heartbeat.data

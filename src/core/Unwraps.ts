@@ -34,7 +34,7 @@ class Unwraps {
   }
 
   public addBurn(burn: Burn) {
-    // We don't know if these are paid. We see some, because the first read of Ethereum is
+    // We don't know if these are paid. We see some, because the first read of Base is
     // measured in blocks and goes back some days more
     if (burn.time < hiveService.payoutsSince) {
       return

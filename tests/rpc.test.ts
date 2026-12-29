@@ -5,7 +5,7 @@ import { inspect } from 'node:util'
 import { config } from '@/core/config'
 import {
   badGateway,
-  EthMock,
+  BaseMock,
   HiveMock,
   keyOf,
   noCredits,
@@ -15,7 +15,7 @@ import {
 } from './mock'
 
 const hive = new HiveMock(['op1', 'op2'], 2, ['alice'])
-await startMocks(hive, new EthMock())
+await startMocks(hive, new BaseMock())
 
 const { HiveService } = await import('@/blockchain/hive/HiveService')
 const { broadcast, buildPayout, getAccount, NoCreditsError } = await import(
@@ -28,7 +28,7 @@ const honestHive = () => serve((m, p) => hive.handler(m, p))
 
 test('two colluding Hive nodes cannot forge a deposit or an account', async () => {
   const fake = new HiveMock(['mallory'], 1)
-  fake.transfer('mallory', '9000000.000 HIVE', 'ETH:0x' + '11'.repeat(20))
+  fake.transfer('mallory', '9000000.000 HIVE', 'BASE:0x' + '11'.repeat(20))
   config.hive.nodes = await Promise.all([
     ...[1, 2].map(() => serve((m, p) => fake.handler(m, p))),
     ...[1, 2, 3, 4, 5].map(honestHive),

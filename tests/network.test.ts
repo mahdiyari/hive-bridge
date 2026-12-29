@@ -11,7 +11,7 @@ import { ClientOptions, WebSocket, WebSocketServer } from 'ws'
 import { config } from '@/core/config'
 import {
   addPayout,
-  EthMock,
+  BaseMock,
   HiveMock,
   keyOf,
   startMocks,
@@ -22,7 +22,7 @@ import {
 
 const PORT = 24680
 const KNOWN = '198.51.100.7'
-await startMocks(new HiveMock(['op1', 'op2'], 2), new EthMock())
+await startMocks(new HiveMock(['op1', 'op2'], 2), new BaseMock())
 config.general.port = PORT
 config.general.host = '127.0.0.1'
 config.general.knownPeers = [`${KNOWN}:3018`]

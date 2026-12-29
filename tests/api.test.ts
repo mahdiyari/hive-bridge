@@ -4,14 +4,14 @@ import { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { ethers } from 'ethers'
 import express from 'express'
-import { wrappedHive } from '@/blockchain/ethereum/contract'
+import { wrappedHive } from '@/blockchain/base/contract'
 import {
   addPayout,
   addProposal,
   addressOf,
   addWrap,
-  ethKeyOf,
-  EthMock,
+  baseKeyOf,
+  BaseMock,
   HiveMock,
   keyOf,
   startMocks,
@@ -23,9 +23,9 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 // Hive needs one signature and the contracts two
 const hive = new HiveMock(['op1', 'op2'], 1, ['alice'])
-const eth = new EthMock()
-eth.signers = [['op1', addressOf('op1')]]
-await startMocks(hive, eth)
+const base = new BaseMock()
+base.signers = [['op1', addressOf('op1')]]
+await startMocks(hive, base)
 const { API } = await import('@/network/API')
 const { operators, startOperators } = await import('@/network/Operators')
 const { addedChainServices } = await import('@/blockchain')
@@ -53,23 +53,23 @@ test('healthy only when wraps and payouts can work', async (t) => {
   const pollAll = async () => {
     for (const service of services) await (service as any).poll()
   }
-  const onlyOp1 = eth.signers
-  t.after(() => (eth.signers = onlyOp1))
-  eth.signers = ['op1', 'op2'].map((name) => [name, addressOf(name)])
+  const onlyOp1 = base.signers
+  t.after(() => (base.signers = onlyOp1))
+  base.signers = ['op1', 'op2'].map((name) => [name, addressOf(name)])
   const { nodes, poll } = hiveService as any
   const [op1, op2] = operators.values()
   op1.lastHeartbeat = op2.lastHeartbeat = Date.now()
   await Promise.all(nodes.map((node: any) => poll.call(hiveService, node)))
   // A threshold which can't be read is not 1
-  const real = eth.handler
+  const real = base.handler
   const { selector } = wrappedHive.getFunction('multisigThreshold')!
-  eth.handler = (method, params) => {
+  base.handler = (method, params) => {
     if (params[0]?.data?.startsWith(selector)) throw new Error('rate limit')
     return real(method, params)
   }
   await pollAll()
   assert.equal(await health(), 'UNKNOWN')
-  eth.handler = real
+  base.handler = real
   await pollAll()
   assert.equal(await health(), 'HEALTHY')
 
@@ -86,23 +86,23 @@ test('healthy only when wraps and payouts can work', async (t) => {
   op1.lastHeartbeat = op2.lastHeartbeat = Date.now()
 
   // Connected to us, but the contracts know another key or somebody else
-  const { signers } = eth
+  const { signers } = base
   for (const other of ['op1', 'op2']) {
-    eth.signers = [signers[0], [other, addressOf('old')]]
+    base.signers = [signers[0], [other, addressOf('old')]]
     await pollAll()
     assert.equal(await health(), 'UNKNOWN')
   }
-  eth.signers = signers
+  base.signers = signers
   await pollAll()
   assert.equal(await health(), 'HEALTHY')
 
-  addedChainServices.ETHHBD.paused = true
+  addedChainServices.BASEHBD.paused = true
   assert.equal(await health(), 'UNKNOWN')
-  addedChainServices.ETHHBD.paused = false
+  addedChainServices.BASEHBD.paused = false
 
-  addedChainServices.ETHHBD.lastPolledAt -= 6 * MINUTE
+  addedChainServices.BASEHBD.lastPolledAt -= 6 * MINUTE
   assert.equal(await health(), 'UNKNOWN')
-  addedChainServices.ETHHBD.lastPolledAt += 6 * MINUTE
+  addedChainServices.BASEHBD.lastPolledAt += 6 * MINUTE
   hiveService.knownUntil -= 6 * MINUTE
   assert.equal(await health(), 'UNKNOWN')
   hiveService.knownUntil += 6 * MINUTE
@@ -195,7 +195,7 @@ test('the lists of wraps have pages, the newest first', async () => {
 
 test('a wrap has everything to claim it', async () => {
   const wrap = await addWrap('newest')
-  const signature = ethKeyOf('op1').sign(wrap.msgHash).serialized
+  const signature = baseKeyOf('op1').sign(wrap.msgHash).serialized
   await wrap.addSignature('op1', signature)
   const [{ data, signatures, expiration }] = await get(
     '/pending-hive-wraps/alice'
@@ -203,14 +203,14 @@ test('a wrap has everything to claim it', async () => {
   assert.equal(expiration, 'in 30 days')
   assert.deepEqual(signatures, [signature])
   assert.deepEqual(data, {
-    chainName: 'ETH',
+    chainName: 'BASE',
     symbol: 'HIVE',
     address: ethers.getAddress('0x' + 'ab'.repeat(20)),
     amount: 10_000,
     trxId: 'newest',
     opInTrx: 0,
     deadline: wrap.timestamp / 1000 + 30 * 86_400,
-    contract: addedChainServices.ETHHIVE.contractAddress,
+    contract: addedChainServices.BASEHIVE.contractAddress,
     username: 'alice',
   })
 })
@@ -254,14 +254,14 @@ test('the fields which others read are still there', async () => {
 })
 
 test('a proposal has the threshold of its chain and plain signatures', async () => {
-  const pause = await addProposal('ETHHIVE', 'pause:null', ['op1'])
-  await (addedChainServices.ETHHIVE as any).readState()
+  const pause = await addProposal('BASEHIVE', 'pause:null', ['op1'])
+  await (addedChainServices.BASEHIVE as any).readState()
   // The contracts need as many for a higher one as it asks for
-  await addProposal('ETHHIVE', 'update-threshold:3', ['op1'])
+  await addProposal('BASEHIVE', 'update-threshold:3', ['op1'])
   await addProposal('HIVE', 'add-signer:alice', ['op1', 'alice'])
   // Nobody who can vote
-  await addProposal('ETHHIVE', 'unpause:null', ['alice'])
-  const signature = ethKeyOf('op1').sign(pause.msgHash).serialized
+  await addProposal('BASEHIVE', 'unpause:null', ['alice'])
+  const signature = baseKeyOf('op1').sign(pause.msgHash).serialized
   await pause.addSignature('op1', signature)
   const { governance } = await import('@/governance/Governance')
   await (governance as any).process(pause)
@@ -278,7 +278,7 @@ test('a proposal has the threshold of its chain and plain signatures', async () 
     [
       // One operator is enough for a pause
       [
-        'ETHHIVE',
+        'BASEHIVE',
         1,
         1,
         ['op1'],
@@ -286,7 +286,7 @@ test('a proposal has the threshold of its chain and plain signatures', async () 
         { op1: signature },
         'ready, anyone can send it to the contract',
       ],
-      ['ETHHIVE', 3, 1, ['op1'], [3], {}, 'has 0 of 3 signatures'],
+      ['BASEHIVE', 3, 1, ['op1'], [3], {}, 'has 0 of 3 signatures'],
       // The treasury of this test needs only one
       ['HIVE', 1, 1, ['op1'], [], {}, 'has 0 of 1 signatures'],
     ]
@@ -308,7 +308,7 @@ test('a burn has everything to pay it by hand, and why it is not paid', async ()
     txId: burn.payout!.txId,
     to: 'alice',
     amount: '1.000 HIVE',
-    memo: `ETH:${id}:0`,
+    memo: `BASE:${id}:0`,
     burn_time: burn.time,
     status: 'has 0 of 1 signatures',
     operators: [],
@@ -333,5 +333,5 @@ test('a burn has everything to pay it by hand, and why it is not paid', async ()
   hiveService.knownUntil = Date.now()
   await (pendingUnwraps as any).process(burn)
   const [second] = await read()
-  assert.deepEqual([second.id, second.memo], [`${id}:0/1`, `ETH:${id}:0`])
+  assert.deepEqual([second.id, second.memo], [`${id}:0/1`, `BASE:${id}:0`])
 })

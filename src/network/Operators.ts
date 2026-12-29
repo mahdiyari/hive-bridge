@@ -3,7 +3,7 @@ import { config } from '@/core/config'
 import { Account, getAccounts, getTreasury } from '@/utils/hive.utils'
 import { sleep } from '@/utils/time.utils'
 
-const { testing } = config.eth
+const { testing } = config.base
 const operatorTimeout = config.network.operators.timeout
 /** Infinity until it is known, like the ones of the contracts */
 export let hiveMultisigThreshold = Infinity

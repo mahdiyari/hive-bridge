@@ -13,7 +13,7 @@ export const checkSettings = () => {
     logger.warning('No ACTIVE_KEY in .env, so this node only watches')
   }
   checkNodes('HIVE_NODES', config.hive.nodes)
-  checkNodes('ETH_NODES', config.eth.network.nodes)
+  checkNodes('BASE_NODES', config.base.network.nodes)
 }
 
 const checkOperator = (activeKey: string, username?: string) => {
@@ -31,7 +31,7 @@ const checkOperator = (activeKey: string, username?: string) => {
 const checkNodes = (name: string, nodes: string[]) => {
   if (nodes.length < 3) {
     const problem = `${name} has less than 3 nodes, so a bad one can lie or stop us`
-    if (!config.eth.testing) throw new Error(problem)
+    if (!config.base.testing) throw new Error(problem)
     logger.warning(problem)
   }
 }

@@ -39,7 +39,7 @@ const addDeposit = async (chain: ChainService, transfer: TransferBody) => {
   if (amount < config.general.minimumWrapAmount * 1000) {
     return ignore('lower than minimum')
   }
-  // Memo must start with chain name e.g. 'ETH:0x123...'
+  // Memo must start with chain name e.g. 'BASE:0x123...'
   const [chainName, address = ''] = memo.split(':').map((part) => part.trim())
   if (chainName.toLowerCase() !== chain.name.toLowerCase()) {
     return ignore('memo without a chain name')

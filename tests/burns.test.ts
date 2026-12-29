@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   badGateway,
-  EthMock,
+  BaseMock,
   HiveMock,
   speedUp,
   startMocks,
@@ -15,8 +15,8 @@ import {
 const crashes = watchRejections()
 speedUp(50)
 const hive = new HiveMock(['op1', 'op2'], 2, ['alice', 'victim'])
-const eth = new EthMock()
-await startMocks(hive, eth)
+const base = new BaseMock()
+await startMocks(hive, base)
 
 const DAY = 24 * 3_600_000
 const { hiveService } = await import('@/blockchain/hive/HiveService')
@@ -26,8 +26,8 @@ const { Burn } = await import('@/core/Unwrap')
 const { pendingUnwraps } = await import('@/core/Unwraps')
 
 const burn = (n: number, username: string | null, amount = 5000n) => {
-  const block = eth.finalized - 50 + n
-  eth.burns.push({ block, tx: txHash(n), index: n, amount, username })
+  const block = base.finalized - 50 + n
+  base.burns.push({ block, tx: txHash(n), index: n, amount, username })
 }
 const recipients = () =>
   [...pendingUnwraps.burns.values()]
@@ -56,13 +56,13 @@ test('bad burns and RPC errors neither stop polling nor lose other burns', async
         : badGateway
     return real(method, params)
   }
-  addChainService(hiveService, addedChainServices.ETHHIVE)
+  addChainService(hiveService, addedChainServices.BASEHIVE)
   hiveService.start()
   await until('both valid burns', () => recipients().length === 2, 20_000)
   assert.deepEqual(recipients(), ['alice', 'victim'])
 
   // Polling goes on
-  eth.finalized += 32
+  base.finalized += 32
   burn(40, 'alice')
   await until('a later burn', () => recipients().length === 3)
   await wait(200)
@@ -71,7 +71,7 @@ test('bad burns and RPC errors neither stop polling nor lose other burns', async
 
 test('a burn from before the known payouts is not in the list', () => {
   const add = (days: number) => {
-    const burn = new Burn(addedChainServices.ETHHIVE, {
+    const burn = new Burn(addedChainServices.BASEHIVE, {
       blockTime: Math.floor((Date.now() - days * DAY) / 1000),
       trx: txHash(days),
       logIndex: 0,

@@ -5,7 +5,7 @@ import { logger } from '@/utils/logger'
 import {
   authority,
   badGateway,
-  EthMock,
+  BaseMock,
   HiveMock,
   publicKeyOf,
   startMocks,
@@ -18,8 +18,8 @@ const names = Object.keys(ALL)
 
 config.network.operators.updateInterval = 20
 const hive = new HiveMock(names, 2)
-await startMocks(hive, new EthMock())
-config.eth.testing = false
+await startMocks(hive, new BaseMock())
+config.base.testing = false
 const { bridge4 } = hive.accounts
 const reset = () => {
   const safe = authority(2, ALL)

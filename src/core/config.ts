@@ -30,7 +30,7 @@ const getNodes = (name: string) => {
 export const majority = (nodes: string[]) => Math.floor(nodes.length / 2) + 1
 
 const hiveNodes = getNodes('HIVE_NODES')
-const ethNodes = getNodes('ETH_NODES')
+const baseNodes = getNodes('BASE_NODES')
 
 export const config = {
   general: {
@@ -71,11 +71,11 @@ export const config = {
       expirationMs: 86_300_000,
     },
   },
-  eth: {
+  base: {
     testing: true,
     // What the nodes must be able to do is in .env.example
     sepolia: {
-      chainId: 11155111,
+      chainId: 84532,
       contract: {
         // The node doesn't start until all of it is set. To replace a contract, follow the
         // steps in the README, because with only a new address a deposit can be claimed on
@@ -85,16 +85,16 @@ export const config = {
         hbd: '0x0000',
         hbdGenesis: Infinity,
       },
-      // The one of pocket sometimes refuses requests or old blocks, but the other free ones
-      // refuse much more or allow only 100 blocks
-      nodes: ethNodes ?? [
-        'https://sepolia.gateway.tenderly.co',
-        'https://eth-sepolia-testnet.api.pocket.network',
-        'https://rpc.sepolia.ethpandaops.io',
+      nodes: baseNodes ?? [
+        'https://sepolia.base.org',
+        'https://base-sepolia-rpc.publicnode.com',
+        'https://base-sepolia-testnet.api.pocket.network',
+        'https://84532.rpc.thirdweb.com',
+        'https://base-sepolia.rpc.sentio.xyz',
       ],
     },
     mainnet: {
-      chainId: 1,
+      chainId: 8453,
       contract: {
         hive: '0x0000',
         hiveGenesis: Infinity,
@@ -102,11 +102,12 @@ export const config = {
         hbdGenesis: Infinity,
       },
       // Dead nodes agree with nobody, so they make the majority weaker
-      nodes: ethNodes ?? [
-        'https://mainnet.gateway.tenderly.co',
-        'https://eth.api.pocket.network',
-        'https://public-eth.nownodes.io',
-        'https://rpc.mevblocker.io/fast',
+      nodes: baseNodes ?? [
+        'https://mainnet.base.org',
+        'https://base-rpc.publicnode.com',
+        'https://base.api.pocket.network',
+        'https://base.drpc.org',
+        'https://base.public.blockpi.network/v1/rpc/public',
       ],
     },
     /** The one we use */
