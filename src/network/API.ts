@@ -47,14 +47,14 @@ const sendWraps = (
   const wraps = [...pendingWraps.wraps.values()]
     .filter(({ data }) => matches(data))
     // The two contracts are read separately, so they are not in order
-    .sort((a, b) => a.timestamp - b.timestamp)
+    .sort((a, b) => a.deposit.timestamp - b.deposit.timestamp)
   res.json(
     paginate(req, res, wraps).map((wrap) => ({
       msgHash: wrap.msgHash,
       data: wrap.data,
       operators: wrap.signatures.operators,
       signatures: wrap.signatures.list,
-      timestamp: wrap.timestamp,
+      timestamp: wrap.deposit.timestamp,
       expiration: timeUntil(wrap.expiresAt),
     }))
   )
@@ -91,7 +91,7 @@ const getHealth = () => {
     ({ byHand, time }) => byHand || Date.now() - time < MAX_AGE
   )
   const mintsInTime = [...pendingWraps.wraps.values()].every(
-    ({ timestamp }) => Date.now() - timestamp < MAX_AGE
+    ({ deposit }) => Date.now() - deposit.timestamp < MAX_AGE
   )
   return {
     bridge_health:

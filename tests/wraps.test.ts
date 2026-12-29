@@ -110,7 +110,7 @@ test('a deposit is signed with its exact content, and only our signature is shar
   const item = deposit('16.002 HIVE', 300_000)
   // The fourth transfer of its transaction
   item.op_in_trx = 3
-  const { data, timestamp, msgHash, signatures } = await signed(item)
+  const { data, deposit: transfer, msgHash, signatures } = await signed(item)
   // The same for all the operators
   const deadline = Date.parse(item.timestamp + 'Z') / 1000 + 30 * 86_400
   assert.deepEqual(data, {
@@ -126,7 +126,7 @@ test('a deposit is signed with its exact content, and only our signature is shar
     contract: BASEHIVE.contractAddress,
     username: 'alice',
   })
-  assert.equal(timestamp, Date.parse(item.timestamp + 'Z'))
+  assert.equal(transfer.timestamp, Date.parse(item.timestamp + 'Z'))
   assert.equal(
     msgHash,
     BASEHIVE.hashWrapMsg(ADDRESS, 15_953, item.trx_id, 3, deadline)

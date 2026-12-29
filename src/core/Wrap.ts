@@ -17,8 +17,6 @@ export class Wrap implements Rest {
   readonly data
   /** The operators sign this */
   readonly msgHash: string
-  /** Time of the deposit in ms */
-  readonly timestamp: number
   /** We offer it until this time in ms */
   readonly expiresAt: number
   readonly signatures = new Signatures()
@@ -54,13 +52,12 @@ export class Wrap implements Rest {
       username: from,
     }
     this.msgHash = chain.hashWrapMsg(address, amount, trxId, opInTrx, deadline)
-    this.timestamp = timestamp
     this.expiresAt = deadline * 1000 - RESERVE
   }
 
   /** Otherwise it is useless to ask the contract about it */
   canBeFinal() {
-    return hiveService.knownUntil > this.timestamp + MIN_FINALITY
+    return hiveService.knownUntil > this.deposit.timestamp + MIN_FINALITY
   }
 
   /** By the time of Hive, because after a jump of our own clock all would be gone */
