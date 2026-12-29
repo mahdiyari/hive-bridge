@@ -15,7 +15,7 @@ the same address on both chains, and then the old payouts look like the ones of 
 
 - Stolen keys, wrong mints or wrong payouts: [pause](#pausing-in-an-emergency) at once, then [replace the keys](#changing-the-operators-a-key-or-the-threshold)
 - Burns with `pay by hand`: [pay them](#paying-a-burn-by-hand), or after a long pause [let the nodes do it](#burns-older-than-8-days)
-- Deposits which are not minted: [send the mint yourself](#the-gas-key), or [pay them back](#paying-a-deposit-back-by-hand), but not before the deadline
+- Deposits which are not minted: [send the mint yourself](docs/public-bridge-explainer.md#sending-a-mint-yourself), or [pay them back](#paying-a-deposit-back-by-hand), but not before the deadline
 - `bridge_health` is not `HEALTHY`: [the reasons](#is-it-working)
 
 ## Pausing in an emergency
@@ -83,7 +83,7 @@ About 5 minutes later, `curl -k https://localhost:3018` must show your operator 
 
 - a time in `last_polls` is older than 5 minutes, and the log says why,
 - too few operators are `CONNECTED` with the key which the contracts know. A node which can't read one of the chains is not `CONNECTED` either,
-- a contract is `paused`, or
+- a contract is `paused`,
 - a burn waits for more than an hour, and its `status` in `/pending-hive-unwraps` says why, or
 - a deposit in `/pending-hive-wraps` is older than an hour. A mint needs a minute, but it leaves the list only when it is final, up to 45 minutes later. If it has enough signatures, then no node with a [gas key](#the-gas-key) could send it, and their logs say why. For some minutes after a start the list also has old deposits which the node didn't check yet.
 
@@ -98,7 +98,7 @@ When a deposit has enough signatures, a node with a gas key sends it to the cont
 - **Without ETH:** the log says once that no node accepts the transaction, or that it is not in a block yet. The nodes of the others go on, and this one too as soon as the address has ETH again.
 - **When gas is expensive:** the node pays at most 0.05 gwei, about 10 times the normal price. Above that the mints wait until it is cheaper.
 - **To stop using it:** remove the line from `.env` and start the node again, then send the rest of the ETH away. If the key was stolen, only this ETH is lost.
-- **If no node has a key:** nothing is lost. The deposits stay in `/pending-hive-wraps` for 30 days, and anyone can send them: open the contract on Basescan, then Contract, Write Contract, `wrap`. `recipient` is `address`, all the others have the names from `data`, and `signatures` is the whole list. The tokens always go to the `recipient`, whoever sends it.
+- **If no node has a key:** nothing is lost. The deposits stay in `/pending-hive-wraps` for 30 days, and anyone can [send the mints](docs/public-bridge-explainer.md#sending-a-mint-yourself).
 
 ### Resource credits of the treasury
 

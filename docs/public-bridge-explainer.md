@@ -50,7 +50,7 @@ flowchart LR
 
 **Fee:** the bridge keeps 0.3% of a deposit, rounded up to the next 0.001. A deposit of 10.000 HIVE gives 9.970 wHIVE. There is no fee in the other direction, only the gas of the burn.
 
-If no node sends the mint, anyone can do it with the signatures, see below. That is possible for 30 days after the transfer. The nodes stop showing the deposit an hour before the end. After that the contract refuses it, and the operators have to pay the whole deposit back by hand.
+If no node sends the mint, anyone can [do it](#sending-a-mint-yourself) for 30 days after the transfer. After that the contract refuses it, and the operators have to pay the whole deposit back by hand.
 
 ### B) Move from Base to Hive
 
@@ -82,4 +82,10 @@ The pending lists have pages with `limit` (100, at most 500), `offset` and `sort
 
 The fee of a deposit is `ceil(amount * wrap_fee_per_mille / 1000)`, with the amount in units of 0.001, so 10.001 HIVE are 10001 and the fee is 31. In the `data` of a deposit `fee` is already taken from `amount`.
 
-To mint a deposit yourself, call `wrap` with `address` as the recipient, then `amount`, `trxId`, `opInTrx` and `deadline` from its `data`, and its `signatures`. A deposit stays in the list until its mint is final. Ask `hasMinted` of the contract to know it at once. All times are in milliseconds, only `deadline` is in seconds. What a node doesn't know yet after a start is `null` or missing.
+All times are in milliseconds, only `deadline` is in seconds. What a node doesn't know yet after a start is `null` or missing.
+
+### Sending a mint yourself
+
+Find the deposit in `/pending-hive-wraps/<Hive username>` of a node. It stays there until its mint is final or an hour before the end of the 30 days. To know at once if it is minted, ask `hasMinted` of the contract.
+
+Open the `contract` on [Basescan](https://basescan.org), for the testnet on [sepolia.basescan.org](https://sepolia.basescan.org), then Contract, Write Contract, `wrap`. `recipient` is the `address`, the others have the same names in `data`, and `signatures` is the whole list. Any wallet with some ETH on Base can send it, and the tokens always go to the `recipient`.
