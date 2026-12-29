@@ -3,7 +3,7 @@ import http from 'node:http'
 import { AddressInfo } from 'node:net'
 import { afterEach, mock, test } from 'node:test'
 import { ethers } from 'ethers'
-import { wrappedHive } from '@/blockchain/base/contract'
+import { decodeBurn, splitBurns, wrappedHive } from '@/blockchain/base/contract'
 import { config } from '@/core/config'
 import {
   addressOf,
@@ -104,6 +104,13 @@ test('one bad node can neither stop, delay, hide nor invent anything', async () 
     'counting too many': change('burnCount', () => ethers.toBeHex(99, 32)),
     'counting nonsense': change('burnCount', () => '0x' + 'ff'.repeat(32)),
     'an empty list': change('getBurns', () => '0x'),
+    'a broken list': change('getBurns', () => '0x' + 'ff'.repeat(99)),
+    // Decoding it takes minutes
+    'a list which grows': change('getBurns', () => {
+      const words = [32, 2000, ...Array(2000).fill(64_000), 1, 1, 1, 128, 1e5]
+      const hex = words.map((n) => n.toString(16).padStart(64, '0')).join('')
+      return '0x' + hex + '00'.repeat(1e5)
+    }),
     inventing,
     'without a contract': change('eth_call', () => '0x'),
   }
@@ -137,44 +144,48 @@ test('only more than half of all the nodes can show us a burn', async () => {
   const { service, seen } = await follow(inventing, inventing, slow, slow, slow)
   await service.poll()
   assert.deepEqual(seen, ['real'])
-  for (const nodes of [
-    [good, good, down, down],
-    [inventing, good, down],
-  ]) {
-    const { service, seen } = await follow(...nodes)
-    await service.poll()
-    assert.deepEqual(seen, [])
-    assert.equal(service.lastPolledAt, 0)
-  }
+  const alone = await follow(inventing, good, down)
+  await alone.service.poll()
+  assert.deepEqual(alone.seen, [])
+  // Half of them are not enough for an answer
+  const half = await follow(good, good, down, down)
+  await half.service.poll()
+  assert.deepEqual([half.seen, half.service.lastPolledAt], [[], 0])
 })
 
-test('only final burns count, and the nodes do not need the same finalized block', async () => {
-  // Every node is at another block, and someone burns all the time
-  const states = [new BaseMock(), new BaseMock(), new BaseMock()]
-  for (const [i, state] of states.entries()) {
-    state.signers = base.signers
-    state.finalBurns = 10 * (i + 1)
-    state.finalizedTime = Math.floor(Date.now() / 1000) - 600 * (i + 1)
-  }
-  const { service, seen } = await follow(...states.map((s) => s.handler))
-  for (let round = 0; round < 5; round++) {
-    for (const state of states) {
-      state.burns = Array.from({ length: 100 }, (_, n) => ({
-        amount: 1n,
-        username: `user ${n}`,
-      }))
+test('only final burns count, and neither a slow node nor a lying one holds them up', async () => {
+  const burns = Array.from({ length: 700 }, (_, n) => ({
+    amount: 1n,
+    username: `user ${n}`,
+  }))
+  const [fast, middle, slow, liar] = [1, 2, 3, 4].map(createBase)
+  for (const node of [fast, middle, slow]) node.burns = burns
+  liar.burns = Array(1000).fill({ amount: 1n, username: 'thief' })
+  const honest = await follow(fast.handler, middle.handler, slow.handler)
+  const lying = await follow(fast.handler, liar.handler, slow.handler)
+  // Someone burns before every poll, so the nodes never agree about the last ones. The fast
+  // one can be more than a page ahead, at the start and later
+  for (const [inSlow, inMiddle, inFast] of [
+    [10, 20, 450],
+    [450, 455, 690],
+    [690, 691, 692],
+    [691, 692, 693],
+  ]) {
+    slow.finalBurns = inSlow
+    middle.finalBurns = inMiddle
+    fast.finalBurns = inFast
+    for (const [{ service, seen }, count] of [
+      [honest, inMiddle],
+      [lying, inSlow],
+    ] as const) {
+      service.lastPolledAt = 0
+      await service.poll()
+      // Every one once and in order
+      const expected = burns.slice(0, count).map(({ username }) => username)
+      assert.deepEqual(seen, expected)
+      assert.ok(service.lastPolledAt > 0)
     }
-    await service.poll()
-    // Two of three nodes have so many
-    assert.equal(seen.length, 20 + 7 * round)
-    for (const state of states) state.finalBurns += 7
   }
-  // Every one once and in order
-  assert.deepEqual(
-    seen,
-    seen.map((_, n) => `user ${n}`)
-  )
-  assert.ok(service.lastPolledAt > 0)
   assert.deepEqual(warnings(), [])
 })
 
@@ -237,7 +248,10 @@ test('without a majority we stop at once and say why', async () => {
   // The time limit of a call is at least 5 seconds
   assert.ok(Date.now() - start < 4000)
   assert.deepEqual(seen, [])
-  assert.match(warnings()[0], /(: missing trie node.*){2}no answer/)
+  assert.match(
+    warnings()[0],
+    /burns of wHIVE\. (127\.0\.0\.1:\d+: missing trie node.*){2}/
+  )
   const unsynced = change('eth_getBlockByNumber', () => null)
   await (await follow(unsynced, unsynced, good)).service.poll()
   assert.match(warnings()[1], /is it synced/)
@@ -311,12 +325,12 @@ test('all the burns are read once, however many there are', async () => {
     [0, 1],
     [0, 200],
     [200, 200],
-    [400, 50],
+    [400, 200],
   ])
   burn('new')
   await service.poll()
   assert.deepEqual(seen, names())
-  assert.deepEqual(base.pages.at(-1), [450, 1])
+  assert.deepEqual(base.pages.at(-1), [450, 200])
 })
 
 test('an error in the middle neither skips nor repeats a burn', async () => {
@@ -339,26 +353,6 @@ test('an error in the middle neither skips nor repeats a burn', async () => {
     seen,
     base.burns.map(({ username }) => username)
   )
-})
-
-test('a node which shows less burns than it counts can not make us skip some', async () => {
-  for (let i = 0; i < 300; i++) burn(`user ${i}`)
-  let limit = 10
-  const node = change('getBurns', (real) => {
-    const [burns] = wrappedHive.decodeFunctionResult('getBurns', real)
-    const less = [...burns].slice(0, limit)
-    return wrappedHive.encodeFunctionResult('getBurns', [less])
-  })
-  const { service, seen } = await follow(node, node, node)
-  await service.poll()
-  assert.equal(seen.length, 300)
-  // Not asked again without an end
-  limit = 0
-  burn('user 300')
-  burn('user 301')
-  await service.poll()
-  assert.match(warnings()[0], /count more burns than they show/)
-  assert.equal(seen.length, 300)
 })
 
 test('a start reads only the last 30 days and says where it begins', async (t) => {
@@ -533,7 +527,7 @@ test('we read what the compiled contract writes', () => {
   // second burn has bytes which are not valid UTF-8
   const page =
     '0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000100000000000000000000000000abababababababababababababababababababab000000000000000000000000000000000000000000000000000000006b3426de00000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000005616c696365000000000000000000000000000000000000000000000000000000000000000000000000000000abababababababababababababababababababab000000000000000000000000000000000000000000000000000000006b3426df00000000000000000000000000000000000000000000000000000000000003e900000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000003ff62630000000000000000000000000000000000000000000000000000000000'
-  const [burns] = wrappedHive.decodeFunctionResult('getBurns', page)
+  const burns = splitBurns(page, 200).map(decodeBurn)
   assert.deepEqual(
     burns.map(({ messenger, time, amount, username }: any) => [
       messenger,

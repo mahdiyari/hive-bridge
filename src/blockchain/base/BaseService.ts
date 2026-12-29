@@ -2,14 +2,14 @@ import { ethers } from 'ethers'
 import { ChainName, ChainService, UnwrapEvent } from '@/types/chain.types'
 import { PrivateKey, PublicKey } from 'hive-tx'
 import { logger, warnOnce } from '@/utils/logger'
-import { config } from '@/core/config'
+import { config, majority } from '@/core/config'
 import { checkThreshold, operators } from '@/network/Operators'
-import { askMajority, askReached, callNode } from '@/utils/rpc.utils'
+import { askAll, askMajority, askReached, callNode } from '@/utils/rpc.utils'
 import { ContractArgs, Method } from '@/types/governance.types'
 import { hiveService } from '@/blockchain/hive/HiveService'
 import { sleep } from '@/utils/time.utils'
 import type { Wrap } from '@/core/Wrap'
-import { wrappedHive } from './contract'
+import { decodeBurn, splitBurns, wrappedHive } from './contract'
 import { sendTransaction } from './sendTransaction'
 
 /** What we sign for every kind of proposal, as in the contract, and what it is about */
@@ -40,8 +40,8 @@ type Block = 'latest' | 'finalized'
  * Follows one contract on Base. Every question goes to all the nodes, and more than half
  * of them decide:
  * - The burns are read from the list in the contract as it is in the newest finalized
- *   block. The nodes don't finalize at the same time, so first they agree how many burns
- *   more than half of them have, and then on those burns
+ *   block. The nodes don't finalize at the same time, so some of them can't confirm the
+ *   newest burns yet. Those come with one of the next polls
  * - The first read starts 30 days ago. After that no burn is skipped, because an error
  *   leaves nextBurn where it is and the next poll goes on from there
  */
@@ -181,20 +181,10 @@ export class BaseService implements ChainService {
 
   /** Read all the new burns */
   private async readBurns() {
-    const count = await askReached(
-      this.nodes,
-      `the number of burns of w${this.symbol}`,
-      async (node, signal) => {
-        const count = await this.ask(node, 'burnCount', [], 'finalized', signal)
-        return ethers.getNumber(count === '0x' ? 0 : count)
-      }
-    )
-    this.nextBurn ??= await this.findStart(count)
-    while (this.nextBurn < count) {
-      const burns = await this.getBurns(
-        this.nextBurn,
-        Math.min(this.PAGE, count - this.nextBurn)
-      )
+    this.nextBurn ??= await this.findStart()
+    let burns
+    do {
+      burns = await this.getBurns(this.nextBurn, this.PAGE)
       for (const burn of burns) {
         this.handleBurn(this.nextBurn, burn)
         this.nextBurn++
@@ -203,32 +193,57 @@ export class BaseService implements ChainService {
       if (Date.now() - this.stateReadAt > this.MAX_STATE_AGE) {
         await this.readState()
       }
-    }
+    } while (burns.length === this.PAGE)
   }
 
   /** Go back from the newest burn until one is older than the payouts which we know */
-  private async findStart(count: number) {
-    let start = count
+  private async findStart() {
+    let start = await askReached(
+      this.nodes,
+      `the number of burns of w${this.symbol}`,
+      async (node, signal) => {
+        const count = await this.ask(node, 'burnCount', [], 'finalized', signal)
+        return ethers.getNumber(count === '0x' ? 0 : count)
+      }
+    )
     let time = Infinity
     while (start > 0 && time >= hiveService.payoutsSince) {
       start = Math.max(0, start - this.PAGE)
       const [burn] = await this.getBurns(start, 1)
-      time = Number(burn.time) * 1000
+      // Without a majority it is a new one, or it doesn't exist
+      time = burn ? Number(burn.time) * 1000 : Infinity
     }
     logger.info(`Reading the burns of w${this.symbol} from number ${start} on`)
     return start
   }
 
+  /**
+   * The burns from this one on, until the first which not more than half of all the nodes
+   * show at its position. So a node can neither invent one nor hold up the others
+   */
   private async getBurns(from: number, limit: number) {
-    const args = [from, limit]
-    const burns: ethers.Result[] = await this.read(
-      'getBurns',
-      args,
-      'finalized'
+    const pages = await askAll(
+      this.nodes,
+      `the burns of w${this.symbol}`,
+      async (node, signal) => {
+        const args = [from, limit]
+        return splitBurns(
+          await this.ask(node, 'getBurns', args, 'finalized', signal),
+          limit
+        )
+      }
     )
-    // One address can have several servers, and one of them can be behind
-    if (!burns?.length) {
-      throw new Error('the nodes count more burns than they show')
+    const burns: ethers.Result[] = []
+    while (burns.length < limit) {
+      const shown = pages.map((page) => page[burns.length])
+      const agreed = shown.find(
+        (burn) =>
+          burn && shown.filter((b) => b === burn).length >= majority(this.nodes)
+      )
+      if (!agreed) {
+        break
+      }
+      burns.push(decodeBurn(agreed))
     }
     return burns
   }

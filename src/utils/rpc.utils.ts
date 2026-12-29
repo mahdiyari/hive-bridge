@@ -109,38 +109,55 @@ export const askMajority = <T>(
 const MAX_LEAD = 2_000
 
 /**
+ * Ask all the nodes and return the answers of more than half of them or more, which can be
+ * wrong and different - throws if less of them answer. Only for what askMajority() can't do
+ */
+export const askAll = async <T>(
+  nodes: string[],
+  question: string,
+  ask: (node: string, signal: AbortSignal) => Promise<T>
+) => {
+  const needed = majority(nodes)
+  const answers: T[] = []
+  const said: Map<string, string> = new Map()
+  const stop = new AbortController()
+  const end = Promise.withResolvers<void>()
+  const all = nodes.map(async (node) => {
+    try {
+      answers.push(await ask(node, stop.signal))
+      if (answers.length === needed) {
+        setTimeout(end.resolve, MAX_LEAD)
+      }
+    } catch (e) {
+      said.set(nodeName(node), (e as Error).message)
+      // Too few are left
+      if (said.size > nodes.length - needed) {
+        end.resolve()
+      }
+    }
+  })
+  await Promise.race([Promise.all(all), end.promise])
+  stop.abort()
+  if (answers.length < needed) {
+    throw new Error(
+      `More than half of the nodes must answer to ${question}. ${toList(said)}`
+    )
+  }
+  return answers
+}
+
+/**
  * Ask all the nodes for a number which only grows, like the nonce of an address. Some are
  * always behind the others, so they seldom agree on one. Returns the highest which more than
- * half of all the nodes have reached - throws if less of them answer
+ * half of all the nodes have reached
  */
 export const askReached = async (
   nodes: string[],
   question: string,
   ask: (node: string, signal: AbortSignal) => Promise<number>
 ) => {
-  const needed = majority(nodes)
-  const numbers: number[] = []
-  const said: Map<string, string> = new Map()
-  const stop = new AbortController()
-  const lead = Promise.withResolvers<void>()
-  const all = nodes.map(async (node) => {
-    try {
-      numbers.push(await ask(node, stop.signal))
-      if (numbers.length === needed) {
-        setTimeout(lead.resolve, MAX_LEAD)
-      }
-    } catch (e) {
-      said.set(nodeName(node), (e as Error).message)
-    }
-  })
-  await Promise.race([Promise.all(all), lead.promise])
-  stop.abort()
-  if (numbers.length < needed) {
-    throw new Error(
-      `More than half of the nodes must answer to ${question}. ${toList(said)}`
-    )
-  }
-  return numbers.sort((a, b) => b - a)[needed - 1]
+  const numbers = await askAll(nodes, question, ask)
+  return numbers.sort((a, b) => b - a)[majority(nodes) - 1]
 }
 
 const toList = (said: Map<string, string>) =>
