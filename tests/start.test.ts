@@ -7,10 +7,10 @@ import {
   addressOf,
   badGateway,
   BaseMock,
+  burnId,
   HiveMock,
   speedUp,
   startMocks,
-  txHash,
   until,
   wait,
 } from './mock'
@@ -39,8 +39,7 @@ const get = (path: string) =>
 test('a node which starts misses nothing from before the start', async () => {
   hive.transfer('alice', '10.000 HIVE', 'BASE:0x' + 'ab'.repeat(20))
   hive.transfer('op1', '0.001 HIVE', 'governance:BASEHIVE:start:pause:null:0')
-  const burn = { tx: txHash(1), index: 0, amount: 5000n, username: 'alice' }
-  base.burns.push({ block: base.finalized, ...burn })
+  base.burns.push({ amount: 5000n, username: 'alice' })
   // The operators are not known at first
   const real = hive.handler
   let isDown = true
@@ -59,7 +58,7 @@ test('a node which starts misses nothing from before the start', async () => {
   assert.equal((await get('/')).multisig_threshold, null)
   // The payouts and deposits wait, because on mainnet an unsafe treasury must stop them
   await wait(300)
-  assert.deepEqual(base.ranges, [])
+  assert.deepEqual(base.pages, [])
   isDown = false
   await start
   // The settings are checked before anything else
@@ -72,7 +71,7 @@ test('a node which starts misses nothing from before the start', async () => {
     async () => (await signed('/pending-hive-wraps'))?.length
   )
   await until('the vote', async () => (await signed('/proposals'))?.op1)
-  const memo = `BASE:${burn.tx}:0`
+  const memo = `BASE:${burnId(0)}`
   await until('the payout', () => hive.payouts.length > 0)
   assert.deepEqual(hive.payouts, [['alice', '5.000 HIVE', memo]])
   await until(

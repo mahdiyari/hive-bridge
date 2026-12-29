@@ -11,7 +11,7 @@ import {
   NoCreditsError,
 } from '@/utils/hive.utils'
 import { isNewReason, toReason } from '@/utils/reason.utils'
-import { sleep } from '@/utils/time.utils'
+import { restLonger, sleep } from '@/utils/time.utils'
 import { governance } from '@/governance/Governance'
 import { Burn, getAttempt, Payout, WAITS_FOR_TURN } from './Unwrap'
 
@@ -22,8 +22,6 @@ const ACTIVE_KEY = config.hive.operator.activeKey
 class Unwraps {
   private readonly INTERVAL = 2_000
   private readonly MAX_ROUND = 10_000
-  private readonly MIN_DELAY = 10_000
-  private readonly MAX_DELAY = 600_000
   /** Older ones can be paid already in a way which we don't recognize */
   private readonly burnsSince = Date.now() - config.general.burnCutoff
   /** By their id */
@@ -34,12 +32,12 @@ class Unwraps {
   }
 
   public addBurn(burn: Burn) {
-    // We don't know if these are paid. We see some, because the first read of Base is
-    // measured in blocks and goes back some days more
+    // We don't know if these are paid. We see some, because the first page can begin with
+    // older ones
     if (burn.time < hiveService.payoutsSince) {
       return
     }
-    // The same event can come again after an error
+    // Otherwise a burn which comes again would lose its payout
     if (!this.burns.has(burn.id)) {
       this.burns.set(burn.id, burn)
     }
@@ -102,9 +100,7 @@ class Unwraps {
         return false
       }
     }
-    const { MIN_DELAY, MAX_DELAY } = this
-    burn.delay = Math.min(Math.max(burn.delay * 2, MIN_DELAY), MAX_DELAY)
-    burn.restsUntil = performance.now() + burn.delay
+    restLonger(burn)
     return true
   }
 

@@ -1,6 +1,20 @@
 export const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+/** Something which is tried again and again */
+export interface Rest {
+  /** Not before this. By performance.now(), because the clock can jump */
+  restsUntil: number
+  /** The last rest, the next one is longer */
+  delay: number
+}
+
+/** From 10 seconds to 10 minutes, so many old items don't hold up the new ones */
+export const restLonger = (item: Rest) => {
+  item.delay = Math.min(Math.max(item.delay * 2, 10_000), 600_000)
+  item.restsUntil = performance.now() + item.delay
+}
+
 const UNITS = [
   ['day', 86_400],
   ['hour', 3600],

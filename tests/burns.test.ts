@@ -6,7 +6,6 @@ import {
   HiveMock,
   speedUp,
   startMocks,
-  txHash,
   until,
   wait,
   watchRejections,
@@ -25,10 +24,8 @@ const { addChainService } = await import('@/core/addChainService')
 const { Burn } = await import('@/core/Unwrap')
 const { pendingUnwraps } = await import('@/core/Unwraps')
 
-const burn = (n: number, username: string | null, amount = 5000n) => {
-  const block = base.finalized - 50 + n
-  base.burns.push({ block, tx: txHash(n), index: n, amount, username })
-}
+const burn = (username: string | null) =>
+  base.burns.push({ amount: 5000n, username })
 const recipients = () =>
   [...pendingUnwraps.burns.values()]
     .filter(({ payout }) => payout)
@@ -36,12 +33,12 @@ const recipients = () =>
     .sort()
 
 test('bad burns and RPC errors neither stop polling nor lose other burns', async () => {
-  burn(1, null)
-  burn(2, 'x'.repeat(512))
-  burn(3, 'nobody-here')
-  burn(4, '@alice')
-  burn(5, 'victim')
-  burn(6, 'Alice')
+  burn(null)
+  burn('x'.repeat(512))
+  burn('nobody-here')
+  burn('@alice')
+  burn('victim')
+  burn('Alice')
   // The first calls of each kind fail in every node
   const real = hive.handler
   const failures: Record<string, number> = {
@@ -62,8 +59,7 @@ test('bad burns and RPC errors neither stop polling nor lose other burns', async
   assert.deepEqual(recipients(), ['alice', 'victim'])
 
   // Polling goes on
-  base.finalized += 32
-  burn(40, 'alice')
+  burn('alice')
   await until('a later burn', () => recipients().length === 3)
   await wait(200)
   assert.deepEqual(crashes, [])
@@ -73,8 +69,8 @@ test('a burn from before the known payouts is not in the list', () => {
   const add = (days: number) => {
     const burn = new Burn(addedChainServices.BASEHIVE, {
       blockTime: Math.floor((Date.now() - days * DAY) / 1000),
-      trx: txHash(days),
-      logIndex: 0,
+      index: days,
+      messenger: '0x',
       amount: 5000n,
       username: 'alice',
     })

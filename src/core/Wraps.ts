@@ -1,7 +1,8 @@
-import { sleep } from '@/utils/time.utils'
+import { restLonger, sleep } from '@/utils/time.utils'
 import { config } from '@/core/config'
 import { messageList } from '@/network/messageList'
 import { logger } from '@/utils/logger'
+import { isNewReason, toReason } from '@/utils/reason.utils'
 import { Wrap } from './Wrap'
 
 const USERNAME = config.hive.operator.username
@@ -12,43 +13,58 @@ class Wraps {
   private readonly INTERVAL = 2_000
   /** By msgHash */
   readonly wraps: Map<string, Wrap> = new Map()
-  /** The rest of this round. New ones go on top, because hundreds can wait for weeks */
-  private queue: Wrap[] = []
+  /** Why the last one failed. All of them fail if the RPC nodes do, and one line is enough */
+  private problem = ''
 
   constructor() {
     setTimeout(() => this.processAll(), this.INTERVAL)
   }
 
   private async processAll() {
-    this.queue = [...this.wraps.values()]
-    while (this.queue.length > 0) {
-      const wrap = this.queue.pop()!
-      await this.process(wrap).catch((e) => {
-        const { trxId, opInTrx } = wrap.data
-        logger.warning(`Deposit ${trxId}:${opInTrx} failed (will retry):`, e)
-      })
+    let wrap
+    while ((wrap = this.findNext())) {
+      await this.process(wrap)
+      // Signing is slow, and peers drop more than 100 messages per second
+      await sleep(50)
     }
     setTimeout(() => this.processAll(), this.INTERVAL)
   }
 
+  /**
+   * New ones have no rest yet and come first, the newest before the others. After a start
+   * hundreds can wait. The next is the one whose rest is over for the longest time
+   */
+  private findNext() {
+    let next: Wrap | undefined
+    let restsUntil = performance.now()
+    for (const wrap of this.wraps.values()) {
+      if (wrap.restsUntil <= restsUntil) {
+        next = wrap
+        restsUntil = wrap.restsUntil
+      }
+    }
+    return next
+  }
+
+  /** Do the next step and rest after it - never rejects */
   private async process(wrap: Wrap) {
+    try {
+      await this.advance(wrap)
+    } catch (e) {
+      const reason = toReason(e)
+      if (isNewReason(reason, this.problem)) {
+        const { trxId, opInTrx } = wrap.data
+        logger.warning(`Deposit ${trxId}:${opInTrx} failed (will retry):`, e)
+      }
+      this.problem = reason
+    }
+    restLonger(wrap)
+  }
+
+  private async advance(wrap: Wrap) {
     const { msgHash, chain, data, signatures } = wrap
-    // A new one is in the queue twice
-    if (!this.wraps.has(msgHash)) {
-      return
-    }
-    const { trxId, opInTrx } = data
-    if (await chain.hasMinted(trxId, opInTrx)) {
+    if (wrap.canBeFinal() && (await this.isOver(wrap))) {
       this.wraps.delete(msgHash)
-      return
-    }
-    if (wrap.isExpired()) {
-      this.wraps.delete(msgHash)
-      const amount = `${(data.amount / 1000).toFixed(3)} ${data.symbol}`
-      const end = new Date(data.deadline * 1000).toISOString()
-      logger.warning(
-        `Deposit ${trxId}:${opInTrx} of ${amount} from ${data.username} to ${data.address} ends at ${end}, and we saw no claim yet. Before you pay it back, check hasMinted after the end, see the README`
-      )
       return
     }
     const signers = await chain.getSigners()
@@ -61,15 +77,32 @@ class Wraps {
       !signatures.has(USERNAME!)
     ) {
       await this.sign(wrap, USERNAME!)
-      // Signing is slow and thousands can wait. It also fails in every round if our key
-      // is not the one in the contract
-      await sleep(50)
     }
     if (signatures.size < chain.multisigThreshold) {
       messageList.REQUEST_WRAP_SIGNATURES(msgHash)
-      // Peers drop more than 100 messages per second
-      await sleep(50)
     }
+  }
+
+  /** The mint is final, or its time is over */
+  private async isOver(wrap: Wrap) {
+    const { chain, data } = wrap
+    const { trxId, opInTrx } = data
+    // Hundreds can wait, and public nodes allow only some requests per second
+    await sleep(250)
+    const isMinted = await chain.hasMinted(trxId, opInTrx, 'finalized')
+    this.problem = ''
+    if (isMinted) {
+      return true
+    }
+    if (!wrap.isExpired()) {
+      return false
+    }
+    const amount = `${(data.amount / 1000).toFixed(3)} ${data.symbol}`
+    const end = new Date(data.deadline * 1000).toISOString()
+    logger.warning(
+      `Deposit ${trxId}:${opInTrx} of ${amount} from ${data.username} to ${data.address} ends at ${end}, and we saw no mint yet. Before you pay it back, check hasMinted after the end, see the README`
+    )
+    return true
   }
 
   private async sign(wrap: Wrap, operator: string) {
@@ -79,12 +112,9 @@ class Wraps {
     }
   }
 
-  /** Offer a deposit to the user until it is claimed or expired */
+  /** Every deposit stays here until its mint is final or its time is over */
   public addWrap(wrap: Wrap) {
     this.wraps.set(wrap.msgHash, wrap)
-    this.queue.push(wrap)
-    // Peers can find the deposit after us, so the first request can be too early
-    setTimeout(() => this.queue.push(wrap), 10_000)
   }
 }
 

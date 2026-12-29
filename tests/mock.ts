@@ -73,102 +73,102 @@ export const serve = (handler: Handler) =>
     })
   })
 
-// ---- Base: block n has the timestamp genesisTime + 12n
-export const txHash = (n: string | number) => '0x' + sha(`tx-${n}`)
-const USER = '0x' + '11'.repeat(20)
+// ---- Base
+const USER = ethers.getAddress('0x' + '11'.repeat(20))
 
 export interface Burn {
-  block: number
-  tx: string
-  index: number
   amount: bigint
   /** null = bytes which are not valid UTF-8 */
   username: string | null
+  /** In seconds, an hour ago by default */
+  time?: number
+  messenger?: string
   /** The one for HIVE by default */
   contract?: string
 }
 
-/** A claimed deposit */
-interface Claim {
-  block: number
+/** A deposit which is minted, final by default */
+interface Mint {
   trxId: string
   opInTrx: number
+  isFinal?: boolean
+  /** The one for HIVE by default */
   contract?: string
 }
 
 export class BaseMock {
-  finalized = 10_000
-  // Burns are an hour old, so there is room for many new blocks
-  genesisTime = Math.floor(Date.now() / 1000) - 12 * 10_000 - 3600
-  /** What the nodes say about the finalized block */
-  finalizedTime = Math.floor(Date.now() / 1000) - 900
+  private readonly startedAt = Math.floor(Date.now() / 1000)
+  /** What the nodes say about the time of the finalized block. Follows the clock by default */
+  finalizedTime?: number
+  /** The burns of both contracts. The position in the ones of its contract is the id */
   burns: Burn[] = []
-  claims: Claim[] = []
-  /** Answers of the view functions of the contract */
+  /** So many burns of a contract are final */
+  finalBurns = Infinity
+  mints: Mint[] = []
+  /** Answers of the other view functions of the contract */
   views: Record<string, any> = {
     multisigThreshold: 2,
     paused: false,
   }
   signers: [string, string][] = []
-  /** Every requested eth_getLogs range */
-  ranges: [number, number][] = []
-  /** Public nodes return an error for more */
-  maxLogs = 10_000
-  maxRange = 1000
+  /** Every request for burns: from, limit */
+  pages: [number, number][] = []
 
   handler: Handler = (method, params) => {
     switch (method) {
-      case 'eth_getBlockByNumber':
+      case 'eth_getBlockByNumber': {
         if (params[0] !== 'finalized') break
+        const now = Math.floor(Date.now() / 1000)
         return {
-          number: ethers.toQuantity(this.finalized),
-          timestamp: ethers.toQuantity(this.finalizedTime),
+          timestamp: ethers.toQuantity(this.finalizedTime ?? now - 900),
         }
+      }
       case 'eth_call': {
-        const fn = wrappedHive.getFunction(params[0].data.slice(0, 10))!
-        if (fn.name === 'DOMAIN_SEPARATOR') {
-          return this.getDomain(params[0].to)
-        }
-        // A view with arguments is written as name:argument:argument
-        const args = wrappedHive.decodeFunctionData(fn, params[0].data)
-        const key = [fn.name, ...args].join(':')
-        const value =
-          fn.name === 'getAllSigners' ? this.signers : this.views[key] ?? 0
+        const [{ to, data }, block] = params
+        const fn = wrappedHive.getFunction(data.slice(0, 10))!
+        const args = wrappedHive.decodeFunctionData(fn, data)
+        const value = this.view(to, fn.name, args, block === 'finalized')
         return wrappedHive.encodeFunctionResult(fn, [value])
-      }
-      case 'eth_getLogs': {
-        const { address, topics } = params[0]
-        const from = Number(params[0].fromBlock)
-        const to = Number(params[0].toBlock)
-        // Without an address it is about everything in the block
-        if (!address) return [this.log({ ...OTHER, block: from })]
-        this.ranges.push([from, to])
-        if (to > this.finalized + 80) {
-          throw new Error('block range extends beyond current head block')
-        }
-        if (to - from >= this.maxRange) throw new Error('block range too large')
-        const logs = this.getLogs(from, to).filter(
-          (log) => log.address === address && topics[0].includes(log.topics[0])
-        )
-        if (logs.length > this.maxLogs) {
-          throw new Error(`query exceeds max results ${this.maxLogs}`)
-        }
-        return logs
-      }
-      case 'eth_getBlockReceipts': {
-        const block = Number(params[0])
-        const logs = this.getLogs(block, block)
-        // Everything else in the block, and nodes write addresses in small letters
-        const other = [
-          { ...this.log(OTHER), address: USER },
-          { ...this.log(OTHER), topics: [ethers.id('Transfer')] },
-        ]
-        return [{ logs: other }, { logs }].map(({ logs }) => ({
-          logs: logs.map((l) => ({ ...l, address: l.address.toLowerCase() })),
-        }))
       }
     }
     throw new Error(`unsupported ${method} ${params}`)
+  }
+
+  private view(to: string, name: string, args: any[], isFinal: boolean) {
+    const { hive } = config.base.sepolia.contract
+    const isHere = ({ contract = hive }: Burn | Mint) => contract === to
+    const burns = this.burns.filter(isHere).slice(0, this.finalBurns)
+    switch (name) {
+      case 'DOMAIN_SEPARATOR':
+        return this.getDomain(to)
+      case 'getAllSigners':
+        return this.signers
+      case 'burnCount':
+        return burns.length
+      case 'getBurns': {
+        const [from, limit] = args.map(Number)
+        this.pages.push([from, limit])
+        return burns.slice(from, from + limit).map((burn) => ({
+          time: this.startedAt - 3600,
+          messenger: USER,
+          ...burn,
+          username:
+            burn.username === null
+              ? '0xff6263'
+              : ethers.toUtf8Bytes(burn.username),
+        }))
+      }
+      case 'hasMinted':
+        return this.mints.some(
+          (mint) =>
+            isHere(mint) &&
+            mint.trxId === args[0] &&
+            mint.opInTrx === Number(args[1]) &&
+            (mint.isFinal !== false || !isFinal)
+        )
+    }
+    // A view with arguments is written as name:argument:argument
+    return this.views[[name, ...args].join(':')] ?? 0
   }
 
   private getDomain(verifyingContract: string) {
@@ -181,51 +181,6 @@ export class BaseMock {
       chainId,
       verifyingContract,
     })
-  }
-
-  private getLogs(from: number, to: number) {
-    const isInside = ({ block }: Burn | Claim) => block >= from && block <= to
-    const claims = this.claims
-      .filter(isInside)
-      .map(({ trxId, opInTrx, ...at }) => ({
-        // Everything else is like in a burn
-        ...this.log({ ...OTHER, ...at }),
-        ...wrappedHive.encodeEventLog('Wrap', [USER, 1n, trxId, opInTrx]),
-      }))
-    return [
-      ...this.burns.filter(isInside).map((burn) => this.log(burn)),
-      ...claims,
-    ]
-  }
-
-  log({ block, tx, index, amount, username, contract }: Burn) {
-    const { data, topics } = encodeBurn(amount, username)
-    return {
-      address: contract ?? config.base.sepolia.contract.hive,
-      topics,
-      data,
-      blockNumber: ethers.toQuantity(block),
-      blockTimestamp: ethers.toQuantity(this.genesisTime + 12 * block),
-      transactionHash: tx,
-      logIndex: ethers.toQuantity(index),
-    }
-  }
-}
-
-const OTHER: Burn = {
-  block: 1,
-  tx: txHash(0),
-  index: 0,
-  amount: 1n,
-  username: 'x',
-}
-
-const encodeBurn = (amount: bigint, username: string | null) => {
-  const values = [USER, amount, username ?? 'abc']
-  const { data, topics } = wrappedHive.encodeEventLog('Unwrap', values)
-  return {
-    topics,
-    data: username === null ? data.replace('616263', 'ff6263') : data,
   }
 }
 
@@ -445,8 +400,14 @@ export const travel = (ms: number) => {
   Date.now = () => now() + ms
 }
 
+/** The id of a burn in the contract for HIVE */
+export const burnId = (index: number) =>
+  `${config.base.sepolia.contract.hive}:${index}`
+
+let nextIndex = 1000
+
 /** Add a burn directly and return it with its first attempt */
-export const addPayout = async (id: string, to: string) => {
+export const addPayout = async (to: string, index = nextIndex++) => {
   const { hiveService } = await import('@/blockchain/hive/HiveService')
   const { addedChainServices } = await import('@/blockchain')
   const { Burn } = await import('@/core/Unwrap')
@@ -455,8 +416,8 @@ export const addPayout = async (id: string, to: string) => {
   hiveService.knownUntil = Date.now()
   const burn = new Burn(addedChainServices.BASEHIVE, {
     blockTime: Date.now() / 1000 - 3600,
-    trx: id,
-    logIndex: 0,
+    index,
+    messenger: USER,
     amount: 1000n,
     username: to,
   })
@@ -473,7 +434,7 @@ export const addWrap = async (trxId: string, timestamp = Date.now()) => {
   const { pendingWraps } = await import('@/core/Wraps')
   const { addedChainServices } = await import('@/blockchain')
   const { BASEHIVE } = addedChainServices
-  await BASEHIVE.hasMinted(trxId, 0)
+  await BASEHIVE.ready
   const address = '0x' + 'ab'.repeat(20)
   // The time of a block is in whole seconds
   const seconds = Math.floor(timestamp / 1000)

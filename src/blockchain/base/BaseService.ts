@@ -4,9 +4,10 @@ import { PrivateKey, PublicKey } from 'hive-tx'
 import { logger, warnOnce } from '@/utils/logger'
 import { config } from '@/core/config'
 import { checkThreshold, operators } from '@/network/Operators'
-import { askMajority, callNode } from '@/utils/rpc.utils'
+import { askMajority, askReached, callNode } from '@/utils/rpc.utils'
 import { ContractArgs, Method } from '@/types/governance.types'
-import { ContractLog, getContractLogs, wrappedHive } from './contract'
+import { hiveService } from '@/blockchain/hive/HiveService'
+import { wrappedHive } from './contract'
 
 /** What we sign for every kind of proposal, as in the contract, and what it is about */
 const PROPOSALS: Record<
@@ -29,33 +30,35 @@ const PROPOSALS: Record<
   unpause: { type: 'Unpause(uint256 startedAt)', subject: 'pause' },
 }
 
+/** A block of Base needs 13 to 33 minutes to be final, and after that it never changes */
+type Block = 'latest' | 'finalized'
+
 /**
- * Follows one contract on Base. Every question goes to all the nodes, and an answer
- * counts when more than half of them give the same one:
- * - Only finalized blocks are read. They never change, so all the good nodes have the
- *   same events in them
- * - The first read starts 30 days ago. After that no block is skipped, because an error
- *   leaves lastPolledBlock where it is and the next poll goes on from there
+ * Follows one contract on Base. Every question goes to all the nodes, and more than half
+ * of them decide:
+ * - The burns are read from the list in the contract as it is in the newest finalized
+ *   block. The nodes don't finalize at the same time, so first they agree how many burns
+ *   more than half of them have, and then on those burns
+ * - The first read starts 30 days ago. After that no burn is skipped, because an error
+ *   leaves nextBurn where it is and the next poll goes on from there
  */
 export class BaseService implements ChainService {
-  // A burn needs about 15 minutes to be final, so asking more often gains nothing
+  // A burn needs 13 to 33 minutes to be final, so asking more often gains nothing
   private readonly POLLING_INTERVAL = 60_000
-  private readonly MAX_RANGE = 1000 // Blocks per request, some nodes reject more
-  /** The newest finalized block is normally 13 to 20 minutes old */
+  /** Burns per request. Even with the longest usernames all public nodes allow so many */
+  private readonly PAGE = 200
   private readonly MAX_FINALITY_AGE = 40 * 60_000
   /** In a long read. Between two reads the state is always asked again */
   private readonly MAX_STATE_AGE = 60_000
-  /** The first read goes back so many blocks, a block takes 12 seconds */
-  private readonly HISTORY_BLOCKS = config.general.historyDepth / 12_000
   private readonly network = config.base.network
   private readonly nodes = this.network.nodes
   private readonly listeners: ((event: UnwrapEvent) => void)[] = []
-  /** The events are read until here - 0 before the first read */
-  private lastPolledBlock = 0
+  /** The burns before this one are read. Unknown before the first read */
+  private nextBurn?: number
   lastPolledAt = 0
-  /** trx_id:op_in_trx of the claimed deposits. Only the operators can add one */
-  private readonly minted: Set<string> = new Set()
-  private readonly firstRead = Promise.withResolvers<void>()
+  private readonly started = Promise.withResolvers<void>()
+  readonly ready = this.started.promise
+  readonly contractAddress: string
   signers?: [username: string, address: string][]
   /** Nothing has enough signatures until it is known */
   multisigThreshold = Infinity
@@ -66,13 +69,16 @@ export class BaseService implements ChainService {
   readonly name: ChainName = 'BASE'
 
   constructor(
-    readonly contractAddress: string,
+    contractAddress: string,
     readonly symbol: 'HIVE' | 'HBD',
     readonly genesis: number
   ) {
     if (!ethers.isAddress(contractAddress) || genesis === Infinity) {
       throw new Error(`No contract or genesis for w${symbol} in config.ts`)
     }
+    // One spelling, because it is in the memos of the payouts. With another one the old
+    // payouts are unknown, and the burns are paid again
+    this.contractAddress = ethers.getAddress(contractAddress)
   }
 
   /** The contract makes it from its name, address and chain. Part of every signature */
@@ -94,7 +100,9 @@ export class BaseService implements ChainService {
   private async poll() {
     try {
       await this.readState()
-      await this.readEvents()
+      this.started.resolve()
+      await this.readBurns()
+      await this.checkFinality()
       this.lastPolledAt = Date.now()
     } catch (e) {
       logger.warning(
@@ -106,15 +114,23 @@ export class BaseService implements ChainService {
   }
 
   /**
-   * What the operators can change in the contract. Read it before the events, because
+   * What the operators can change in the contract. Read it before the burns, because
    * the burns of a paused contract must wait
    */
   private async readState() {
-    const [threshold, paused, signers] = await Promise.all([
+    const [separator, threshold, paused, signers] = await Promise.all([
+      this.read('DOMAIN_SEPARATOR'),
       this.read('multisigThreshold').then(Number),
       this.read('paused'),
       this.readSigners(),
     ])
+    // Nodes of another chain and the contract of the other token give good looking answers
+    if (separator !== ethers.TypedDataEncoder.hashDomain(this.domain)) {
+      const { contractAddress, symbol, network } = this
+      throw new Error(
+        `${contractAddress} is not the contract of w${symbol} on the chain ${network.chainId}`
+      )
+    }
     if (threshold !== this.multisigThreshold) {
       logger.info(`w${this.symbol} needs ${threshold} signatures now`)
     }
@@ -157,127 +173,101 @@ export class BaseService implements ChainService {
     checkThreshold(contract, this.multisigThreshold, signers.length)
   }
 
-  /** Read the events of all the new blocks */
-  private async readEvents() {
-    const { number, time } = await this.getFinalizedBlock()
-    if (!this.lastPolledBlock) {
-      const start = Math.max(0, number - this.HISTORY_BLOCKS)
-      await this.checkNodes(start)
-      this.lastPolledBlock = start
-      logger.info(
-        `Reading the claims and burns of w${this.symbol} after block ${this.lastPolledBlock}, about 30 days ago`
+  /** Read all the new burns */
+  private async readBurns() {
+    const count = await askReached(
+      this.nodes,
+      `the number of burns of w${this.symbol}`,
+      async (node, signal) => {
+        const count = await this.ask(node, 'burnCount', [], 'finalized', signal)
+        return ethers.getNumber(count === '0x' ? 0 : count)
+      }
+    )
+    this.nextBurn ??= await this.findStart(count)
+    while (this.nextBurn < count) {
+      const burns = await this.getBurns(
+        this.nextBurn,
+        Math.min(this.PAGE, count - this.nextBurn)
       )
-    }
-    while (this.lastPolledBlock < number) {
-      const from = this.lastPolledBlock + 1
-      await this.readRange(from, Math.min(number, from + this.MAX_RANGE - 1))
-      // Bad nodes can make this take hours, and a pause must not wait for the end. Here
-      // and not in readRange(), where an error would throw away the splits
+      for (const burn of burns) {
+        this.handleBurn(this.nextBurn, burn)
+        this.nextBurn++
+      }
+      // Many burns can take minutes, and a pause must not wait for the end
       if (Date.now() - this.stateReadAt > this.MAX_STATE_AGE) {
         await this.readState()
       }
     }
-    this.firstRead.resolve()
-    // The nodes can agree and still be far behind, so this is not up to date
-    if (Date.now() - time > this.MAX_FINALITY_AGE) {
-      const date = new Date(time).toISOString()
-      throw new Error(`the newest finalized block ${number} is from ${date}`)
-    }
   }
 
-  /**
-   * Nodes of another chain, the contract of the other token and nodes which have deleted
-   * the old events all give good looking answers, so nothing else would tell
-   */
-  private async checkNodes(start: number) {
-    const { contractAddress, symbol, domain } = this
-    const separator = ethers.TypedDataEncoder.hashDomain(domain)
-    if ((await this.read('DOMAIN_SEPARATOR')) !== separator) {
-      throw new Error(
-        `${contractAddress} is not the contract of w${symbol} on the chain ${domain.chainId}`
+  /** Go back from the newest burn until one is older than the payouts which we know */
+  private async findStart(count: number) {
+    let start = count
+    let time = Infinity
+    while (start > 0 && time >= hiveService.payoutsSince) {
+      start = Math.max(0, start - this.PAGE)
+      const [burn] = await this.getBurns(start, 1)
+      time = Number(burn.time) * 1000
+    }
+    logger.info(`Reading the burns of w${this.symbol} from number ${start} on`)
+    return start
+  }
+
+  private async getBurns(from: number, limit: number) {
+    const args = [from, limit]
+    const burns: ethers.Result[] = await this.read(
+      'getBurns',
+      args,
+      'finalized'
+    )
+    // One address can have several servers, and one of them can be behind
+    if (!burns?.length) {
+      throw new Error('the nodes count more burns than they show')
+    }
+    return burns
+  }
+
+  private handleBurn(index: number, burn: ethers.Result) {
+    let username: string
+    try {
+      username = ethers.toUtf8String(burn.username)
+    } catch {
+      logger.warning(
+        `Unwrap ${this.contractAddress}:${index} of ${burn.messenger} can't be paid, unreadable username`
       )
+      return
     }
-    // A block has events of someone. A rare one is empty, so the next try asks for another
-    const block = ethers.toQuantity(start + Math.floor(Math.random() * 100))
-    const filter = { fromBlock: block, toBlock: block }
-    await askMajority(this.nodes, 'the old events', async (node, signal) => {
-      const [log] = await callNode(node, 'eth_getLogs', [filter], { signal })
-      if (!log?.blockTimestamp) {
-        throw new Error(
-          'it has no events from 30 days ago or no blockTimestamp'
-        )
-      }
-      return true
-    })
+    const { messenger, amount } = burn
+    const event = {
+      index,
+      blockTime: Number(burn.time),
+      messenger,
+      amount,
+      username,
+    }
+    this.listeners.forEach((listener) => listener(event))
   }
 
-  private getFinalizedBlock() {
-    return askMajority(
+  /** The nodes can agree and still be far behind, so the burns are not up to date */
+  private async checkFinality() {
+    const time = await askReached(
       this.nodes,
       'the finalized block',
       async (node, signal) => {
-        const block = await callNode(
-          node,
-          'eth_getBlockByNumber',
-          ['finalized', false],
-          { signal }
-        )
-        if (!block?.number) {
+        const params = ['finalized', false]
+        const block = await callNode(node, 'eth_getBlockByNumber', params, {
+          signal,
+        })
+        if (!block) {
           throw new Error('it has no finalized block, is it synced?')
         }
-        return {
-          number: ethers.getNumber(block.number),
-          time: ethers.getNumber(block.timestamp) * 1000,
-        }
+        return ethers.getNumber(block.timestamp) * 1000
       }
     )
-  }
-
-  /**
-   * Nodes limit the events of an answer, and anyone can burn many times in a few blocks.
-   * So after an error read the two halves alone, the older one first. Only an error in a
-   * single block stops the poll
-   */
-  private async readRange(from: number, to: number): Promise<void> {
-    let logs
-    try {
-      logs = await askMajority(
-        this.nodes,
-        `the events of blocks ${from}-${to}`,
-        (node, signal) =>
-          getContractLogs(node, this.contractAddress, from, to, signal)
-      )
-    } catch (e) {
-      if (from === to) {
-        throw e
-      }
-      const middle = Math.floor((from + to) / 2)
-      await this.readRange(from, middle)
-      return this.readRange(middle + 1, to)
+    if (Date.now() - time > this.MAX_FINALITY_AGE) {
+      const date = new Date(time).toISOString()
+      throw new Error(`the newest finalized block is from ${date}`)
     }
-    logs.forEach((log) => this.handleLog(log))
-    // Not earlier, because everything after this is read again after an error
-    this.lastPolledBlock = to
-  }
-
-  private handleLog({ topics, data, ...position }: ContractLog) {
-    const { name, args } = wrappedHive.parseLog({ topics, data })!
-    if (name === 'Wrap') {
-      this.minted.add(`${args.trxId}:${args.opInTrx}`)
-      return
-    }
-    let event: UnwrapEvent
-    try {
-      const { amount, username } = args
-      event = { ...position, amount, username }
-    } catch {
-      // Anyone can burn to bytes which are not valid UTF-8 and reading them throws
-      logger.warning(
-        `Unwrap ${position.trx}:${position.logIndex} can't be paid, unreadable username`
-      )
-      return
-    }
-    this.listeners.forEach((listener) => listener(event))
   }
 
   /** Triggers on unwrap events, also on the ones which are already paid */
@@ -285,14 +275,8 @@ export class BaseService implements ChainService {
     this.listeners.push(listener)
   }
 
-  /**
-   * True once the claim of a deposit is final, about 15 minutes after it. Before the end
-   * of the first read "no" would be a guess, and then the node signs all the old deposits
-   * again after every start
-   */
-  async hasMinted(trxId: string, opInTrx: number) {
-    await this.firstRead.promise
-    return this.minted.has(`${trxId}:${opInTrx}`)
+  async hasMinted(trxId: string, opInTrx: number, block: Block) {
+    return (await this.read('hasMinted', [trxId, opInTrx], block)) ?? false
   }
 
   async getSigners() {
@@ -313,20 +297,32 @@ export class BaseService implements ChainService {
       subject === 'signer'
         ? ethers.id(target)
         : ethers.encodeBytes32String(subject)
-    return Number(await this.read('lastProposal', key)) * 1000
+    return Number(await this.read('lastProposal', [key])) * 1000
   }
 
-  /** Call a view function of the contract */
-  private async read(name: string, ...args: string[]) {
-    const data = wrappedHive.encodeFunctionData(name, args)
-    const call = [{ to: this.contractAddress, data }, 'latest']
+  /** Call a view function of the contract - undefined if it is too new to be final */
+  private async read(name: string, args: any[] = [], block: Block = 'latest') {
     const result = await askMajority(this.nodes, name, (node, signal) =>
-      callNode(node, 'eth_call', call, { signal })
+      this.ask(node, name, args, block, signal)
     )
     if (result === '0x') {
+      if (block === 'finalized') return undefined
       throw new Error(`there is no contract at ${this.contractAddress}`)
     }
     return wrappedHive.decodeFunctionResult(name, result)[0]
+  }
+
+  /** The answer of one node, which can be wrong - 0x if there is no contract */
+  private ask(
+    node: string,
+    name: string,
+    args: any[],
+    block: Block,
+    signal: AbortSignal
+  ): Promise<string> {
+    const data = wrappedHive.encodeFunctionData(name, args)
+    const params = [{ to: this.contractAddress, data }, block]
+    return callNode(node, 'eth_call', params, { signal })
   }
 
   async signMsgHash(msgHash: string) {

@@ -12,11 +12,11 @@ import {
   addWrap,
   baseKeyOf,
   BaseMock,
+  burnId,
   HiveMock,
   keyOf,
   startMocks,
   travel,
-  txHash,
 } from './mock'
 
 const MINUTE = 60_000
@@ -107,7 +107,7 @@ test('healthy only when wraps and payouts can work', async (t) => {
   assert.equal(await health(), 'UNKNOWN')
   hiveService.knownUntil += 6 * MINUTE
 
-  const burn: any = await addPayout(txHash(1), 'alice')
+  const burn: any = await addPayout('alice')
   burn.time = Date.now() - 0.9 * HOUR
   assert.equal(await health(), 'HEALTHY')
   burn.time = Date.now() - 1.1 * HOUR
@@ -294,21 +294,21 @@ test('a proposal has the threshold of its chain and plain signatures', async () 
 })
 
 test('a burn has everything to pay it by hand, and why it is not paid', async () => {
-  const id = txHash(2)
   // In the list by age, not in the order in which we read them
-  await addPayout(txHash(3), 'nobody')
-  const burn = await addPayout(id, 'alice')
+  await addPayout('nobody', 3)
+  const burn = await addPayout('alice', 2)
+  const id = burnId(2)
   ;(burn as any).time -= 1000
   const read = () => get('/pending-hive-unwraps?sort=asc&limit=1')
   const [answer, ...others] = await read()
   assert.deepEqual(others, [])
   assert.deepEqual(answer, {
-    id: `${id}:0`,
-    trxHash: id,
+    id,
+    messenger: '0x' + '11'.repeat(20),
     txId: burn.payout!.txId,
     to: 'alice',
     amount: '1.000 HIVE',
-    memo: `BASE:${id}:0`,
+    memo: `BASE:${id}`,
     burn_time: burn.time,
     status: 'has 0 of 1 signatures',
     operators: [],
@@ -319,7 +319,7 @@ test('a burn has everything to pay it by hand, and why it is not paid', async ()
   const [unpayable] = await get('/pending-hive-unwraps')
   assert.deepEqual(
     [unpayable.id, unpayable.status],
-    [`${txHash(3)}:0`, 'no such Hive account, pay by hand']
+    [burnId(3), 'no such Hive account, pay by hand']
   )
   const signature = keyOf('op1').sign(burn.payout!.digest).customToString()
   burn.payout!.addSignature('op1', signature)
@@ -333,5 +333,5 @@ test('a burn has everything to pay it by hand, and why it is not paid', async ()
   hiveService.knownUntil = Date.now()
   await (pendingUnwraps as any).process(burn)
   const [second] = await read()
-  assert.deepEqual([second.id, second.memo], [`${id}:0/1`, `BASE:${id}:0`])
+  assert.deepEqual([second.id, second.memo], [`${id}/1`, `BASE:${id}`])
 })

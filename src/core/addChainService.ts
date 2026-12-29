@@ -47,12 +47,9 @@ const addDeposit = async (chain: ChainService, transfer: TransferBody) => {
   if (!chain.isAddress(address)) {
     return ignore(`invalid address ${JSON.stringify(address)}`)
   }
-  // The signers are known after this too. If the signatures of peers had to wait for them,
-  // then all of those would be verified at once and block the node
-  const isClaimed = await chain.hasMinted(trxId, opInTrx)
   const wrap = new Wrap(chain, address, amount, transfer)
-  // For expired ones the claim can be too old for the first read
-  if (!isClaimed && !wrap.isExpired()) {
-    pendingWraps.addWrap(wrap)
-  }
+  // If the signatures of peers had to wait for the signers, then all of those would be
+  // verified at once and block the node
+  await chain.ready
+  pendingWraps.addWrap(wrap)
 }

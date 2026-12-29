@@ -17,7 +17,9 @@ const hive = new HiveMock(['op1', 'op2'], 2, ['alice'])
 const base = new BaseMock()
 await startMocks(hive, base)
 
-const { HiveService } = await import('@/blockchain/hive/HiveService')
+const { HiveService, hiveService: realHiveService } = await import(
+  '@/blockchain/hive/HiveService'
+)
 const { addedChainServices } = await import('@/blockchain')
 const { addChainService } = await import('@/core/addChainService')
 const { pendingWraps } = await import('@/core/Wraps')
@@ -78,29 +80,35 @@ test('no deposit can stop the node or the deposits after it', async () => {
   assert.deepEqual(crashes, [])
 })
 
-test('a claimed deposit is not offered, and disappears after the claim', async () => {
+test('a deposit is offered until its mint is final', async () => {
   const deposit = (amount: string) => {
-    hive.transfer('alice', amount, `BASE:${ADDRESS}`)
+    const agoMs = 3_600_000
+    hive.transfer('alice', amount, `BASE:${ADDRESS}`, { agoMs })
     return hive.history.at(-1)![1].trx_id as string
   }
   const { wraps } = pendingWraps
   const isPending = (trxId: string) =>
     [...wraps.values()].some(({ data }) => data.trxId === trxId)
-  const claim = (block: number, trxId: string) => {
-    const contract = addedChainServices.BASEHBD.contractAddress
-    base.claims.push({ block, trxId, opInTrx: 0, contract })
-  }
-  const claimed = deposit('50.000 HBD')
+  const contract = addedChainServices.BASEHBD.contractAddress
+  const minted = deposit('50.000 HBD')
   const other = deposit('51.000 HBD')
-  claim(base.finalized - 1, claimed)
+  base.mints.push({ trxId: minted, opInTrx: 0, contract })
+  // Another transfer of the same transaction, and the other token
+  base.mints.push({ trxId: other, opInTrx: 1, contract })
+  base.mints.push({ trxId: other, opInTrx: 0 })
+  const mint = { trxId: other, opInTrx: 0, contract, isFinal: false }
+  base.mints.push(mint)
   const hiveService = new HiveService()
   addChainService(hiveService, addedChainServices.BASEHBD)
   hiveService.start()
-  // The claimed one is older, so it was handled before
-  await until('the other deposit', () => isPending(other))
-  assert.ok(!isPending(claimed))
-  claim(base.finalized + 1, other)
-  base.finalized++
-  await until('the claim', () => !isPending(other))
+  // A reorganization can still undo the other mint
+  await until('both', () => isPending(minted) && isPending(other))
+  // canBeFinal() asks the real one
+  realHiveService.knownUntil = Date.now() + 3_600_000
+  await until('the final one', () => !isPending(minted))
+  await wait(500)
+  assert.ok(isPending(other))
+  mint.isFinal = true
+  await until('the end', () => !isPending(other))
   assert.deepEqual(crashes, [])
 })

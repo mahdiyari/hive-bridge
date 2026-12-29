@@ -3,18 +3,18 @@ import http from 'node:http'
 import { AddressInfo } from 'node:net'
 import { afterEach, mock, test } from 'node:test'
 import { ethers } from 'ethers'
-import { getContractLogs, wrappedHive } from '@/blockchain/base/contract'
+import { wrappedHive } from '@/blockchain/base/contract'
 import { config } from '@/core/config'
 import {
   addressOf,
   badGateway,
   BaseMock,
+  Burn as MockBurn,
   HiveMock,
   keyOf,
   serve,
   speedUp,
   startMocks,
-  txHash,
   until,
   wait,
 } from './mock'
@@ -32,6 +32,7 @@ await startMocks(new HiveMock(names, 2), base)
 config.network.operators.updateInterval = 1e9
 speedUp(50)
 const { BaseService } = await import('@/blockchain/base/BaseService')
+const { Burn } = await import('@/core/Unwrap')
 const { logger } = await import('@/utils/logger')
 const { callNode } = await import('@/utils/rpc.utils')
 const { startOperators } = await import('@/network/Operators')
@@ -53,17 +54,19 @@ const follow = async (...handlers: Handler[]) => {
   service.POLLING_INTERVAL = 1e9
   return { service, seen }
 }
-const burn = (block: number, username: string | null = `in ${block}`) => {
-  const index = base.burns.length
-  base.burns.push({ block, tx: txHash(index), index, amount: 1n, username })
-}
-const forged = base.log({
-  block: 9950,
-  tx: txHash('forged'),
-  index: 0,
-  amount: 10n ** 10n,
-  username: 'thief',
-})
+const burn = (username: string | null, more: Partial<MockBurn> = {}) =>
+  base.burns.push({ amount: 1n, username, ...more })
+/** The answer to a call of this function of the contract, from another state */
+const callOf = (params: any) =>
+  wrappedHive.getFunction(params[0].data.slice(0, 10))!.name
+const forged = (() => {
+  const other = new BaseMock()
+  other.burns = [
+    { amount: 10n ** 10n, username: 'thief' },
+    { amount: 10n ** 10n, username: 'thief' },
+  ]
+  return other
+})()
 const warnings = () =>
   warning.mock.calls.map(({ arguments: args }) => args.join(' '))
 
@@ -76,11 +79,12 @@ afterEach(() => {
 
 test('one bad node can neither stop, delay, hide nor invent anything', async () => {
   const change =
-    (name: string, answer: (real: any, params: any) => any): Handler =>
-    (method, params) =>
-      method === name
-        ? answer(good(method, params), params)
-        : good(method, params)
+    (name: string, answer: (real: any) => any): Handler =>
+    (method, params) => {
+      const real = good(method, params)
+      const isIt = method === 'eth_call' && callOf(params) === name
+      return isIt || method === name ? answer(real) : real
+    }
   const block = 'eth_getBlockByNumber'
   const bad: Record<string, Handler> = {
     down: () => {
@@ -91,21 +95,21 @@ test('one bad node can neither stop, delay, hide nor invent anything', async () 
     },
     silent: () => new Promise(() => {}),
     empty: () => null,
-    'far ahead': change(block, () => ({ number: '0xffffffff' })),
-    'far behind': change(block, () => ({ number: '0x5' })),
+    'far ahead': change(block, () => ({ timestamp: '0xffffffff' })),
+    'far behind': change(block, () => ({ timestamp: '0x5' })),
     'not synced': change(block, () => null),
-    hiding: change('eth_getLogs', () => []),
-    inventing: change('eth_getLogs', (logs) => [...logs, forged]),
-    'changing amounts': change('eth_getLogs', (logs) =>
-      logs.map((log: any) => ({ ...log, data: forged.data }))
-    ),
-    'without a time': change('eth_getLogs', (logs) =>
-      logs.map(({ blockTimestamp, ...log }: any) => log)
-    ),
-    'with other signers': change('eth_call', () => '0x'),
+    'hiding burns': change('burnCount', () => ethers.toBeHex(0, 32)),
+    'counting too many': change('burnCount', () => ethers.toBeHex(99, 32)),
+    'counting nonsense': change('burnCount', () => '0x' + 'ff'.repeat(32)),
+    'an empty list': change('getBurns', () => '0x'),
+    inventing: (method, params) =>
+      method === 'eth_call' && /urn/.test(callOf(params))
+        ? forged.handler(method, params)
+        : good(method, params),
+    'without a contract': change('eth_call', () => '0x'),
   }
-  burn(9900)
-  burn(9990)
+  burn('first')
+  burn('second')
   for (const [name, handler] of Object.entries(bad)) {
     for (const nodes of [
       [handler, good, good],
@@ -114,7 +118,7 @@ test('one bad node can neither stop, delay, hide nor invent anything', async () 
       const { service, seen } = await follow(...nodes)
       const start = Date.now()
       await service.poll()
-      assert.deepEqual(seen, ['in 9900', 'in 9990'], name)
+      assert.deepEqual(seen, ['first', 'second'], name)
       assert.ok(service.lastPolledAt > 0, name)
       assert.equal(service.multisigThreshold, 2, name)
       assert.ok(Date.now() - start < 4000, name)
@@ -125,17 +129,19 @@ test('one bad node can neither stop, delay, hide nor invent anything', async () 
 
 test('only more than half of all the nodes can show us a burn', async () => {
   const evil: Handler = (method, params) =>
-    method === 'eth_getLogs' ? [forged] : good(method, params)
+    method === 'eth_call' && /urn/.test(callOf(params))
+      ? forged.handler(method, params)
+      : good(method, params)
   // Honest nodes are slower
   const slow: Handler = async (...args) => {
     await wait(20)
     return good(...args)
   }
   const down: Handler = () => null
-  burn(9900)
+  burn('real')
   const { service, seen } = await follow(evil, evil, slow, slow, slow)
   await service.poll()
-  assert.deepEqual(seen, ['in 9900'])
+  assert.deepEqual(seen, ['real'])
   for (const nodes of [
     [good, good, down, down],
     [evil, good, down],
@@ -145,6 +151,36 @@ test('only more than half of all the nodes can show us a burn', async () => {
     assert.deepEqual(seen, [])
     assert.equal(service.lastPolledAt, 0)
   }
+})
+
+test('only final burns count, and the nodes do not need the same finalized block', async () => {
+  // Every node is at another block, and someone burns all the time
+  const states = [new BaseMock(), new BaseMock(), new BaseMock()]
+  for (const [i, state] of states.entries()) {
+    state.signers = base.signers
+    state.finalBurns = 10 * (i + 1)
+    state.finalizedTime = Math.floor(Date.now() / 1000) - 600 * (i + 1)
+  }
+  const { service, seen } = await follow(...states.map((s) => s.handler))
+  for (let round = 0; round < 5; round++) {
+    for (const state of states) {
+      state.burns = Array.from({ length: 100 }, (_, n) => ({
+        amount: 1n,
+        username: `user ${n}`,
+      }))
+    }
+    await service.poll()
+    // Two of three nodes have so many
+    assert.equal(seen.length, 20 + 7 * round)
+    for (const state of states) state.finalBurns += 7
+  }
+  // Every one once and in order
+  assert.deepEqual(
+    seen,
+    seen.map((_, n) => `user ${n}`)
+  )
+  assert.ok(service.lastPolledAt > 0)
+  assert.deepEqual(warnings(), [])
 })
 
 test('a node which never stops sending is cut off', async () => {
@@ -164,34 +200,28 @@ test('a node which never stops sending is cut off', async () => {
   await assert.rejects(call({ timeout: 100 }), /no answer in 0.1 seconds/)
   await assert.rejects(call({ maxContentLength: 500 }), /maxContentLength/)
   // And at once when the others decided
-  burn(9900)
+  burn('alice')
   const { service, seen } = await follow(good, good, good)
   config.base.sepolia.nodes.unshift(node)
   await service.poll()
-  assert.deepEqual(seen, ['in 9900'])
+  assert.deepEqual(seen, ['alice'])
   // The time limit of a call is at least 5 seconds
   await until('the end of all its answers', () => open === 0, 4000)
   server.close()
 })
 
-test('only a single block may take long, because a range is split', async (t) => {
-  const timeout = t.mock.method(AbortSignal, 'timeout')
-  const node = await serve(good)
-  const { hive } = config.base.sepolia.contract
-  const read = (from: number, to: number) =>
-    getContractLogs(node, hive, from, to, new AbortController().signal)
-  await read(9000, 9001)
-  await read(9000, 9000)
-  const limits = timeout.mock.calls.map(({ arguments: [ms] }) => ms)
-  assert.deepEqual(limits, [5000, 15_000])
-})
-
-test('every token needs a contract and its first block', () => {
+test('every token needs a contract and its first block, and the spelling of the address is always the same', () => {
   const { sepolia, mainnet } = config.base
   const { hive } = sepolia.contract
   const create = (address: string, genesis = 1) =>
     new BaseService(address, 'HIVE', genesis)
   assert.throws(() => create('0x0000'), /No contract or genesis for wHIVE/)
+  // The memos of the payouts have the address, and Hive has the old ones as exact text
+  const service = create(hive.toLowerCase())
+  assert.equal(service.contractAddress, hive)
+  const event = { index: 7, messenger: '0x', blockTime: 1, amount: 1n }
+  const burn = new Burn(service, { ...event, username: 'alice' })
+  assert.equal(burn.memo, `BASE:${hive}:7`)
   // Otherwise the node would drop every deposit without a word
   const { hiveGenesis } = mainnet.contract
   assert.throws(
@@ -201,62 +231,66 @@ test('every token needs a contract and its first block', () => {
 })
 
 test('without a majority we stop at once and say why', async () => {
-  // The operators must agree on the time, because the payout has it
-  const old: Handler = async (method, params) => {
-    const answer = await good(method, params)
-    if (method === 'eth_getLogs')
-      for (const log of answer) delete log.blockTimestamp
-    return answer
+  const old: Handler = (method, params) => {
+    if (method === 'eth_call' && callOf(params) === 'getBurns') {
+      throw new Error('missing trie node')
+    }
+    return good(method, params)
   }
   const silent: Handler = (method, params) =>
-    method === 'eth_getLogs' ? new Promise(() => {}) : good(method, params)
-  burn(9900)
+    method === 'eth_call' && callOf(params) === 'getBurns'
+      ? new Promise(() => {})
+      : good(method, params)
+  burn('alice')
   const { service, seen } = await follow(old, old, silent)
   const start = Date.now()
   await service.poll()
   // The time limit of a call is at least 5 seconds
   assert.ok(Date.now() - start < 4000)
   assert.deepEqual(seen, [])
-  assert.match(
-    warnings()[0],
-    /(: it has no events .* or no blockTimestamp.*){2}no answer/
-  )
+  assert.match(warnings()[0], /(: missing trie node.*){2}no answer/)
   const unsynced: Handler = (method, params) =>
     method === 'eth_getBlockByNumber' ? null : good(method, params)
   await (await follow(unsynced, unsynced, good)).service.poll()
   assert.match(warnings()[1], /is it synced/)
 })
 
-test('wrong nodes and addresses are found before anything is read', async () => {
-  const change =
-    (name: string, answer: (params: any) => any): Handler =>
-    (method, params) =>
-      (method === name && answer(params)) || good(method, params)
-  const otherChain = change('eth_call', ([{ to, data }]) => {
-    const { selector } = wrappedHive.getFunction('DOMAIN_SEPARATOR')!
-    return data === selector && ethers.id(`${to} on another chain`)
-  })
-  // Nodes which have deleted the old events don't say so
-  const pruned = change('eth_getLogs', () => [])
-  // Longer than 30 days, otherwise it starts at block 0 and that means not read yet
-  base.finalized = 300_000
-  burn(299_900)
+test('nodes of another chain and wrong addresses are found before anything is read', async () => {
+  const otherChain: Handler = (method, params) =>
+    method === 'eth_call' && callOf(params) === 'DOMAIN_SEPARATOR'
+      ? ethers.id('another chain')
+      : good(method, params)
+  burn('alice')
   const start = async (node: Handler, symbol = 'HIVE') => {
     const { service, seen } = await follow(node, node, good)
     service.symbol = symbol
+    let isReady = false
+    service.ready.then(() => (isReady = true))
     await service.poll()
     // The next try must check them again
     await service.poll()
-    assert.deepEqual([seen, service.lastPolledAt], [[], 0])
+    assert.deepEqual([seen, service.lastPolledAt, isReady], [[], 0, false])
     return warnings().at(-1)!
   }
   const isOther =
     /^.* 0xc27F\w+ is not the contract of wHIVE on the chain 84532$/
   assert.match(await start(otherChain), isOther)
   assert.match(await start(good, 'HBD'), /0xc27F\w+ is not .* of wHBD/)
-  const empty = change('eth_call', () => '0x')
+  const empty: Handler = (method, params) =>
+    method === 'eth_call' ? '0x' : good(method, params)
   assert.match(await start(empty), /there is no contract at 0xc27F/)
-  assert.match(await start(pruned), /no events from 30 days ago/)
+})
+
+test('a contract which is not final yet has no burns and no mints', async () => {
+  const node: Handler = (method, params) =>
+    method === 'eth_call' && params[1] === 'finalized'
+      ? '0x'
+      : good(method, params)
+  const { service } = await follow(node, node, node)
+  await service.poll()
+  assert.deepEqual(warnings(), [])
+  assert.ok(service.lastPolledAt > 0)
+  assert.equal(await service.hasMinted('abc', 0, 'finalized'), false)
 })
 
 test('a proposal is compared with the last one about the same subject', async () => {
@@ -281,74 +315,91 @@ test('a proposal is compared with the last one about the same subject', async ()
 })
 
 test('all the burns are read once, however many there are', async () => {
-  // More than the nodes return at once in some blocks, and in one block alone
-  base.maxLogs = 20
-  base.maxRange = 300
-  const flood: Record<number, number> = {
-    9700: 15,
-    9701: 15,
-    9702: 21,
-    9705: 90,
-  }
-  for (const [block, count] of Object.entries(flood)) {
-    for (let i = 0; i < count; i++) burn(Number(block))
-  }
-  burn(5000)
-  burn(9706)
-  burn(9999)
-  const { service, seen } = await follow(good, good, good)
-  base.ranges = []
+  for (let i = 0; i < 450; i++) burn(`user ${i}`)
+  const { service, seen } = await follow(good)
   await service.poll()
-  const expected = base.burns.map(({ username }) => username)
-  assert.deepEqual(seen.toSorted(), expected.toSorted())
-  assert.ok(service.lastPolledAt > 0)
-  // At least 40 per node, because these ones don't allow more than 300 blocks
-  assert.ok(base.ranges.length / 3 < 120, `${base.ranges.length / 3} requests`)
-  // A new block, which is after everything we know
-  burn(10_032)
-  base.finalized += 32
+  const names = () => base.burns.map(({ username }) => username)
+  assert.deepEqual(seen, names())
+  // One to find the start for each page, then the pages
+  assert.deepEqual(base.pages, [
+    [250, 1],
+    [50, 1],
+    [0, 1],
+    [0, 200],
+    [200, 200],
+    [400, 50],
+  ])
+  burn('new')
   await service.poll()
-  assert.deepEqual(seen.slice(expected.length), ['in 10032'])
+  assert.deepEqual(seen, names())
+  assert.deepEqual(base.pages.at(-1), [450, 1])
 })
 
 test('an error in the middle neither skips nor repeats a burn', async () => {
-  const blocks = [6001, 7000, 7001, 7500, 7501, 9999, 10_000]
-  blocks.forEach((block) => burn(block))
+  for (let i = 0; i < 450; i++) burn(`user ${i}`)
   let broken = true
   const node: Handler = (method, params) => {
-    if (/Logs|Receipts/.test(method)) {
-      const last = Number(params[0].toBlock ?? params[0])
-      if (broken && last > 7500) throw new Error('disk error')
+    const answer = good(method, params)
+    if (broken && base.pages.at(-1)?.[0] === 200) throw new Error('disk error')
+    return answer
+  }
+  const { service, seen } = await follow(node, node, node)
+  await service.poll()
+  assert.equal(service.lastPolledAt, 0)
+  assert.equal(seen.length, 200)
+  // New ones in between
+  burn('user 450')
+  broken = false
+  await service.poll()
+  assert.deepEqual(
+    seen,
+    base.burns.map(({ username }) => username)
+  )
+})
+
+test('a node which shows less burns than it counts can not make us skip some', async () => {
+  for (let i = 0; i < 300; i++) burn(`user ${i}`)
+  let limit = 10
+  const node: Handler = (method, params) => {
+    if (method === 'eth_call' && callOf(params) === 'getBurns') {
+      const args = wrappedHive.decodeFunctionData('getBurns', params[0].data)
+      const real = good(method, params)
+      if (args[1] === 1n) return real
+      const [burns] = wrappedHive.decodeFunctionResult('getBurns', real)
+      const less = [...burns].slice(0, limit)
+      return wrappedHive.encodeFunctionResult('getBurns', [less])
     }
     return good(method, params)
   }
   const { service, seen } = await follow(node, node, node)
   await service.poll()
-  assert.equal(service.lastPolledAt, 0)
-  assert.deepEqual(seen, ['in 6001', 'in 7000', 'in 7001', 'in 7500'])
-  broken = false
+  assert.equal(seen.length, 300)
+  // Not asked again without an end
+  limit = 0
+  burn('user 300')
+  burn('user 301')
   await service.poll()
-  assert.deepEqual(
-    seen,
-    blocks.map((block) => `in ${block}`)
-  )
+  assert.match(warnings()[0], /count more burns than they show/)
+  assert.equal(seen.length, 300)
 })
 
-test('a start reads 30 days and says where it begins', async (t) => {
+test('a start reads only the last 30 days and says where it begins', async (t) => {
   const info = t.mock.method(logger, 'info', () => {})
-  base.finalized = 300_000
-  // A day has at most 7200 blocks
-  const start = 300_000 - 30 * 7200
-  burn(start)
-  burn(start + 1)
-  const { service, seen } = await follow(good, good, good)
+  const now = Math.floor(Date.now() / 1000)
+  const DAY = 86_400
+  for (let i = 0; i < 1000; i++) burn(`old ${i}`, { time: now - 31 * DAY })
+  for (let i = 0; i < 250; i++) burn(`new ${i}`, { time: now - 29 * DAY })
+  const { service, seen } = await follow(good)
   // Nobody knows them yet
   assert.equal(service.multisigThreshold, Infinity)
   assert.equal(service.paused, undefined)
   await service.poll()
-  assert.deepEqual(seen, [`in ${start + 1}`])
+  // Some old ones are in the first page. pendingUnwraps drops them
+  assert.deepEqual(seen.filter((name) => name.startsWith('new')).length, 250)
+  assert.equal(base.pages[0][0], 1050)
+  assert.ok(Math.min(...base.pages.map(([from]) => from)) >= 800)
   const lines = info.mock.calls.map(({ arguments: args }) => args.join(' '))
-  assert.ok(lines.some((line) => line.includes(`after block ${start},`)))
+  assert.ok(lines.some((line) => line.endsWith('from number 850 on')))
 })
 
 test('an outage costs few requests, names the nodes and skips no burn', async () => {
@@ -367,56 +418,48 @@ test('an outage costs few requests, names the nodes and skips no burn', async ()
   const readAt = service.lastPolledAt
   down = true
   requests = 0
-  burn(10_001)
-  burn(12_000)
-  base.finalized += 3000
+  burn('one')
+  burn('two')
   for (let i = 0; i < 10; i++) await service.poll()
-  // The three values of the contract, in every poll. The third node is not always asked
-  // until the end, because two errors decide
-  assert.ok(requests <= 90, `${requests} requests`)
+  // The four values of the contract, in every poll
+  assert.ok(requests <= 120, `${requests} requests`)
   assert.equal(service.lastPolledAt, readAt)
   assert.match(warnings()[0], /HIVE.*(127\.0\.0\.1:\d+: quota used up.*){2}/)
   assert.doesNotMatch(warnings().join(), /secret/)
-
-  // Only the events
   down = false
-  const real = base.handler
-  base.handler = (method, params) => {
-    if (/Logs|Receipts/.test(method)) throw new Error('quota used up')
-    return real(method, params)
-  }
-  requests = 0
-  for (let i = 0; i < 10; i++) await service.poll()
-  // The four other calls, and up to 12 ranges down to one block with its receipts
-  assert.ok(requests / 3 <= 10 * (4 + 12 + 1), `${requests / 3} requests`)
-  assert.deepEqual(seen, [])
-  base.handler = real
   await service.poll()
-  assert.deepEqual(seen, ['in 10001', 'in 12000'])
+  assert.deepEqual(seen, ['one', 'two'])
 })
 
 test('blocks which are not finalized anymore are reported', async () => {
   const { service, seen } = await follow(good, good, good)
-  burn(9990)
-  // 35 minutes old
-  base.finalizedTime -= 20 * 60
+  burn('alice')
+  const now = Math.floor(Date.now() / 1000)
+  base.finalizedTime = now - 35 * 60
   await service.poll()
   assert.deepEqual(warnings(), [])
   assert.ok(service.lastPolledAt > 0)
   // Also right after a start, when we never saw a newer one
-  base.finalizedTime -= 10 * 60
+  base.finalizedTime = now - 45 * 60
   const late = await follow(good, good, good)
   await late.service.poll()
   assert.equal(late.service.lastPolledAt, 0)
-  assert.match(warnings()[0], /newest finalized block 10000 is from 2/)
+  assert.match(warnings()[0], /newest finalized block is from 2/)
   // What is final stays final
-  assert.deepEqual([seen, late.seen], [['in 9990'], ['in 9990']])
-  assert.equal(await late.service.hasMinted('abc', 0), false)
+  assert.deepEqual([seen, late.seen], [['alice'], ['alice']])
+  // One node with a recent block is not enough, whatever it says about the time
+  const fresh: Handler = (method, params) =>
+    method === 'eth_getBlockByNumber'
+      ? { timestamp: ethers.toQuantity(now) }
+      : good(method, params)
+  const { service: third } = await follow(fresh, good, good)
+  await third.poll()
+  assert.equal(third.lastPolledAt, 0)
 })
 
 test('a pause is known before the first burn is handed over', async () => {
   base.views.paused = true
-  burn(9900)
+  burn('alice')
   const { service } = await follow(good, good, good)
   const states: unknown[] = []
   service.onUnwrap(() => void states.push(service.paused))
@@ -429,29 +472,30 @@ test('a pause is known before the first burn is handed over', async () => {
   assert.match(warnings()[1], /wHIVE is not paused now/)
 })
 
-test('a pause in the middle of a long read is noticed after the range', async (t) => {
+test('a pause in the middle of a long read is noticed after the page', async (t) => {
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
-  let calls = 0
+  for (let i = 0; i < 600; i++) burn(`user ${i}`)
+  let reads = 0
   const node: Handler = (method, params) => {
-    calls += method === 'eth_call' ? 1 : 0
-    if (method === 'eth_getLogs' && Number(params[0].fromBlock) === 5001) {
+    const answer = good(method, params)
+    if (method === 'eth_call' && callOf(params) === 'paused') reads++
+    if (base.pages.at(-1)?.join() === '200,200') {
       now += 61_000
       base.views.paused = true
     }
-    return good(method, params)
+    return answer
   }
-  burn(4500)
-  burn(5500)
-  burn(9900)
   const { service } = await follow(node)
   const states: unknown[] = []
   service.onUnwrap(() => void states.push(service.paused))
   await service.poll()
-  assert.deepEqual(states, [false, false, true])
-  // The domain and three values at the start, and three after a minute, not after each of
-  // the 10 ranges
-  assert.equal(calls, 7)
+  assert.deepEqual(
+    [states[0], states[399], states[400], states.length],
+    [false, false, true, 600]
+  )
+  // At the start and after a minute, not after each page
+  assert.equal(reads, 2)
 })
 
 test('an operator whose key does not count is told once', async () => {
@@ -496,55 +540,17 @@ test('a contract which does not fit the operators is told once', async () => {
   assert.match((await poll(all, 3)).join(), /^3 of 3 signers .* wHIVE/)
 })
 
-test('the claims are read together with the burns', async () => {
-  const open = Promise.withResolvers<void>()
-  const asked = Promise.withResolvers<void>()
-  const node: Handler = async (method, params) => {
-    if (method === 'eth_getLogs') {
-      asked.resolve()
-      await open.promise
-    }
-    return good(method, params)
-  }
-  base.claims = [{ block: 9000, trxId: 'abc', opInTrx: 1 }]
-  const { service } = await follow(node, node, node)
-  const poll = service.poll()
-  let answer: boolean | undefined
-  service.hasMinted('abc', 1).then((minted: boolean) => (answer = minted))
-  await asked.promise
-  // Not "no", because then all the old deposits are signed again after a restart
-  assert.equal(answer, undefined)
-  open.resolve()
-  await poll
-  assert.equal(answer, true)
-  assert.equal(await service.hasMinted('abc', 0), false)
-})
-
-test('we read what the compiled contract writes', () => {
-  // From WrappedHive.sol on a local chain, because the mock uses our own definitions
-  const user =
-    '0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266'
-  const unwrap = wrappedHive.parseLog({
-    topics: [
-      '0x08105dfcc65dcc35d61e204c58c8a0a119590d24b2784a5e3dc93160a6adb65e',
-      user,
-    ],
-    data: '0x00000000000000000000000000000000000000000000000000000000000004d200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000005616c696365000000000000000000000000000000000000000000000000000000',
-  })!
-  assert.deepEqual([...unwrap.args].slice(1), [1234n, 'alice'])
-  const wrap = wrappedHive.parseLog({
-    topics: [
-      '0xa2fc6f13177b6c7539145ecfa5d9ed9725eaa891d3edcd24121bd67db806f9a3',
-      user,
-    ],
-    data: '0x000000000000000000000000000000000000000000000000000000000000c35000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000002861626162616261626162616261626162616261626162616261626162616261626162616261626162000000000000000000000000000000000000000000000000',
-  })!
-  const { amount, trxId, opInTrx } = wrap.args
-  assert.deepEqual([amount, trxId, opInTrx], [50_000n, 'ab'.repeat(20), 3n])
-  const selectors: string[] = []
-  wrappedHive.forEachFunction(({ selector }) => selectors.push(selector))
-  assert.equal(
-    selectors.sort().join(),
-    '0x3644e515,0x44dd8426,0x5c975abb,0x8c75ec80,0xd42f2f35'
-  )
+test('a deposit is minted only if more than half of the nodes say so', async () => {
+  const lying = (method: string, params: any) =>
+    method === 'eth_call' && callOf(params) === 'hasMinted'
+      ? ethers.toBeHex(1, 32)
+      : good(method, params)
+  const { service } = await follow(good, good, lying)
+  assert.equal(await service.hasMinted('abc', 1, 'finalized'), false)
+  base.mints = [{ trxId: 'abc', opInTrx: 1, isFinal: false }]
+  assert.equal(await service.hasMinted('abc', 1, 'finalized'), false)
+  assert.equal(await service.hasMinted('abc', 1, 'latest'), true)
+  assert.equal(await service.hasMinted('abc', 0, 'latest'), false)
+  const { service: other } = await follow(good, lying, () => null)
+  await assert.rejects(other.hasMinted('abc', 0, 'latest'), /More than half/)
 })

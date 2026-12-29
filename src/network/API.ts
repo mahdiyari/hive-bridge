@@ -194,7 +194,7 @@ export const API = (app: Express) => {
     res.json(
       paginate(req, res, burns).map(({ payout, ...burn }) => ({
         id: payout?.key ?? burn.id,
-        trxHash: burn.trx,
+        messenger: burn.messenger,
         txId: payout?.txId,
         to: burn.to,
         amount: burn.amount,

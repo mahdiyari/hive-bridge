@@ -93,11 +93,10 @@ export const askMajority = <T>(
     open--
     // Does nothing after resolve()
     if (Math.max(0, ...votes.values()) + open < needed) {
-      const answers = [...said].map(([name, text]) => `${name}: ${text}`)
       reject(
         new Error(
-          `More than half of the nodes must give the same answer to ${question}. ${answers.join(
-            ', '
+          `More than half of the nodes must give the same answer to ${question}. ${toList(
+            said
           )}`
         )
       )
@@ -105,3 +104,44 @@ export const askMajority = <T>(
   })
   return promise.finally(() => stop.abort())
 }
+
+/** The nodes need less than a second. A silent one must not delay every question */
+const MAX_LEAD = 2_000
+
+/**
+ * Ask all the nodes for a number which only grows, like the nonce of an address. Some are
+ * always behind the others, so they seldom agree on one. Returns the highest which more than
+ * half of all the nodes have reached - throws if less of them answer
+ */
+export const askReached = async (
+  nodes: string[],
+  question: string,
+  ask: (node: string, signal: AbortSignal) => Promise<number>
+) => {
+  const needed = majority(nodes)
+  const numbers: number[] = []
+  const said: Map<string, string> = new Map()
+  const stop = new AbortController()
+  const lead = Promise.withResolvers<void>()
+  const all = nodes.map(async (node) => {
+    try {
+      numbers.push(await ask(node, stop.signal))
+      if (numbers.length === needed) {
+        setTimeout(lead.resolve, MAX_LEAD)
+      }
+    } catch (e) {
+      said.set(nodeName(node), (e as Error).message)
+    }
+  })
+  await Promise.race([Promise.all(all), lead.promise])
+  stop.abort()
+  if (numbers.length < needed) {
+    throw new Error(
+      `More than half of the nodes must answer to ${question}. ${toList(said)}`
+    )
+  }
+  return numbers.sort((a, b) => b - a)[needed - 1]
+}
+
+const toList = (said: Map<string, string>) =>
+  [...said].map(([name, text]) => `${name}: ${text}`).join(', ')

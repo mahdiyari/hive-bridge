@@ -29,14 +29,14 @@ const deposit = (amount: string, agoMs = 0) => {
   return hive.history.at(-1)![1]
 }
 // The mock needs the oldest ones first
-// Less than an hour is left for the claim
+// Less than an hour is left for the mint
 const tooOld = deposit('20.000 HIVE', 29.97 * DAY)
 const oldest = deposit('21.000 HIVE', 29.94 * DAY)
-const oldAndClaimed = deposit('20.000 HIVE', 8 * DAY)
-base.claims.push({ block: 9000, trxId: oldAndClaimed.trx_id, opInTrx: 0 })
+const oldAndMinted = deposit('20.000 HIVE', 8 * DAY)
+base.mints.push({ trxId: oldAndMinted.trx_id, opInTrx: 0 })
 const old = deposit('21.000 HIVE', 7.005 * DAY)
 // The contract of HBD was replaced
-const claimedBefore = deposit('20.000 HBD', 6 * DAY)
+const mintedBefore = deposit('20.000 HBD', 6 * DAY)
 const firstOfNew = deposit('21.000 HBD', 5 * DAY)
 config.base.sepolia.contract.hbdGenesis = firstOfNew.block
 speedUp(50)
@@ -55,7 +55,7 @@ const { BASEHIVE, BASEHBD } = addedChainServices
 const read = Promise.withResolvers<void>()
 const answer = base.handler
 base.handler = async (method, params) => {
-  if (method === 'eth_getLogs') await read.promise
+  if (method === 'eth_call') await read.promise
   return answer(method, params)
 }
 const send = mock.method(p2pNetwork, 'sendMessage')
@@ -70,6 +70,9 @@ addChainService(hiveService, BASEHIVE)
 addChainService(hiveService, BASEHBD)
 hiveService.start()
 
+/** The rests get longer until 10 minutes, too long for a test */
+setInterval(() => pendingWraps.wraps.forEach((wrap) => (wrap.delay = 0)), 100)
+
 const find = ({ trx_id, op_in_trx }: any) =>
   [...pendingWraps.wraps.values()].find(
     ({ data }) => data.trxId === trx_id && data.opInTrx === op_in_trx
@@ -81,7 +84,7 @@ const signed = (item: any) =>
     return wrap?.signatures.has('op1') && wrap
   })
 
-test('nothing is pending before the claims and the signers are known', async () => {
+test('nothing is pending before the signers are known', async () => {
   await until('the deposits', () => (hiveService as any).accepted.size === 6)
   await wait(200)
   assert.equal(pendingWraps.wraps.size, 0)
@@ -89,18 +92,16 @@ test('nothing is pending before the claims and the signers are known', async () 
   await signed(old)
 })
 
-test('after a start every deposit is offered until its end, but not if it is claimed', async () => {
+test('after a start every deposit is offered until its end, but not if it is minted', async () => {
   await signed(oldest)
-  assert.equal(find(tooOld), undefined)
-  assert.equal(find(oldAndClaimed), undefined)
+  await until('the other two', () => !find(tooOld) && !find(oldAndMinted))
 })
 
 test('a new contract only gets the deposits since its first block, and the other one keeps its own', async () => {
   const { data } = await signed(firstOfNew)
-  // The user claims on the contract of this token
   assert.equal(data.symbol, 'HBD')
   assert.equal(data.contract, BASEHBD.contractAddress)
-  assert.equal(find(claimedBefore), undefined)
+  assert.equal(find(mintedBefore), undefined)
   // Older than the new contract
   assert.ok(find(old))
 })
@@ -200,46 +201,71 @@ test('many deposits at once neither block the node nor flood the peers', async (
   sign.mock.restore()
 })
 
-test('a new deposit does not wait behind old ones without enough signatures', async (t) => {
-  const START = Math.floor(Date.now() / 1000) * 1000
-  const create = (trxId: string) =>
-    new Wrap(BASEHIVE, ADDRESS, 10_000, {
-      ...{ from: 'alice', to: 'bridge4', memo: '', amount: '10.000 HIVE' },
-      ...{ blockNum: 1, trxInBlock: 0, opInTrx: 0, timestamp: START },
-      trxId,
-    })
-  const wraps = ['a', 'b', 'c'].map((id) => create(id))
-  const hashes = wraps.map(({ msgHash }) => msgHash)
-  // The test above left 100 which wait
-  const old = [...pendingWraps.wraps.values()]
-    .filter(({ signatures }) => signatures.size < 2)
-    .map(({ msgHash }) => msgHash)
-    // The newest first
-    .reverse()
-  // So a round takes much longer than the time until the second request
-  const hasMinted = BASEHIVE.hasMinted.bind(BASEHIVE)
-  t.mock.method(BASEHIVE, 'hasMinted', async (id: string, op: number) => {
-    await wait(10)
-    return hasMinted(id, op)
+/** Add a deposit of this age directly */
+const add = (trxId: string, ageMs: number) => {
+  const timestamp = Math.floor((Date.now() - ageMs) / 1000) * 1000
+  const wrap = new Wrap(BASEHIVE, ADDRESS, 10_000, {
+    ...{ from: 'alice', to: 'bridge4', memo: '', amount: '10.000 HIVE' },
+    ...{ blockNum: 1, trxInBlock: 0, opInTrx: 0, timestamp },
+    trxId,
   })
+  pendingWraps.addWrap(wrap)
+  return wrap
+}
+
+test('a new deposit does not wait behind hundreds of old ones', async () => {
   const asked: string[] = []
-  const add = () => wraps.forEach((wrap) => pendingWraps.addWrap(wrap))
-  ask.mock.mockImplementation((hash) => {
-    // They come at the start of a round
-    if (hash === old[0] && asked.length === 0) add()
-    if (hash === old[0] || asked.length > 0) asked.push(hash)
-  })
-  const count = () => asked.filter((hash) => hashes.includes(hash)).length
-  await until('the second requests', () => count() === 6)
+  ask.mock.mockImplementation((hash) => asked.push(hash))
+  const old = Array.from(
+    { length: 200 },
+    (_, i) => add(`old ${i}`, DAY).msgHash
+  )
+  const count = () => old.filter((hash) => asked.includes(hash)).length
+  await until('some of them', () => count() > 10)
+  const before = count()
+  const hashes = ['a', 'b', 'c'].map((id) => add(id, 0).msgHash)
+  await until('the new ones', () => hashes.every((h) => asked.includes(h)))
+  assert.ok(count() <= before + 2, `${count() - before} old ones before them`)
+  // The newest first, because the others can be hundreds
+  const order = asked.filter((hash) => hashes.includes(hash)).slice(0, 3)
+  assert.deepEqual(order, hashes.toReversed())
+  // And nobody is forgotten, however many there are
+  await until('all', () => count() === old.length)
   ask.mock.restore()
-  // The newest first, because the others can be thousands
-  assert.deepEqual(asked.slice(1, 4), hashes.toReversed())
-  // Again before the end of the round, because the peers can find them after us
-  assert.ok(!asked.includes(old.at(-1)!))
+  pendingWraps.wraps.forEach(({ msgHash }) => {
+    if (old.includes(msgHash)) pendingWraps.wraps.delete(msgHash)
+  })
+})
+
+test('an error keeps the deposit, and the RPC nodes get only some requests per second', async (t) => {
+  const wrap = add('unlucky', DAY)
+  const asked: number[] = []
+  let isBroken = true
+  for (const service of [BASEHIVE, BASEHBD]) {
+    t.mock.method(service, 'hasMinted', async () => {
+      asked.push(performance.now())
+      if (isBroken) throw new Error('rate limited')
+      return false
+    })
+  }
+  await until('some errors', () => asked.length > 20)
+  assert.ok(pendingWraps.wraps.has(wrap.msgHash))
+  // Not signed, because we don't know if it is minted already
+  assert.equal(wrap.signatures.size, 0)
+  const lines = warning.mock.calls.filter(({ arguments: [, e] }) =>
+    String(e).includes('rate limited')
+  )
+  assert.equal(lines.length, 1)
+  isBroken = false
+  await until('our signature', () => wrap.signatures.has('op1'))
+  // By the clock of the timers, which are faster in the tests
+  const seconds = (asked.at(-1)! - asked[0]) / 1000
+  assert.ok(asked.length / seconds < 4, `${asked.length} in ${seconds} s`)
+  pendingWraps.wraps.delete(wrap.msgHash)
 })
 
 test('deposits are also signed while the contract is paused', async () => {
-  // The contract refuses the claims by itself, and after the pause users can claim at once
+  // The contract refuses the mints by itself, and after the pause they go on at once
   base.views.paused = true
   await until('the pause', () => BASEHIVE.paused)
   await signed(deposit('23.000 HIVE'))
@@ -294,38 +320,34 @@ test('a deposit is offered until an hour before its end', async () => {
   travel(-90 * DAY)
   hive.handler = reply
   assert.ok(find(late))
-  const wrap = find(late)
   travel(1.2 * 3_600_000)
   await until('the end', () => !find(late))
-  // It can be in the queue twice
-  await (pendingWraps as any).process(wrap)
-  // For the refunds. Not for the ones which were expired at the start, because we can't
-  // know if they are claimed
+  // For the refunds
   const lines = warning.mock.calls
     .map(({ arguments: [line] }) => String(line))
-    .filter((line) => line.includes('we saw no claim yet'))
+    .filter((line) => line.includes('we saw no mint yet'))
   const count = ({ trx_id }: any) =>
     lines.filter((line) => line.includes(trx_id)).length
-  assert.deepEqual([oldest, old, late].map(count), [1, 1, 1])
-  assert.deepEqual([tooOld, oldAndClaimed].map(count), [0, 0])
+  assert.deepEqual([tooOld, oldest, old, late].map(count), [1, 1, 1, 1])
+  assert.equal(count(oldAndMinted), 0)
   const end = new Date(Date.parse(late.timestamp + 'Z') + 30 * DAY)
   assert.deepEqual(
     lines.filter((line) => line.includes(late.trx_id)),
     [
       `Deposit ${
         late.trx_id
-      }:0 of 26.000 HIVE from alice to ${ADDRESS} ends at ${end.toISOString()}, and we saw no claim yet. Before you pay it back, check hasMinted after the end, see the README`,
+      }:0 of 26.000 HIVE from alice to ${ADDRESS} ends at ${end.toISOString()}, and we saw no mint yet. Before you pay it back, check hasMinted after the end, see the README`,
     ]
   )
 })
 
-test('a claimed deposit gives no line for a refund, also if it is expired', async (t) => {
-  const deposit = { trxId: 'claimed', opInTrx: 0, from: 'alice', timestamp: 0 }
+test('a minted deposit gives no line for a refund, also if it is expired', async (t) => {
+  const deposit = { trxId: 'minted', opInTrx: 0, from: 'alice', timestamp: 0 }
   const wrap = new Wrap(BASEHIVE, ADDRESS, 10_000, deposit as any)
   t.mock.method(BASEHIVE, 'hasMinted', async () => true)
   pendingWraps.wraps.set(wrap.msgHash, wrap)
   await (pendingWraps as any).process(wrap)
   assert.equal(pendingWraps.wraps.get(wrap.msgHash), undefined)
   const lines = warning.mock.calls.map(({ arguments: [line] }) => String(line))
-  assert.ok(!lines.some((line) => line.includes('Deposit claimed:0')))
+  assert.ok(!lines.some((line) => line.includes('Deposit minted:0')))
 })

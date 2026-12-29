@@ -15,7 +15,6 @@ import {
   HiveMock,
   keyOf,
   startMocks,
-  txHash,
   until,
   wait,
 } from './mock'
@@ -132,7 +131,7 @@ afterEach(removeAll)
 
 /** A pending payout and how to sign it */
 const pendingPayout = async (name: string) => {
-  const payout = (await addPayout(txHash(name), 'op1')).payout!
+  const payout = (await addPayout('op1')).payout!
   const sign = (key: string) => keyOf(key).sign(payout.digest).customToString()
   /** @param signed Operators and their signatures */
   const message = (signed: [string, string][], isPrivate = false) => ({

@@ -17,7 +17,6 @@ import {
   speedUp,
   startMocks,
   travel,
-  txHash,
   until,
   watchRejections,
 } from './mock'
@@ -842,7 +841,7 @@ test('payouts leave the resource credits to a change of the signers', async () =
     if (type === 'account_update' && !hasCredits) throw new Error(noCredits(1))
     return realHive(method, params)
   }
-  const burn = await addPayout(txHash('credits'), 'alice')
+  const burn = await addPayout('alice')
   // The loop of the real node uses this one
   stop(governance)
   governance = shared

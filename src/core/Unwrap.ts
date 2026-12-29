@@ -2,16 +2,17 @@ import { Transaction } from 'hive-tx'
 import { config } from '@/core/config'
 import { ChainService, UnwrapEvent } from '@/types/chain.types'
 import { hiveTime } from '@/utils/hive.utils'
+import { Rest } from '@/utils/time.utils'
 import { Signatures } from './Signatures'
 
 export const WAITS_FOR_TURN = 'waits for its turn, the biggest burns are first'
 
 /** A burn on another chain which must be paid once on Hive */
-export class Burn {
-  /** Unique id of the burn - transaction hash:log index */
+export class Burn implements Rest {
+  /** Contract:index in its list. The index alone starts again in a new contract */
   readonly id: string
-  /** Transaction hash */
-  readonly trx: string
+  /** Who burned. For a burn to an account which doesn't exist */
+  readonly messenger: string
   /** Every payout of this burn has this memo and no other payout has it */
   readonly memo: string
   readonly to: string
@@ -26,16 +27,13 @@ export class Burn {
   status = WAITS_FOR_TURN
   /** The node will not pay it */
   byHand = false
-  /** The loop skips it until then. By performance.now(), because the clock can jump */
   restsUntil = 0
-  /** The last rest, the next one is longer */
   delay = 0
 
   constructor(readonly chain: ChainService, event: UnwrapEvent) {
-    const { trx, logIndex, blockTime, amount, username } = event
-    // One transaction can have several burns
-    this.id = `${trx}:${logIndex}`
-    this.trx = trx
+    const { index, messenger, blockTime, amount, username } = event
+    this.id = `${chain.contractAddress}:${index}`
+    this.messenger = messenger
     this.memo = `${chain.name}:${this.id}`
     this.to = username.toLowerCase()
     this.value = Number(amount) / 1000

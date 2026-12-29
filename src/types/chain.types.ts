@@ -6,11 +6,14 @@ import { ContractArgs, Method } from './governance.types'
 export interface ChainService {
   start(): void
   onUnwrap(cb: (event: UnwrapEvent) => void): void
-  /**
-   * Waits for the first read, so the signers and the threshold are known after it.
-   * Still false for some time after the claim
-   */
-  hasMinted(trxId: string, opInTrx: number): Promise<boolean>
+  /** The contract is checked, and its signers and threshold are known */
+  ready: Promise<void>
+  /** Only what is finalized stays, but that is false for 13 to 33 minutes after the mint */
+  hasMinted(
+    trxId: string,
+    opInTrx: number,
+    block: 'latest' | 'finalized'
+  ): Promise<boolean>
   /**
    * @argument amount Amount without decimals i.e. "1.123 HIVE" => 1123
    * @argument deadline Last second for the claim, as a Unix time in seconds
@@ -45,7 +48,7 @@ export interface ChainService {
   contractAddress: string
   /** The first Hive block for this contract */
   genesis: number
-  /** Last time when the events were read until a recent block */
+  /** Last time when the burns were read until a recent block */
   lastPolledAt: number
   /** Infinity until it is known */
   multisigThreshold: number
@@ -58,9 +61,10 @@ export interface ChainService {
 export interface UnwrapEvent {
   /** In seconds */
   blockTime: number
-  trx: string
-  /** Position in the block - unique with trx */
-  logIndex: number
+  /** Position in the list of the contract */
+  index: number
+  /** Who burned */
+  messenger: string
   amount: bigint
   username: string
 }

@@ -14,7 +14,6 @@ import {
   speedUp,
   startMocks,
   travel,
-  txHash,
   until,
   wait,
 } from './mock'
@@ -46,7 +45,7 @@ const receive = (type: string, data: any) =>
   )
 
 test('a re-encoded Hive signature does not block the payout', async () => {
-  const { key, digest } = (await addPayout(txHash('f17'), 'alice')).payout!
+  const { key, digest } = (await addPayout('alice')).payout!
   for (const name of names.slice(0, 3)) {
     const signature = keyOf(name).sign(digest).customToString()
     // The attacker is first
@@ -124,7 +123,7 @@ test('an operator cannot block their own removal with a re-encoded vote', async 
 })
 
 test('signatures of unknown operators cost no CPU', async () => {
-  const { key, digest } = (await addPayout(txHash('f4'), 'alice')).payout!
+  const { key, digest } = (await addPayout('alice')).payout!
   const { msgHash } = await addWrap('f4')
   const hiveSignature = keyOf('evil').sign(digest).customToString()
   const baseSignature = baseKeyOf('evil').sign(msgHash).serialized
@@ -245,8 +244,8 @@ test('two operators with the same key block neither payouts nor treasury changes
   hive.accounts.op7.active = hive.accounts.op6.active
   operators.get('op7')!.publicKey = operators.get('op6')!.publicKey
   const keys = { op5: keyOf('op5'), op6: keyOf('op6'), op7: keyOf('op6') }
-  const id = txHash('same key')
-  const payout = (await addPayout(id, 'alice')).payout!
+  const burn = await addPayout('alice')
+  const payout = burn.payout!
   for (const [name, key] of Object.entries(keys)) {
     const signature = key.sign(payout.digest).customToString()
     assert.equal(payout.addSignature(name, signature), 'added')
@@ -254,7 +253,7 @@ test('two operators with the same key block neither payouts nor treasury changes
     assert.equal(payout.addSignature(name, signature), 'ignored')
   }
   await until('the payout', () =>
-    hive.payouts.some(([, , memo]) => memo === `BASE:${id}:0`)
+    hive.payouts.some(([, , memo]) => memo === burn.memo)
   )
   // Newer than the other removal, and the loop has seen that it is executed
   travel(60_000)
