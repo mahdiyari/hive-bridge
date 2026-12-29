@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { ethers } from 'ethers'
 import express from 'express'
 import { wrappedHive } from '@/blockchain/base/contract'
 import {
@@ -210,18 +209,8 @@ test('a wrap has everything to mint it by hand', async () => {
   )
   assert.equal(expiration, 'in 30 days')
   assert.deepEqual(signatures, [signature])
-  assert.deepEqual(data, {
-    chainName: 'BASE',
-    symbol: 'HIVE',
-    address: ethers.getAddress('0x' + 'ab'.repeat(20)),
-    amount: 9970,
-    fee: 30,
-    trxId: 'newest',
-    opInTrx: 0,
-    deadline: wrap.timestamp / 1000 + 30 * 86_400,
-    contract: addedChainServices.BASEHIVE.contractAddress,
-    username: 'alice',
-  })
+  // What is in it is checked in wraps.test.ts
+  assert.deepEqual(data, wrap.data)
 })
 
 test('the fields which others read are still there', async () => {
