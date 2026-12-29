@@ -37,7 +37,7 @@ const get = (path: string) =>
   })
 
 test('a node which starts misses nothing from before the start', async () => {
-  hive.transfer('alice', '10.000 HIVE', 'BASE:0x' + 'ab'.repeat(20))
+  hive.transfer('alice', '10.000 HIVE', `BASE:0x${'11'.repeat(20)}`)
   hive.transfer('op1', '0.001 HIVE', 'governance:BASEHIVE:start:pause:null:0')
   base.burns.push({ amount: 5000n, username: 'alice' })
   // The operators are not known at first

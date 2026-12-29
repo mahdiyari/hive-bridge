@@ -435,13 +435,14 @@ export const addWrap = async (trxId: string, timestamp = Date.now()) => {
   const { addedChainServices } = await import('@/blockchain')
   const { BASEHIVE } = addedChainServices
   await BASEHIVE.ready
-  const address = '0x' + 'ab'.repeat(20)
+  const address = ethers.getAddress('0x' + 'ab'.repeat(20))
   // The time of a block is in whole seconds
   const seconds = Math.floor(timestamp / 1000)
   const deposit = {
     trxId,
     opInTrx: 0,
     from: 'alice',
+    amount: '10.000 HIVE',
     timestamp: seconds * 1000,
   }
   const wrap = new Wrap(BASEHIVE, address, 10_000, deposit as TransferBody)

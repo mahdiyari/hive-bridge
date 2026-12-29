@@ -1,4 +1,3 @@
-import { ethers } from 'ethers'
 import { config } from '@/core/config'
 import { hiveService } from '@/blockchain/hive/HiveService'
 import { ChainService } from '@/types/chain.types'
@@ -6,15 +5,15 @@ import { TransferBody } from '@/types/hive.types'
 import { Rest } from '@/utils/time.utils'
 import { Signatures } from './Signatures'
 
-/** So the user has time for the claim after seeing the signatures */
+/** So there is time for the mint after seeing the signatures */
 const RESERVE = 60 * 60 * 1000 // 1 hour in ms
 
 /** A mint can't be final before this. On Base it was 13 to 33 minutes */
 const MIN_FINALITY = 10 * 60 * 1000
 
-/** A deposit on Hive which the user can claim on another chain */
+/** A deposit on Hive which is minted on another chain */
 export class Wrap implements Rest {
-  /** What the user needs for the claim, besides the signatures */
+  /** What the contract needs for the mint, besides the signatures */
   readonly data
   /** The operators sign this */
   readonly msgHash: string
@@ -26,24 +25,29 @@ export class Wrap implements Rest {
   restsUntil = 0
   delay = 0
 
-  /** @param amount Without decimals i.e. "1.123 HIVE" => 1123 */
+  /** @param value Of the whole deposit, without decimals i.e. "1.123 HIVE" => 1123 */
   constructor(
     readonly chain: ChainService,
     address: string,
-    amount: number,
-    { trxId, opInTrx, from, timestamp }: TransferBody
+    value: number,
+    readonly deposit: TransferBody
   ) {
+    const { trxId, opInTrx, from, timestamp } = deposit
+    // Whole numbers until the last step, because 10,000 * 0.003 is more than 30
+    const fee = Math.ceil((value * config.general.wrapFeePerMille) / 1000)
+    const amount = value - fee
     // From the Hive block, because all the operators must sign the same one
-    const deadline = (timestamp + config.general.claimPeriod) / 1000
+    const deadline = (timestamp + config.general.mintPeriod) / 1000
     this.data = {
       chainName: chain.name,
       symbol: chain.symbol,
-      // Make sure the address is checksumed
-      address: ethers.getAddress(address),
+      address,
+      // What the contract mints
       amount,
+      fee,
       trxId,
       opInTrx,
-      // Last second in which the contract accepts the claim
+      // Last second in which the contract accepts it
       deadline,
       contract: chain.contractAddress,
       username: from,

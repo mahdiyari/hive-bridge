@@ -15,8 +15,8 @@ export interface ChainService {
     block: 'latest' | 'finalized'
   ): Promise<boolean>
   /**
-   * @argument amount Amount without decimals i.e. "1.123 HIVE" => 1123
-   * @argument deadline Last second for the claim, as a Unix time in seconds
+   * @argument amount After the fee, without decimals i.e. "1.123 HIVE" => 1123
+   * @argument deadline Last second for the mint, as a Unix time in seconds
    */
   hashWrapMsg(
     address: string,
@@ -27,7 +27,8 @@ export interface ChainService {
   ): string
   /** By the active key of our operator */
   signMsgHash(msgHash: string): Promise<string>
-  isAddress(address: string): boolean
+  /** The mint can't be undone, so an address with a typo or a useless one is refused */
+  isRecipient(address: string): boolean
   toAddress(publicKey: string): string
   /** @argument startedAt Time of the Hive block with the start in ms */
   hashProposal(method: Method, startedAt: number, args: ContractArgs): string

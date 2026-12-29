@@ -25,7 +25,7 @@ const signers: [string, string][] = [
 base.signers = signers
 /** Returns the item in the history of the treasury */
 const deposit = (amount: string, agoMs = 0) => {
-  hive.transfer('alice', amount, `BASE:${ADDRESS.toLowerCase()}`, { agoMs })
+  hive.transfer('alice', amount, `BASE:${ADDRESS}`, { agoMs })
   return hive.history.at(-1)![1]
 }
 // The mock needs the oldest ones first
@@ -117,7 +117,9 @@ test('a deposit is signed with its exact content, and only our signature is shar
     chainName: 'BASE',
     symbol: 'HIVE',
     address: ADDRESS,
-    amount: 16_002,
+    // 0.3% is 48.006, and a part of 0.001 counts as a whole one
+    amount: 15_953,
+    fee: 49,
     trxId: item.trx_id,
     opInTrx: 3,
     deadline,
@@ -127,7 +129,7 @@ test('a deposit is signed with its exact content, and only our signature is shar
   assert.equal(timestamp, Date.parse(item.timestamp + 'Z'))
   assert.equal(
     msgHash,
-    BASEHIVE.hashWrapMsg(ADDRESS, 16_002, item.trx_id, 3, deadline)
+    BASEHIVE.hashWrapMsg(ADDRESS, 15_953, item.trx_id, 3, deadline)
   )
   const ours = baseKeyOf('op1').sign(msgHash).serialized
   assert.deepEqual(signatures.list, [ours])
@@ -160,7 +162,7 @@ test('a deposit which fails in every round does not hold up the others', async (
   const other = deposit('25.000 HIVE')
   const bad = deposit('24.000 HIVE')
   const deadline = Date.parse(bad.timestamp + 'Z') / 1000 + 30 * 86_400
-  const badHash = BASEHIVE.hashWrapMsg(ADDRESS, 24_000, bad.trx_id, 0, deadline)
+  const badHash = BASEHIVE.hashWrapMsg(ADDRESS, 23_928, bad.trx_id, 0, deadline)
   const real = BASEHIVE.signMsgHash.bind(BASEHIVE)
   const sign = t.mock.method(BASEHIVE, 'signMsgHash', async (hash: string) => {
     if (hash === badHash) throw new Error('a bug')

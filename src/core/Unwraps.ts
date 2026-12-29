@@ -172,7 +172,7 @@ class Unwraps {
   private sign({ chain, memo }: Burn, payout: Payout, start: number) {
     // The operators pause the contract when something is wrong. New burns are impossible
     // then, and the ones from just before the pause wait. Payouts which we already signed
-    // go on, and so do deposits, because the contract itself refuses their claims
+    // go on, and so do deposits, because the contract itself refuses their mints
     if (chain.paused) {
       return 'waits until the contract is not paused'
     }

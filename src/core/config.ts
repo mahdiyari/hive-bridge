@@ -40,15 +40,19 @@ export const config = {
     port: Number(getEnv('PORT') || 3018),
     knownPeers: getList('PEERS'),
     minimumWrapAmount: 10, // 10 HIVE/HBD
-    // A deposit can be claimed for this long. The operators sign the end of it, so all of
+    // Of every deposit, rounded up to the next 0.001. It stays in the treasury. The operators
+    // sign the rest, so all of them need the same number. To change it, apply the new one only
+    // from a Hive block on, because a restart signs the deposits of the last 30 days again
+    wrapFeePerMille: 3, // 0.3%
+    // A deposit can be minted for this long. The operators sign the end of it, so all of
     // them need the same number
-    claimPeriod: 30 * 24 * 60 * 60 * 1000, // 30 days in ms
+    mintPeriod: 30 * 24 * 60 * 60 * 1000, // 30 days in ms
     // A node which starts doesn't pay older burns, because someone could have paid them by
     // hand with another memo. See the README before you change it
     burnCutoff: 8 * 24 * 60 * 60 * 1000, // 8 days in ms
-    /** A node which starts reads the deposits, claims, burns and payouts of this time */
+    /** A node which starts reads the deposits, burns and payouts of this time */
     get historyDepth() {
-      return Math.max(this.claimPeriod, this.burnCutoff)
+      return Math.max(this.mintPeriod, this.burnCutoff)
     },
   },
   hive: {
@@ -78,7 +82,7 @@ export const config = {
       chainId: 84532,
       contract: {
         // The node doesn't start until all of it is set. To replace a contract, follow the
-        // steps in the README, because with only a new address a deposit can be claimed on
+        // steps in the README, because with only a new address a deposit can be minted on
         // the old and the new one
         hive: '0x0000',
         hiveGenesis: Infinity,

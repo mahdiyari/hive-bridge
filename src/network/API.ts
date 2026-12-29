@@ -151,6 +151,7 @@ export const API = (app: Express) => {
       },
       config: {
         minimum_wrap_amount: config.general.minimumWrapAmount,
+        wrap_fee_per_mille: config.general.wrapFeePerMille,
         hive_treasury: config.hive.treasury,
         operator_timeout_ms: config.network.operators.timeout,
       },
@@ -247,6 +248,7 @@ export const API = (app: Express) => {
   app.get('/config', (_req, res) => {
     res.json({
       minimum_wrap_amount: config.general.minimumWrapAmount,
+      wrap_fee_per_mille: config.general.wrapFeePerMille,
       hive_treasury: config.hive.treasury,
       hive_multisig_threshold: hiveMultisigThreshold,
       chains: getChainDetails(),

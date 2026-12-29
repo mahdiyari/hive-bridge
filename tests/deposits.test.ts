@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
+import { ethers } from 'ethers'
+import { TransferBody } from '@/types/hive.types'
 import {
   BaseMock,
   HiveMock,
@@ -11,6 +13,7 @@ import {
 } from './mock'
 
 const ADDRESS = '0x' + '11'.repeat(20)
+const CHECKSUMMED = ethers.getAddress('0x' + 'ab'.repeat(20))
 const crashes = watchRejections()
 speedUp(50)
 const hive = new HiveMock(['op1', 'op2'], 2, ['alice'])
@@ -23,6 +26,7 @@ const { HiveService, hiveService: realHiveService } = await import(
 const { addedChainServices } = await import('@/blockchain')
 const { addChainService } = await import('@/core/addChainService')
 const { pendingWraps } = await import('@/core/Wraps')
+const { Wrap } = await import('@/core/Wrap')
 const { logger } = await import('@/utils/logger')
 
 test('no deposit can stop the node or the deposits after it', async () => {
@@ -44,6 +48,20 @@ test('no deposit can stop the node or the deposits after it', async () => {
   ]) {
     hive.transfer('alice', '20.000 HIVE', memo)
   }
+  // The mint can't be undone
+  const { contractAddress } = addedChainServices.BASEHIVE
+  const badAddresses = [
+    CHECKSUMMED.toLowerCase(),
+    // One letter is not a capital one
+    CHECKSUMMED.slice(0, -1) + CHECKSUMMED.at(-1)!.toLowerCase(),
+    CHECKSUMMED.slice(2),
+    ethers.getIcapAddress(CHECKSUMMED),
+    ethers.ZeroAddress,
+    contractAddress,
+  ]
+  for (const address of badAddresses) {
+    hive.transfer('alice', '21.000 HIVE', `BASE:${address}`)
+  }
   // Not a deposit of wHIVE
   hive.transfer('alice', '33.000 HBD', `BASE:${ADDRESS}`)
   // Below the minimum
@@ -57,7 +75,7 @@ test('no deposit can stop the node or the deposits after it', async () => {
   hiveService.start()
 
   const amounts = () =>
-    [...pendingWraps.wraps.values()].map((w) => w.data.amount)
+    [...pendingWraps.wraps.values()].map((w) => w.data.amount + w.data.fee)
   await until('the valid deposits', () => amounts().length === 3)
   await wait(200)
   assert.deepEqual(amounts().sort(), [10000, 16001, 16100])
@@ -75,6 +93,10 @@ test('no deposit can stop the node or the deposits after it', async () => {
     'Ignored of 20.000 HIVE from alice: memo without a chain name',
     'Ignored of 20.000 HIVE from alice: invalid address "0x123"',
     'Ignored of 20.000 HIVE from alice: memo without a chain name',
+    ...badAddresses.map(
+      (address) =>
+        `Ignored of 21.000 HIVE from alice: invalid address "${address}"`
+    ),
     'Ignored of 9.999 HIVE from alice: lower than minimum',
   ])
   assert.deepEqual(crashes, [])
@@ -111,4 +133,24 @@ test('a deposit is offered until its mint is final', async () => {
   mint.isFinal = true
   await until('the end', () => !isPending(other))
   assert.deepEqual(crashes, [])
+})
+
+test('the fee is 0.3%, rounded up to the next 0.001', () => {
+  const { BASEHIVE } = addedChainServices
+  const feeOf = (value: number) =>
+    new Wrap(BASEHIVE, ADDRESS, value, {
+      ...{ trxId: 'fee', opInTrx: 0, timestamp: 0 },
+    } as TransferBody).data
+  for (const [value, fee] of [
+    // Exact ones must not get 0.001 more
+    [10_000, 30],
+    [10_001, 31],
+    [11_000, 33],
+    [16_001, 49],
+    [1_000_000, 3000],
+    [500_000_000_001, 1_500_000_001],
+  ]) {
+    const { amount, fee: found } = feeOf(value)
+    assert.deepEqual([found, amount], [fee, value - fee])
+  }
 })

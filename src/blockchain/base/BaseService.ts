@@ -358,7 +358,15 @@ export class BaseService implements ChainService {
     }
   }
 
-  isAddress = ethers.isAddress
+  /** Without the capital letters of the checksum nobody would notice a typo */
+  isRecipient(address: string) {
+    return (
+      ethers.isAddress(address) &&
+      ethers.getAddress(address) === address &&
+      address !== ethers.ZeroAddress &&
+      address !== this.contractAddress
+    )
+  }
 
   /** Convert Hive public key to an address on Base */
   toAddress(publicKey: string) {

@@ -97,10 +97,9 @@ class Wraps {
     if (!wrap.isExpired()) {
       return false
     }
-    const amount = `${(data.amount / 1000).toFixed(3)} ${data.symbol}`
     const end = new Date(data.deadline * 1000).toISOString()
     logger.warning(
-      `Deposit ${trxId}:${opInTrx} of ${amount} from ${data.username} to ${data.address} ends at ${end}, and we saw no mint yet. Before you pay it back, check hasMinted after the end, see the README`
+      `Deposit ${trxId}:${opInTrx} of ${wrap.deposit.amount} from ${data.username} to ${data.address} ends at ${end}, and we saw no mint yet. Before you pay it back, check hasMinted after the end, see the README`
     )
     return true
   }

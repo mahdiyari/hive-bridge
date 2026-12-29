@@ -44,7 +44,7 @@ const addDeposit = async (chain: ChainService, transfer: TransferBody) => {
   if (chainName.toLowerCase() !== chain.name.toLowerCase()) {
     return ignore('memo without a chain name')
   }
-  if (!chain.isAddress(address)) {
+  if (!chain.isRecipient(address)) {
     return ignore(`invalid address ${JSON.stringify(address)}`)
   }
   const wrap = new Wrap(chain, address, amount, transfer)
