@@ -4,9 +4,9 @@ A bridge that moves HIVE and HBD between Hive and Base. Each operator runs this 
 The nodes watch both chains, share signatures peer to peer, and move funds only when
 enough operators have signed.
 
-**Status:** made for the testnet Base Sepolia, the contracts are not deployed yet. Before the
-switch to mainnet it needs another treasury account than on the testnet: the contracts can have
-the same address on both chains, and then the old payouts look like the ones of new burns.
+**Status:** made for the testnet Base Sepolia, the contracts are not deployed yet. The mainnet
+launch is on hold because of open questions about its effectiveness in the current market,
+not because of the software.
 
 - [How it works, and the API](docs/public-bridge-explainer.md)
 - [Contract on Base](https://github.com/mahdiyari/hive-bridge-base) (Solidity, with tests)
