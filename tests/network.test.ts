@@ -70,7 +70,7 @@ const connect = async (options: ClientOptions = {}) => {
   ws.send(
     encode({
       type: 'HELLO',
-      data: { peerId, port: 7777, version: '1.0.0-beta.3' },
+      data: { peerId, port: 7777, version: '1.0.0-beta.4' },
       private: true,
     })
   )
@@ -111,7 +111,7 @@ const fakeConnection = (
   {
     type = 'HELLO',
     peerId = randomUUID() as string,
-    version = '1.0.0-beta.3',
+    version = '1.0.0-beta.4',
     clock = 0,
   } = {}
 ) => {
@@ -238,7 +238,7 @@ test('the handshake refuses everyone who should not be a peer', () => {
   for (const wrong of [
     { type: 'NEW_TYPE' },
     { type: 'REQUEST_PEERS' },
-    { version: '1.0.0-beta.2' },
+    { version: '1.0.0-beta.3' },
     { version: 'x' },
     { peerId: network.myId },
   ]) {
@@ -273,14 +273,14 @@ test('the wrong clock of a known peer is reported', (t) => {
 
 test('a known peer with an old version is reported once', (t) => {
   const { mock: warning } = t.mock.method(logger, 'warning', () => {})
-  const version = '1.0.0-beta.2'
+  const version = '1.0.0-beta.3'
   fakeConnection('203.0.113.5', { version })
   assert.equal(warning.callCount(), 0)
   for (let i = 0; i < 2; i++) fakeConnection(KNOWN, { version })
   assert.equal(warning.callCount(), 1)
   assert.match(
     String(warning.calls[0].arguments),
-    /beta\.2 of 198\.51\.100\.7 is too old/
+    /beta\.3 of 198\.51\.100\.7 is too old/
   )
 })
 
@@ -324,7 +324,7 @@ test('the node dials a peer and checks who answers', async (t) => {
     const data = {
       peerId: randomUUID(),
       remoteId: remoteId ?? hello.data.peerId,
-      version: '1.0.0-beta.3',
+      version: '1.0.0-beta.4',
     }
     ws.send(encode({ type: 'HELLO_ACK', data, private: true }))
     return ws

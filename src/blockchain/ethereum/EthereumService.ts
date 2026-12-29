@@ -8,28 +8,25 @@ import { askMajority, callNode } from '@/utils/rpc.utils'
 import { ContractArgs, Method } from '@/types/governance.types'
 import { ContractLog, getContractLogs, wrappedHive } from './contract'
 
-/** The function of the contract for every kind of proposal, and what it is about */
+/** What we sign for every kind of proposal, as in the contract, and what it is about */
 const PROPOSALS: Record<
   Method,
-  { name: string; types: string[]; subject: 'signer' | 'threshold' | 'pause' }
+  { type: string; subject: 'signer' | 'threshold' | 'pause' }
 > = {
   'add-signer': {
-    name: 'addSigner',
-    types: ['address', 'string'],
+    type: 'AddSigner(address addr,string username,uint256 startedAt)',
     subject: 'signer',
   },
   'remove-signer': {
-    name: 'removeSigner',
-    types: ['string'],
+    type: 'RemoveSigner(string username,uint256 startedAt)',
     subject: 'signer',
   },
   'update-threshold': {
-    name: 'updateMultisigThreshold',
-    types: ['uint8'],
+    type: 'UpdateMultisigThreshold(uint8 newThreshold,uint256 startedAt)',
     subject: 'threshold',
   },
-  pause: { name: 'pause', types: [], subject: 'pause' },
-  unpause: { name: 'unpause', types: [], subject: 'pause' },
+  pause: { type: 'Pause(uint256 startedAt)', subject: 'pause' },
+  unpause: { type: 'Unpause(uint256 startedAt)', subject: 'pause' },
 }
 
 /**
@@ -75,6 +72,16 @@ export class EthereumService implements ChainService {
   ) {
     if (!ethers.isAddress(contractAddress) || genesis === Infinity) {
       throw new Error(`No contract or genesis for w${symbol} in config.ts`)
+    }
+  }
+
+  /** The contract makes it from its name, address and chain. Part of every signature */
+  private get domain() {
+    return {
+      name: `Wrapped ${this.symbol}`,
+      version: '1',
+      chainId: this.network.chainId,
+      verifyingContract: this.contractAddress,
     }
   }
 
@@ -183,18 +190,11 @@ export class EthereumService implements ChainService {
    * the old events all give good looking answers, so nothing else would tell
    */
   private async checkNodes(start: number) {
-    const { contractAddress, symbol, network } = this
-    const { chainId } = network
-    // The contract makes it from its name, address and chain
-    const domain = ethers.TypedDataEncoder.hashDomain({
-      name: `Wrapped ${symbol}`,
-      version: '1',
-      chainId,
-      verifyingContract: contractAddress,
-    })
-    if ((await this.read('DOMAIN_SEPARATOR')) !== domain) {
+    const { contractAddress, symbol, domain } = this
+    const separator = ethers.TypedDataEncoder.hashDomain(domain)
+    if ((await this.read('DOMAIN_SEPARATOR')) !== separator) {
       throw new Error(
-        `${contractAddress} is not the contract of w${symbol} on the chain ${chainId}`
+        `${contractAddress} is not the contract of w${symbol} on the chain ${domain.chainId}`
       )
     }
     // A block has events of someone. A rare one is empty, so the next try asks for another
@@ -373,7 +373,6 @@ export class EthereumService implements ChainService {
     return address
   }
 
-  /** Hash wrap;address;amount;trx_id;op_in_trx;deadline;contract;chain_id */
   hashWrapMsg(
     address: string,
     amount: number,
@@ -381,40 +380,24 @@ export class EthereumService implements ChainService {
     opInTrx: number,
     deadline: number
   ) {
-    return this.hasher(
-      ['string', 'wrap'],
-      ['address', address],
-      ['uint256', amount],
-      ['string', trxId],
-      ['uint32', opInTrx],
-      ['uint256', deadline]
+    return this.hash(
+      'Wrap(address recipient,uint256 amount,string trxId,uint32 opInTrx,uint256 deadline)',
+      [address, amount, trxId, opInTrx, deadline]
     )
   }
 
-  /** Hash name;value;value;startedAt;contract;chain_id */
   hashProposal(method: Method, startedAt: number, args: ContractArgs) {
-    const { name, types } = PROPOSALS[method]
-    return this.hasher(
-      ['string', name],
-      ...types.map((type, i): [string, string | number] => [type, args[i]]),
-      ['uint256', startedAt / 1000]
-    )
+    return this.hash(PROPOSALS[method].type, [...args, startedAt / 1000])
   }
 
-  /**
-   * Keccak256 hash of the values with a ; between them, like in the contract.
-   * The last two are always the contract address and the chain id
-   */
-  private hasher(...values: [type: string, value: string | number][]) {
-    const parts: typeof values = [
-      ...values,
-      ['address', this.contractAddress],
-      ['uint256', this.network.chainId],
-    ]
-    return ethers.solidityPackedKeccak256(
-      // No ; after the last one
-      parts.flatMap(([type]) => [type, 'string']).slice(0, -1),
-      parts.flatMap(([, value]) => [value, ';']).slice(0, -1)
+  /** EIP-712 hash of the values, in the order of the type */
+  private hash(type: string, values: (string | number)[]) {
+    // The text of a type looks like a function, so ethers can read the fields from it
+    const { name, inputs } = ethers.FunctionFragment.from(`function ${type}`)
+    return ethers.TypedDataEncoder.hash(
+      this.domain,
+      { [name]: [...inputs] },
+      Object.fromEntries(inputs.map(({ name }, i) => [name, values[i]]))
     )
   }
 }

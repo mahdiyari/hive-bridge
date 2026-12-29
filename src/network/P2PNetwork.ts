@@ -248,7 +248,7 @@ class P2PNetwork {
     }
     const { peerId, version: peerVersion } = message.data
     // Reject older versions after a breaking change
-    if (!semver.gte(peerVersion, '1.0.0-beta.3')) {
+    if (!semver.gte(peerVersion, '1.0.0-beta.4')) {
       const problem = `The version ${peerVersion} of ${ip} is too old`
       if (known) {
         warnOnce(`${problem}. Tell this operator to update`)

@@ -64,9 +64,10 @@ test('without testing the node uses the contracts and the chain of mainnet', asy
     ]
   )
   // The signatures are for mainnet too
-  const hash = ethers.solidityPackedKeccak256(
-    ['string', 'uint256', 'string', 'address', 'string', 'uint256'],
-    ['pause;', 5, ';', hive, ';', 1]
+  const hash = ethers.TypedDataEncoder.hash(
+    { name: 'Wrapped HIVE', version: '1', chainId: 1, verifyingContract: hive },
+    { Pause: [{ name: 'startedAt', type: 'uint256' }] },
+    { startedAt: 5 }
   )
   assert.equal(ETHHIVE.hashProposal('pause', 5000, []), hash)
 })
