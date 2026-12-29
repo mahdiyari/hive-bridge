@@ -103,22 +103,24 @@ test('no deposit can stop the node or the deposits after it', async () => {
 })
 
 test('a deposit is offered until its mint is final', async () => {
-  const deposit = (amount: string) => {
+  const deposit = (amount: string, position = 0) => {
     const agoMs = 3_600_000
     hive.transfer('alice', amount, `BASE:${ADDRESS}`, { agoMs })
-    return hive.history.at(-1)![1].trx_id as string
+    const item = hive.history.at(-1)![1]
+    item.op_in_trx = position
+    return item.trx_id as string
   }
   const { wraps } = pendingWraps
   const isPending = (trxId: string) =>
     [...wraps.values()].some(({ data }) => data.trxId === trxId)
   const contract = addedChainServices.BASEHBD.contractAddress
   const minted = deposit('50.000 HBD')
-  const other = deposit('51.000 HBD')
+  const other = deposit('51.000 HBD', 1)
   base.mints.push({ trxId: minted, opInTrx: 0, contract })
   // Another transfer of the same transaction, and the other token
-  base.mints.push({ trxId: other, opInTrx: 1, contract })
-  base.mints.push({ trxId: other, opInTrx: 0 })
-  const mint = { trxId: other, opInTrx: 0, contract, isFinal: false }
+  base.mints.push({ trxId: other, opInTrx: 0, contract })
+  base.mints.push({ trxId: other, opInTrx: 1 })
+  const mint = { trxId: other, opInTrx: 1, contract, isFinal: false }
   base.mints.push(mint)
   const hiveService = new HiveService()
   addChainService(hiveService, addedChainServices.BASEHBD)

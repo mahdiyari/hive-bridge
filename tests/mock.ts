@@ -529,7 +529,8 @@ export const addWrap = async (
   const seconds = Math.floor(timestamp / 1000)
   const deposit = {
     trxId,
-    opInTrx: 0,
+    // Not the usual 0, so nobody can forget to use it
+    opInTrx: 1,
     from: 'alice',
     amount: '10.000 HIVE',
     timestamp: seconds * 1000,

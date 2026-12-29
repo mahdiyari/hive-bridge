@@ -162,7 +162,7 @@ test('nothing is sent during a pause, and it goes on after it', async () => {
 
 test('nothing is sent if the contract has the mint or would refuse it', async () => {
   const minted = await deposit()
-  base.mints.push({ trxId: minted.data.trxId, opInTrx: 0, isFinal: false })
+  base.mints.push({ trxId: minted.data.trxId, opInTrx: 1, isFinal: false })
   // The contract got a higher threshold, and we don't know it yet
   const { views } = base
   const wrap = await deposit()
