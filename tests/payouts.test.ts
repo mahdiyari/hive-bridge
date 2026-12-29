@@ -6,7 +6,6 @@ import type { Payout } from '@/core/Unwrap'
 import {
   addPayout,
   addressOf,
-  badGateway,
   Burn,
   baseKeyOf,
   BaseMock,
@@ -77,7 +76,6 @@ const memos = () => payouts().map(([, , memo]) => memo)
 /** One step for a burn, which must not be in the loop at the same time */
 const step = (burn: object) => (pendingUnwraps as any).process(burn)
 const real = hive.handler
-const realBase = base.handler
 const accounts = { ...hive.accounts }
 const rpcNodes = config.hive.nodes
 const { nodes } = hiveService as any
@@ -90,7 +88,6 @@ afterEach(async () => {
   mock.reset()
   Object.assign(hive, { handler: real, historyLagBlocks: 0, headOffsetMs: 0 })
   Object.assign(hive.accounts, accounts)
-  Object.assign(base, { handler: realBase })
   base.views.paused = false
   config.hive.nodes = rpcNodes
   nodes.splice(0, 3, ...realNodes)
@@ -599,17 +596,6 @@ test('a payout is broadcasted until it is in a block', async () => {
   config.hive.nodes = [silent, silent, rpcNodes[0]]
   burn('alice')
   await until('the payout', () => payouts().length === 1)
-})
-
-test('no burn is skipped after a long outage', async () => {
-  base.handler = () => {
-    throw badGateway
-  }
-  for (let i = 0; i < 3; i++) burn('alice')
-  await wait(1000)
-  travel(10 * HOUR)
-  base.handler = realBase
-  await until('all payouts', () => payouts().length === 3, 20_000)
 })
 
 test('an expired payout is signed again but never paid twice', async () => {

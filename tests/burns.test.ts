@@ -39,6 +39,13 @@ test('bad burns and RPC errors neither stop polling nor lose other burns', async
   burn('@alice')
   burn('victim')
   burn('Alice')
+  // The first poll of the contract fails, with the second try of its four questions
+  const realBase = base.handler
+  let baseFailures = 24
+  base.handler = (method, params) => {
+    if (baseFailures-- > 0) throw badGateway
+    return realBase(method, params)
+  }
   // The first calls of each kind fail in every node
   const real = hive.handler
   const failures: Record<string, number> = {
