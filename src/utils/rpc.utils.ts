@@ -110,8 +110,8 @@ export const askMajority = <T>(
 const MAX_LEAD = 2_000
 
 /**
- * Ask all the nodes and return the answers of more than half of them or more, which can be
- * wrong and different - throws if less of them answer. Only for what askMajority() can't do
+ * Ask all the nodes and return their answers, which can be wrong and different - throws if not
+ * more than half of the nodes answer. Only for what askMajority() can't do
  */
 export const askAll = async <T>(
   nodes: string[],
