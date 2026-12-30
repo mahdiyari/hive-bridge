@@ -18,7 +18,7 @@ const getNodes = (name: string) => {
     // Without https:// the part before a port is read as the protocol
     if (!/^https?:/i.test(node) || !URL.canParse(node)) {
       throw new Error(
-        `${name} in .env has a node which is not a http(s):// URL`
+        `${name} in .env has a node which is not a http(s):// URL`,
       )
     }
     nodes.set(new URL(node).host, node)
@@ -86,10 +86,10 @@ export const config = {
         // The node doesn't start until all of it is set. To replace a contract, follow the
         // steps in the README, because with only a new address a deposit can be minted on
         // the old and the new one
-        hive: '0x0000',
-        hiveGenesis: Infinity,
-        hbd: '0x0000',
-        hbdGenesis: Infinity,
+        hive: '0x4e2438c0D05011ed5f220BF16775CE812efFB71a',
+        hiveGenesis: 112986247,
+        hbd: '0xED3b12EB739A51417EAAD1A81B6190714F10F9d7',
+        hbdGenesis: 112986247,
       },
       nodes: baseNodes ?? [
         'https://sepolia.base.org',
