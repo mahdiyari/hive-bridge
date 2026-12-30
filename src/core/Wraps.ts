@@ -54,7 +54,10 @@ class Wraps {
       const reason = toReason(e)
       if (isNewReason(reason, this.problem)) {
         const { trxId, opInTrx } = wrap.data
-        logger.warning(`Deposit ${trxId}:${opInTrx} failed (will retry):`, e)
+        logger.warning(
+          `Deposit ${trxId}:${opInTrx} failed (will retry):`,
+          (e as Error).message
+        )
       }
       this.problem = reason
     }

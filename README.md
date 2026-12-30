@@ -27,7 +27,7 @@ One operator is enough, and it stops all mints, burns and transfers. Do every st
    - `governance:BASEHBD:start:pause:null:0`
 2. Some seconds later `/proposals` of your node has both. Copy `createdAt` and your signature from `signatures`, of the newest one for each contract. If your node doesn't show them within a minute, another operator does it at once.
 3. Open the contract on [Basescan](https://basescan.org), for the testnet on [sepolia.basescan.org](https://sepolia.basescan.org) (the addresses are in `/config`), then Contract, Write Contract, `pause`. `startedAt` is `createdAt` without the last three zeros, and `signatures` is `["0x..."]`. Any wallet with some ETH on Base can send it. After `InvalidProposalTime` wait 15 seconds and try again.
-4. Check that both transactions succeeded, and that `paused` in Read Contract says true on both. During a pause only the transactions prove it.
+4. Check that both transactions succeeded, and that `paused` in Read Contract says true on both. During a pause only the transactions prove it. The nodes notice the pause about a minute later, and payouts which have enough signatures by then still go out.
 
 If there is a new danger during a pause, do the same again at once: it stops the older votes for the end. What to do after that is in the [README of the contract](https://github.com/mahdiyari/hive-bridge-base).
 
@@ -95,14 +95,14 @@ When a deposit has enough signatures, a node with a gas key sends it to the cont
 2. Send about $5 of ETH to its address, on Base and not on Ethereum mainnet. For the testnet get some for free from a faucet for Base Sepolia. A mint costs about $0.001, and about 2 cents at the highest gas price which the node pays, so this is normally enough for thousands.
 3. Set `BASE_GAS_KEY` in `.env` and start the node again. The log says the address, check that it is the right one.
 
-- **Without ETH:** the log says once that no node accepts the transaction, or that it is not in a block yet. The nodes of the others go on, and this one too as soon as the address has ETH again.
+- **Without ETH:** the log says once that no node accepts the transaction, or that it is not in a block yet. The nodes of the others go on, and this one too at most 10 minutes after the address has ETH again.
 - **When gas is expensive:** the node pays at most 0.05 gwei, about 10 times the normal price. Above that the mints wait until it is cheaper.
 - **To stop using it:** remove the line from `.env` and start the node again, then send the rest of the ETH away. If the key was stolen, only this ETH is lost.
 - **If no node has a key:** nothing is lost. The deposits stay in `/pending-hive-wraps` for 30 days, and anyone can [send the mints](docs/public-bridge-explainer.md#sending-a-mint-yourself).
 
 ### Resource credits of the treasury
 
-Every payout costs the treasury about 150 million RC. Without Hive Power that is about 33 payouts, and then one every 3.6 hours. Anyone can use them up with tiny burns, and then all payouts wait. So give it Hive Power or delegate RC to it: 1,000 HP are enough for about 10,000 payouts at once and 2,000 per day.
+Every payout costs the treasury about 240 million RC with 2 signatures and 530 million with 6 (December 2026). Without Hive Power that is 20 or 9 payouts, and then 4 or 2 per day. Anyone can use them up with tiny burns, and then all payouts wait. So give it Hive Power or delegate RC to it: with 6 signatures 1,000 HP are enough for about 3,000 payouts at once and 600 per day.
 
 ## Changing the operators, a key or the threshold
 
